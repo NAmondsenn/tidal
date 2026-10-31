@@ -1,0 +1,24 @@
+# systemd unit for the Tidal server.
+# Install as /etc/systemd/system/tidal.service.
+
+[Unit]
+Description=Tidal study tracker
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=tidal
+Group=tidal
+WorkingDirectory=/opt/tidal
+# Holds TIDAL_PASSWORD and TIDAL_SYNC_KEY. Keep it readable by root only.
+EnvironmentFile=/etc/tidal.env
+Environment=TIDAL_DATA=/var/lib/tidal
+Environment=PORT=8790
+Environment=HOST=127.0.0.1
+ExecStart=/opt/node24/bin/node /opt/tidal/server/server.mjs
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=multi-user.target

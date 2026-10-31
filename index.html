@@ -421,6 +421,25 @@
     .swatch:hover { transform: scale(1.08); }
     .swatch.on { box-shadow: 0 0 0 3px var(--card), 0 0 0 5.5px var(--label-3); }
 
+    /* ── Exams / Coursework ── */
+    .exam-line { display: grid; grid-template-columns: auto minmax(0,1fr) auto; align-items: center; column-gap: 10px; width: 100%; padding: 7px 0; text-align: left; }
+    .exam-line:hover .exam-name { color: var(--blue); }
+    .exam-what { display: flex; flex-direction: column; min-width: 0; }
+    .exam-what > * { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .exam-what small { font-size: 12px; color: var(--label-2); }
+    .exam-count { color: var(--label-2); font-family: var(--rounded); font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .exam-count.soon { color: var(--red); }
+    .exam-foot { display: flex; margin-top: 6px; }
+    .exam-row .row-sub { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .exam-row.past { opacity: .6; }
+    .field-row { gap: 14px; }
+    .field-row label { flex-shrink: 0; }
+    .field-input { flex: 1; min-width: 0; height: 34px; border: none; outline: none; border-radius: 8px; background: var(--fill); padding: 0 10px; font-size: 16px; text-align: right; }
+    .field-input:focus { box-shadow: 0 0 0 3px color-mix(in srgb, var(--blue) 35%, transparent); }
+    select.field-input { text-align-last: right; }
+    .row.stack { flex-direction: column; align-items: stretch; gap: 6px; }
+    textarea.field-input { height: auto; min-height: 76px; padding: 8px 10px; text-align: left; resize: vertical; font-family: inherit; }
+
     /* ── Responsive ── */
     @media (max-width: 880px) {
       .summary-grid, .stats-grid { grid-template-columns: 1fr; }
@@ -483,6 +502,7 @@ const VIEWS = [
   { id: 'summary', label: 'Summary', icon: 'rings' },
   { id: 'stats', label: 'Stats', icon: 'stats' },
   { id: 'archipelago', label: 'Archipelago', icon: 'island' },
+  { id: 'exams', label: 'Exams / Coursework', short: 'Exams', icon: 'calendar' },
   { id: 'settings', label: 'Settings', icon: 'gear' },
 ];
 const DEFAULT_SETTINGS = { dailyGoalMins: 120, appearance: 'light', autoPauseMins: 10 };
@@ -499,12 +519,14 @@ let state = {
   selectedSubjectId: null,
   statsMonth: null,
   statsDay: null,
+  showPastExams: false,
   phase: 'loading',
   rev: -1,
   timer: { active: false, paused: false, subjectId: null, elapsedMs: 0 },
   data: {
     subjects: [],
     allSubjects: [],
+    exams: [],
     sessions: [],
     settings: { ...DEFAULT_SETTINGS, appearance: cachedAppearance() },
   },
@@ -925,6 +947,7 @@ function applyServerState(s) {
   state.rev = s.rev;
   state.data.allSubjects = s.subjects;
   state.data.subjects = s.subjects.filter(x => !x.deletedAt);
+  state.data.exams = s.exams || [];
   state.data.sessions = s.sessions.map(x => ({ ...x, date: dateKey(x.endTime) }));
   state.data.settings = { ...DEFAULT_SETTINGS, ...s.settings };
   state.timer = s.timer;
@@ -1130,7 +1153,7 @@ function viewSummary() {
 
   main.append(h('div', { cls: 'summary-grid' },
     islandCard(),
-    h('div', { cls: 'col' }, timerCard(), goalCard(), subjectsCard())
+    h('div', { cls: 'col' }, timerCard(), goalCard(), examsCard(), subjectsCard())
   ));
   return main;
 }
@@ -1273,6 +1296,183 @@ function subjectsCard() {
         })
       : h('p', { cls: 'muted' }, 'No study time logged yet this week.')
   );
+}
+
+// ── Exams / Coursework ────────────────────────────────────────────────────────
+// An exam ends after its length (2 hours if none is given). Coursework is over at its due time.
+const examEnd = e => e.at + (e.kind === 'coursework' ? 0 : (e.durationMin ?? 120) * 60000);
+const upcomingExams = () => state.data.exams.filter(e => examEnd(e) > Date.now()).sort((a, b) => a.at - b.at);
+const pastExams = () => state.data.exams.filter(e => examEnd(e) <= Date.now()).sort((a, b) => b.at - a.at);
+/** The subject, unless it has been deleted (an entry can outlive its subject). */
+const examSubject = e => state.data.subjects.find(c => c.id === e.subjectId) || null;
+const fmtExamWhen = ts => new Date(ts).toLocaleString([], { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+
+function examCountdown(e) {
+  const now = Date.now();
+  if (now >= examEnd(e)) return { text: 'Past', soon: false };
+  if (now >= e.at) return { text: 'Now', soon: true };
+  const startOfDay = ts => { const d = new Date(ts); d.setHours(0, 0, 0, 0); return d.getTime(); };
+  const days = Math.round((startOfDay(e.at) - startOfDay(now)) / 86400000);
+  if (days >= 2) return { text: `in ${days} days`, soon: false };
+  if (days === 1) return { text: 'Tomorrow', soon: true };
+  const mins = Math.max(1, Math.round((e.at - now) / 60000));
+  return { text: mins >= 60 ? `in ${Math.round(mins / 60)} h` : `in ${mins} min`, soon: true };
+}
+
+/** What an entry is, when, and where: the second line of a row. */
+function examDetail(e) {
+  const work = e.kind === 'coursework';
+  return [
+    work ? `Coursework · Due ${fmtExamWhen(e.at)}` : fmtExamWhen(e.at) + (e.durationMin ? ` · ${e.durationMin} min` : ''),
+    e.location,
+    examSubject(e)?.name,
+  ].filter(Boolean).join(' · ');
+}
+
+const editExam = id => openModal({ type: 'exam', examId: id });
+
+function examsCard() {
+  const next = upcomingExams().slice(0, 5);
+  return h('section', { cls: 'card' },
+    cardLabel('calendar', 'Exams / Coursework', 'var(--red)'),
+    next.length
+      ? next.map(e => {
+          const c = examCountdown(e);
+          return h('button', { cls: 'exam-line', style: `--c:${examSubject(e)?.color || '#8e8e93'}`, onclick: () => editExam(e.id) },
+            h('span', { cls: 'dot' }),
+            h('span', { cls: 'exam-what' }, h('span', { cls: 'exam-name' }, e.name), h('small', {}, examDetail(e))),
+            h('span', { cls: `exam-count${c.soon ? ' soon' : ''}`, 'data-exam': e.id }, c.text)
+          );
+        })
+      : h('p', { cls: 'muted' }, 'Nothing coming up.'),
+    h('div', { cls: 'exam-foot' },
+      h('button', { cls: 'link-btn', onclick: () => go('exams') }, 'All', icon('chevron')))
+  );
+}
+
+function viewExams() {
+  const main = h('main', { cls: 'main' });
+  const wrap = h('div', { cls: 'settings' });
+  const upcoming = upcomingExams();
+  const past = pastExams();
+  wrap.append(pageHead(null, 'Exams / Coursework',
+    state.data.exams.length ? null : 'Add your exams and coursework deadlines. They’re shared with GetFlashed.'));
+
+  const row = (e, isPast) => {
+    const c = examCountdown(e);
+    return h('button', { cls: `row exam-row${isPast ? ' past' : ''}`, style: `--c:${examSubject(e)?.color || '#8e8e93'}`, onclick: () => editExam(e.id) },
+      h('span', { cls: 'dot' }),
+      h('span', { cls: 'row-text' }, h('div', { cls: 'row-title' }, e.name), h('div', { cls: 'row-sub' }, examDetail(e))),
+      h('span', { cls: `row-detail exam-count${c.soon ? ' soon' : ''}`, 'data-exam': e.id }, c.text),
+      h('span', { cls: 'row-chevron' }, icon('chevron'))
+    );
+  };
+  wrap.append(section(upcoming.length ? 'Upcoming' : null,
+    h('div', { cls: 'group plain' },
+      upcoming.map(e => row(e, false)),
+      h('button', { cls: 'row action', onclick: () => editExam(null) },
+        h('span', { cls: 'row-icon plain' }, icon('plus')),
+        h('span', { cls: 'row-title' }, 'Add Entry…')))));
+
+  if (past.length) {
+    const shown = state.showPastExams;
+    wrap.append(section(null, h('div', { cls: 'group plain' },
+      h('button', { cls: 'row action', 'aria-expanded': String(shown), onclick: () => { state.showPastExams = !shown; render(); } },
+        h('span', { cls: 'row-title' }, `${shown ? 'Hide' : 'Show'} ${past.length} past ${past.length === 1 ? 'entry' : 'entries'}`)),
+      shown ? past.map(e => row(e, true)) : null)));
+  }
+  main.append(wrap);
+  return main;
+}
+
+/** The sheet for one entry, or a new one when `examId` is null. */
+function examSheet(examId) {
+  const existing = examId ? state.data.exams.find(e => e.id === examId) : null;
+  if (examId && !existing) { setTimeout(closeModal, 0); return h('div'); }   // deleted elsewhere meanwhile
+  let kind = existing?.kind || 'exam';
+  const pad = n => String(n).padStart(2, '0');
+  const toInput = ts => { const d = new Date(ts); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`; };
+  const tomorrow = new Date(); tomorrow.setDate(tomorrow.getDate() + 1); tomorrow.setHours(9, 0, 0, 0);
+
+  let seq = 0;
+  const control = (tag, attrs, ...kids) => h(tag, { cls: 'field-input', id: `exam-f${++seq}`, ...attrs }, ...kids);
+  const nameIn = control('input', { type: 'text', maxlength: '200', autocomplete: 'off', placeholder: 'Name', value: existing?.name ?? '' });
+  const subjectIn = control('select', {},
+    h('option', { value: '' }, 'None'),
+    state.data.subjects.map(c => h('option', { value: c.id }, c.name)));
+  subjectIn.value = (existing && examSubject(existing)?.id) || '';   // a deleted subject shows as none
+  const whenIn = control('input', { type: 'datetime-local', value: toInput(existing ? existing.at : tomorrow.getTime()) });
+  const minsIn = control('input', { type: 'number', min: '0', max: '1440', inputmode: 'numeric', placeholder: 'Optional', value: existing?.durationMin ?? '' });
+  const placeIn = control('input', { type: 'text', maxlength: '200', autocomplete: 'off', placeholder: 'Optional', value: existing?.location ?? '' });
+  const notesIn = control('textarea', { maxlength: '2000', placeholder: 'Optional' });
+  notesIn.value = existing?.notes ?? '';
+
+  const labelled = (text, input, cls) => {
+    const r = h('div', { cls: `row field-row${cls ? ' ' + cls : ''}` }, h('label', { cls: 'row-title', for: input.id }, text), input);
+    return r;
+  };
+  const dateLabel = h('label', { cls: 'row-title', for: whenIn.id });
+  const dateRow = h('div', { cls: 'row field-row' }, dateLabel, whenIn);
+  const minsRow = labelled('Length (minutes)', minsIn);
+  const placeRow = labelled('Location', placeIn);
+
+  const kindBox = h('div', { cls: 'section', style: 'display:flex;justify-content:center' });
+  const draw = () => {
+    kindBox.textContent = '';
+    kindBox.append(segmented([['exam', 'Exam'], ['coursework', 'Coursework']], kind, id => { kind = id; draw(); }));
+    const work = kind === 'coursework';
+    dateLabel.textContent = work ? 'Due' : 'Date & time';
+    minsRow.style.display = placeRow.style.display = work ? 'none' : '';
+  };
+  draw();
+
+  const addBtn = h('button', { cls: 'nav-action end', onclick: () => submit() }, existing ? 'Done' : 'Add');
+  const submit = async () => {
+    const name = nameIn.value.trim();
+    const at = new Date(whenIn.value).getTime();
+    if (!name) { nameIn.focus(); return; }
+    if (!Number.isFinite(at)) { whenIn.focus(); return; }
+    const work = kind === 'coursework';
+    const body = {
+      kind, name, at,
+      // A subject deleted since is sent as none: a dead id would be refused.
+      subjectId: isActiveSubject(subjectIn.value) ? subjectIn.value : null,
+      location: work ? '' : placeIn.value.trim(),
+      durationMin: work || minsIn.value === '' ? null : Number(minsIn.value),
+      notes: notesIn.value.trim(),
+    };
+    addBtn.disabled = true;
+    const ok = existing ? await mutate('PATCH', `/exams/${existing.id}`, body) : await mutate('POST', '/exams', body);
+    if (!ok) { addBtn.disabled = false; return; }
+    closeModal();
+  };
+  nameIn.addEventListener('keydown', e => { if (e.key === 'Enter') submit(); });
+  if (!existing) setTimeout(() => nameIn.focus(), 60);
+
+  return h('div', { cls: 'sheet', role: 'dialog', 'aria-modal': 'true', 'aria-label': existing ? 'Edit Entry' : 'New Entry' },
+    sheetNav(existing ? 'Edit Entry' : 'New Entry', h('button', { cls: 'nav-action', onclick: closeModal }, 'Cancel'), addBtn),
+    h('div', { cls: 'sheet-body' },
+      kindBox,
+      h('div', { cls: 'group plain section' },
+        labelled('Name', nameIn), labelled('Subject', subjectIn), dateRow, minsRow, placeRow,
+        h('div', { cls: 'row stack' }, h('label', { cls: 'row-title', for: notesIn.id }, 'Notes'), notesIn)),
+      existing
+        ? h('div', { cls: 'group plain section' },
+            h('button', { cls: 'row destructive', onclick: () => confirmDeleteExam(existing) }, 'Delete Entry'))
+        : null
+    )
+  );
+}
+
+function confirmDeleteExam(e) {
+  openModal({
+    type: 'alert',
+    title: `Delete “${e.name}”?`,
+    message: 'It’s removed from GetFlashed too.',
+    action: 'Delete',
+    back: { type: 'exam', examId: e.id },
+    onConfirm: () => mutate('DELETE', `/exams/${e.id}`),
+  });
 }
 
 // ── Archipelago ───────────────────────────────────────────────────────────────
@@ -1650,6 +1850,7 @@ function viewModal() {
 
   if (m.type === 'week') scrim.append(weekSheet(m.weekStart));
   else if (m.type === 'subject') scrim.append(subjectSheet(m.subjectId));
+  else if (m.type === 'exam') scrim.append(examSheet(m.examId));
   else if (isAlert) scrim.append(alertBox(m));
   return scrim;
 }
@@ -1825,7 +2026,7 @@ function buildHeader() {
 
 function buildTabBar() {
   return h('nav', { cls: 'tabbar' }, VIEWS.map(v =>
-    h('button', { cls: `tab${state.view === v.id ? ' on' : ''}`, onclick: () => go(v.id) }, icon(v.icon), h('span', {}, v.label))
+    h('button', { cls: `tab${state.view === v.id ? ' on' : ''}`, 'aria-label': v.label, onclick: () => go(v.id) }, icon(v.icon), h('span', {}, v.short || v.label))
   ));
 }
 
@@ -1884,7 +2085,7 @@ function render() {
   const viewChanged = state.view !== lastView;
 
   app.append(buildHeader());
-  const views = { summary: viewSummary, stats: viewStats, archipelago: viewArchipelago, settings: viewSettings };
+  const views = { summary: viewSummary, stats: viewStats, archipelago: viewArchipelago, exams: viewExams, settings: viewSettings };
   const view = (views[state.view] || viewSummary)();
   if (viewChanged) view.classList.add('view-enter');
   app.append(view, buildTabBar());
@@ -1929,6 +2130,18 @@ function updateLive() {
   setText('week-total', fmtShort(weekTotal(ws)));
   setText('week-met', `${getWeekDaysGoalMet(ws)}/7`);
 }
+
+/** Keeps the countdowns on show current between refreshes. */
+function updateExamCounts() {
+  for (const el of document.querySelectorAll('[data-exam]')) {
+    const e = state.data.exams.find(x => x.id === el.dataset.exam);
+    if (!e) continue;
+    const c = examCountdown(e);
+    if (el.textContent !== c.text) el.textContent = c.text;
+    el.classList.toggle('soon', c.soon);
+  }
+}
+setInterval(updateExamCounts, 30000);
 
 function tick() {
   requestAnimationFrame(tick);

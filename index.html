@@ -292,11 +292,17 @@
     .day-detail-head span { font-family: var(--rounded); color: var(--label-2); font-variant-numeric: tabular-nums; }
     .session-list { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--sep); }
     .session-head { font-size: 12px; font-weight: 600; color: var(--label-2); text-transform: uppercase; margin-bottom: 4px; }
-    .session-row { display: grid; grid-template-columns: 48px auto minmax(0, 1fr) auto; align-items: center; column-gap: 10px; padding: 6px 0; }
+    .session-row { display: grid; grid-template-columns: 48px auto minmax(0, 1fr) auto 28px; align-items: center; column-gap: 10px; padding: 6px 0; }
     .session-time { font-size: 13px; color: var(--label-2); font-variant-numeric: tabular-nums; }
     .session-what { display: flex; flex-direction: column; min-width: 0; }
     .session-what > * { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .session-what small { font-size: 12px; color: var(--label-2); }
+    .session-del { width: 28px; height: 28px; display: grid; place-items: center; border-radius: 8px; color: var(--label-3); font-size: 20px; line-height: 1; transition: color .12s, background .12s; }
+    .session-del:hover { color: var(--red); background: var(--fill-2); }
+    .add-session-row { display: flex; margin-top: 8px; }
+    .add-session-row .link-btn { margin-left: -8px; }
+    .length-pair { display: flex; align-items: center; gap: 6px; flex: 1; justify-content: flex-end; color: var(--label-2); }
+    .length-pair .field-input { flex: 0 0 64px; }
     .chart.short, .chart.short .bar-col { height: 120px; }
     .strip { display: flex; gap: 3px; flex-shrink: 0; }
     .strip i { width: 9px; height: 9px; border-radius: 3px; background: var(--fill); }
@@ -1239,8 +1245,18 @@ function timerCard() {
         }, h('i'), c.name)))
       : h('p', { cls: 'timer-empty' }, 'Add a subject in Settings to start tracking.'),
     h('div', { cls: 'round-row' }, left, right),
-    h('div', { cls: 'timer-hint' }, 'Press ', h('kbd', {}, 'Space'), !active ? ' to start' : paused ? ' to resume' : ' to pause')
+    h('div', { cls: 'timer-hint' }, 'Press ', h('kbd', {}, 'Space'), !active ? ' to start' : paused ? ' to resume' : ' to pause'),
+    addSessionButton(null)
   );
+}
+
+/** Revision that wasn't timed. With no subjects there is nothing to add it to, so this starts the add-subject flow. */
+function addSessionButton(day) {
+  return h('div', { cls: 'add-session-row' },
+    h('button', {
+      cls: 'link-btn',
+      onclick: () => openModal(state.data.subjects.length ? { type: 'session', day } : { type: 'subject' }),
+    }, icon('plus'), 'Add session'));
 }
 
 function goalCard() {
@@ -1510,14 +1526,107 @@ function sessionList(dk) {
     h('div', { cls: 'session-head' }, `${list.length} ${plural(list.length, 'session')}`),
     list.map(s => {
       const subject = getSubject(s.subjectId);
-      const where = [SOURCE_LABELS[s.source] ?? 'Tidal', s.detail].filter(Boolean).join(' · ');
+      const byHand = s.source === 'manual';
+      const where = byHand ? 'Added by hand' : [SOURCE_LABELS[s.source] ?? 'Tidal', s.detail].filter(Boolean).join(' · ');
       return h('div', { cls: 'session-row', style: `--c:${subject?.color || '#8e8e93'}` },
         h('span', { cls: 'session-time' }, new Date(s.startTime).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })),
         h('span', { cls: 'dot' }),
         h('span', { cls: 'session-what' }, h('span', {}, subject?.name || 'Deleted subject'), h('small', {}, where)),
-        h('span', { cls: 'subject-time' }, fmtShort(s.duration))
+        h('span', { cls: 'subject-time' }, fmtShort(s.duration)),
+        // Only hand-added sessions can be taken back; timed ones are the record of real study.
+        byHand
+          ? h('button', { cls: 'session-del', 'aria-label': 'Delete session', title: 'Delete session', onclick: () => confirmDeleteSession(s) }, '×')
+          : h('span')
       );
     })
+  );
+}
+
+function confirmDeleteSession(s) {
+  openModal({
+    type: 'alert',
+    title: 'Delete this session?',
+    message: `${getSubject(s.subjectId)?.name || 'Deleted subject'}, ${fmtShort(s.duration)} on ${new Date(s.startTime).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}. It comes out of your totals.`,
+    action: 'Delete',
+    onConfirm: () => mutate('DELETE', `/sessions/${s.id}`),
+  });
+}
+
+/**
+ * The sheet for adding revision that wasn't timed. What has been typed lives in `m.draft`, so a
+ * refused save redraws the sheet without losing it. `m.day` is a day key when it was opened from a day.
+ */
+function sessionSheet(m) {
+  const pad = n => String(n).padStart(2, '0');
+  if (!m.draft) {
+    const now = new Date();
+    const today = todayKey();
+    const day = m.day || today;
+    let start = new Date(parseKey(day)); start.setHours(9, 0, 0, 0);
+    let mins = 60;
+    if (day === today) {
+      // An hour ago, to the 5 minutes; never before midnight, and short enough to have ended already.
+      const midnight = parseKey(today);
+      const hourAgo = Math.floor((now.getTime() - 60 * 60000) / (5 * 60000)) * 5 * 60000;
+      start = new Date(Math.max(midnight, hourAgo));
+      mins = Math.max(1, Math.min(60, Math.floor((now.getTime() - start.getTime()) / 60000)));
+    }
+    m.draft = {
+      subject: selectedSubjectId() || '',
+      date: day,
+      start: `${pad(start.getHours())}:${pad(start.getMinutes())}`,
+      hours: String(Math.floor(mins / 60)),
+      mins: String(mins % 60),
+    };
+  }
+  const d = m.draft;
+
+  let seq = 0;
+  const control = (tag, attrs, ...kids) => h(tag, { cls: 'field-input', id: `session-f${++seq}`, ...attrs }, ...kids);
+  const bind = (el, key) => {
+    el.value = d[key];
+    el.addEventListener('input', () => { d[key] = el.value; });
+    el.addEventListener('change', () => { d[key] = el.value; });
+    return el;
+  };
+  const subjectIn = bind(control('select', {}, state.data.subjects.map(c => h('option', { value: c.id }, c.name))), 'subject');
+  const dateIn = bind(control('input', { type: 'date', max: todayKey() }), 'date');
+  const startIn = bind(control('input', { type: 'time' }), 'start');
+  const hoursIn = bind(control('input', { type: 'number', min: '0', max: '24', inputmode: 'numeric', 'aria-label': 'Hours' }), 'hours');
+  const minsIn = bind(control('input', { type: 'number', min: '0', max: '59', inputmode: 'numeric', 'aria-label': 'Minutes' }), 'mins');
+  const labelled = (text, input) =>
+    h('div', { cls: 'row field-row' }, h('label', { cls: 'row-title', for: input.id }, text), input);
+
+  const addBtn = h('button', { cls: 'nav-action end', onclick: () => submit() }, 'Add');
+  const submit = async () => {
+    if (addBtn.disabled) return;   // Enter twice must not send twice
+    if (!isActiveSubject(d.subject)) { subjectIn.focus(); return; }
+    const [y, mo, dy] = d.date.split('-').map(Number);
+    const [hh, mm] = d.start.split(':').map(Number);
+    const startTime = new Date(y, mo - 1, dy, hh, mm).getTime();
+    if (!d.date || !Number.isFinite(startTime)) { (d.date ? startIn : dateIn).focus(); return; }
+    const durationMins = Number(d.hours || 0) * 60 + Number(d.mins || 0);
+    if (!Number.isInteger(durationMins) || durationMins < 1 || durationMins > 1440) {
+      showToast('Give it a length of at least a minute and at most 24 hours.');
+      hoursIn.focus();
+      return;
+    }
+    addBtn.disabled = true;
+    // On a refusal mutate redraws this sheet from the draft, so nothing typed is lost.
+    const ok = await mutate('POST', '/sessions', { subjectId: d.subject, startTime, durationMins });
+    if (!ok) { addBtn.disabled = false; return; }
+    closeModal();
+  };
+  for (const el of [startIn, hoursIn, minsIn]) el.addEventListener('keydown', e => { if (e.key === 'Enter') submit(); });
+
+  return h('div', { cls: 'sheet', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Add Session' },
+    sheetNav('Add Session', h('button', { cls: 'nav-action', onclick: closeModal }, 'Cancel'), addBtn),
+    h('div', { cls: 'sheet-body' },
+      h('div', { cls: 'group plain section' },
+        labelled('Subject', subjectIn), labelled('Date', dateIn), labelled('Start time', startIn),
+        h('div', { cls: 'row field-row' },
+          h('label', { cls: 'row-title', for: hoursIn.id }, 'Length'),
+          h('div', { cls: 'length-pair' }, hoursIn, 'h', minsIn, 'min'))))
   );
 }
 
@@ -1637,6 +1746,7 @@ function calendarCard(days, goal) {
             h('span', {}, fmtShort(info?.total || 0))),
           info?.total ? subjectRows(info.per) : h('p', { cls: 'muted' }, 'Nothing logged this day.'),
           sessionList(selected),
+          addSessionButton(selected),
         ]
       : h('p', { cls: 'muted' }, 'Pick a day to see what you studied.')
   );
@@ -1900,6 +2010,7 @@ function viewModal() {
   if (m.type === 'week') scrim.append(weekSheet(m.weekStart));
   else if (m.type === 'subject') scrim.append(subjectSheet(m.subjectId));
   else if (m.type === 'exam') scrim.append(examSheet(m));
+  else if (m.type === 'session') scrim.append(sessionSheet(m));
   else if (isAlert) scrim.append(alertBox(m));
   return scrim;
 }

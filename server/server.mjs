@@ -3,8 +3,10 @@
  * Tidal server.
  *
  * Serves the app, keeps study sessions, the timer and settings, and holds the
- * master list of subjects. Notes (notebooks) and GetFlashed (top-level decks)
- * keep their own lists in step with it through /internal/reconcile.
+ * master list of subjects and of exams and coursework. Notes (notebooks) and
+ * GetFlashed (top-level decks) keep their own lists in step with the subjects
+ * through /internal/reconcile; GetFlashed does the same for exams through
+ * /internal/exams/flashcards.
  * No dependencies beyond Node 18+; data is one JSON file.
  *
  * Settings (environment variables):
@@ -45,6 +47,10 @@ const APPS = ['notes', 'flashcards']
 const COLORS = ['#007aff', '#30b0c7', '#34c759', '#ffcc00', '#ff9500', '#ff3b30', '#ff2d55', '#af52de', '#5856d6', '#00c7be', '#a2845e', '#8e8e93']
 const MIN_SESSION_MS = 10_000
 const MAX_NAME = 80
+const EXAM_KINDS = ['exam', 'coursework']
+const EXAM_LIMITS = { name: 200, location: 200, notes: 2000 }
+const MAX_EXAM_DURATION_MIN = 24 * 60
+const TOMBSTONE_KEEP_MS = 90 * 24 * 3600 * 1000
 const COOKIE = 'tidal'
 const LOGIN_WINDOW = 15 * 60 * 1000
 const LOGIN_SOFT_LIMIT = 5
@@ -79,6 +85,7 @@ const AUTO_PAUSE_STEPS = [0, 5, 10, 15, 20, 30, 45, 60]
 let db = {
   rev: 0,
   subjects: [],
+  exams: [],
   links: { notes: {}, flashcards: {} },
   removing: { notes: [], flashcards: [] },
   ignored: { notes: [], flashcards: [] },
@@ -121,6 +128,7 @@ async function openStorage() {
   const saved = await readJsonFile(STATE_FILE)
   if (saved) {
     db = { ...db, ...saved, settings: { ...db.settings, ...saved.settings } }
+    db.exams ??= []
     for (const app of APPS) {
       db.links[app] ??= {}
       db.removing[app] ??= []
@@ -274,6 +282,133 @@ function reconcile(app, body) {
   return { actions, changed }
 }
 
+/* ---------- Exams and coursework ---------- */
+
+const validTime = (n) => typeof n === 'number' && Number.isFinite(n) && n > 0
+const examIdOk = (id) => typeof id === 'string' && /^[\w-]{1,100}$/.test(id)
+const liveSubject = (id) => {
+  const subject = typeof id === 'string' ? findSubject(id) : null
+  return subject && !subject.deletedAt ? subject : null
+}
+
+function examText(value, label, max, required = false) {
+  if (value === undefined || value === null) value = ''
+  if (typeof value !== 'string') fail(400, `${label} must be text.`)
+  const text = value.trim()
+  if (required && !text) fail(400, 'Give it a name.')
+  if (text.length > max) fail(400, `${label} can be at most ${max} characters.`)
+  return text
+}
+
+/**
+ * The fields of an exam from a request body, with anything missing taken from `existing`.
+ * Too-long text is refused, never cut. Coursework has no place or length.
+ */
+function validateExam(body, existing = null) {
+  const pick = (key) => (body[key] === undefined ? existing?.[key] : body[key])
+  const kind = pick('kind') ?? 'exam'
+  if (!EXAM_KINDS.includes(kind)) fail(400, 'Kind must be exam or coursework.')
+  const name = examText(pick('name'), 'The name', EXAM_LIMITS.name, true)
+  const at = pick('at')
+  if (!validTime(at)) fail(400, 'Give it a date and time.')
+  const notes = examText(pick('notes'), 'The notes', EXAM_LIMITS.notes)
+  let location = examText(pick('location'), 'The location', EXAM_LIMITS.location)
+  let durationMin = pick('durationMin') ?? null
+  if (durationMin !== null && (!Number.isInteger(durationMin) || durationMin < 0 || durationMin > MAX_EXAM_DURATION_MIN)) {
+    fail(400, 'The length must be a whole number of minutes from 0 to 1440.')
+  }
+  if (kind === 'coursework') {
+    location = ''
+    durationMin = null
+  }
+  // An existing subject that has since been deleted is simply dropped.
+  let subjectId = body.subjectId === undefined ? (liveSubject(existing?.subjectId)?.id ?? null) : body.subjectId
+  if (subjectId !== null && !liveSubject(subjectId)) fail(400, 'Unknown subject.')
+  return { kind, name, subjectId, at, location, notes, durationMin }
+}
+
+const liveExam = (id) => db.exams.find((e) => e.id === id && !e.deletedAt)
+
+/** An exam as GetFlashed holds it: the subject is that app's deck id. */
+function examForApp(entry) {
+  const { id, kind, name, at, location, notes, durationMin, createdAt, updatedAt } = entry
+  const subject = liveSubject(entry.subjectId)
+  return { id, kind, name, subjectItemId: (subject && db.links.flashcards[subject.id]) || null, at, location, notes, durationMin, createdAt, updatedAt }
+}
+
+/** An item from GetFlashed as an exam, or null when it can't be one (one bad row must not stop the sync). */
+function examFromApp(item) {
+  if (!validTime(item.updatedAt)) return null
+  try {
+    const subject = subjectForItem('flashcards', item.subjectItemId)
+    const fields = validateExam({ ...item, subjectId: subject?.id ?? null })
+    return { ...fields, updatedAt: item.updatedAt, createdAt: validTime(item.createdAt) ? item.createdAt : item.updatedAt }
+  } catch (err) {
+    if (err.status === 400) return null
+    throw err
+  }
+}
+
+/**
+ * Bring GetFlashed's exams in step with the master list, and say what it must change.
+ *
+ * body.items:   its current exams: { id, kind, name, subjectItemId, at, location, notes, durationMin, createdAt, updatedAt }
+ * body.deleted: exams it has deleted itself: { id, at }
+ *
+ * Per exam the newest updatedAt wins; a tie keeps Tidal's copy and says nothing, so once
+ * both sides hold the same updatedAt, further rounds change nothing. Deleted exams stay
+ * as tombstones (for 90 days) so a sync can't bring them back. An exam that is newer than
+ * the app's deletion of it is kept and sent back as a create.
+ */
+function reconcileExams(body) {
+  const now = Date.now()
+  const before = JSON.stringify(db.exams)
+  db.exams = db.exams.filter((e) => !e.deletedAt || e.deletedAt > now - TOMBSTONE_KEEP_MS)
+  const byId = new Map(db.exams.map((e) => [e.id, e]))
+  const actions = { create: [], update: [], remove: [] }
+
+  for (const gone of Array.isArray(body.deleted) ? body.deleted : []) {
+    if (!gone || !examIdOk(gone.id) || !validTime(gone.at)) continue
+    const entry = byId.get(gone.id)
+    const deletedAt = Math.min(gone.at, now)
+    if (!entry) {
+      // Never seen here: remember the deletion so the id can't be adopted later.
+      const tomb = { id: gone.id, kind: 'exam', name: '', subjectId: null, at: deletedAt, location: '', notes: '', durationMin: null, createdAt: deletedAt, updatedAt: deletedAt, deletedAt }
+      db.exams.push(tomb)
+      byId.set(tomb.id, tomb)
+    } else if (!entry.deletedAt && gone.at >= entry.updatedAt) {
+      Object.assign(entry, { deletedAt, updatedAt: deletedAt })
+    }
+  }
+
+  const seen = new Set() // every id the app still holds, so a bad row is never offered back as a create
+  for (const item of Array.isArray(body.items) ? body.items : []) {
+    if (!item || typeof item !== 'object' || !examIdOk(item.id) || seen.has(item.id)) continue
+    seen.add(item.id)
+    const incoming = examFromApp(item)
+    if (!incoming) continue
+    const { createdAt, ...fields } = incoming
+    const entry = byId.get(item.id)
+    if (!entry) {
+      const adopted = { id: item.id, ...incoming, deletedAt: null }
+      db.exams.push(adopted)
+      byId.set(adopted.id, adopted)
+    } else if (entry.deletedAt) {
+      if (incoming.updatedAt > entry.deletedAt) Object.assign(entry, fields, { deletedAt: null })
+      else actions.remove.push(item.id)
+    } else if (incoming.updatedAt > entry.updatedAt) {
+      Object.assign(entry, fields)
+    } else if (incoming.updatedAt < entry.updatedAt) {
+      actions.update.push(examForApp(entry))
+    }
+  }
+
+  for (const entry of db.exams) {
+    if (!entry.deletedAt && !seen.has(entry.id)) actions.create.push(examForApp(entry))
+  }
+  return { actions, changed: before !== JSON.stringify(db.exams) }
+}
+
 /* ---------- Timer & sessions ---------- */
 
 function elapsedMs(t, now = Date.now()) {
@@ -318,6 +453,7 @@ function publicState() {
   return {
     rev: db.rev,
     subjects: db.subjects.map(({ id, name, color, createdAt, updatedAt, deletedAt }) => ({ id, name, color, createdAt, updatedAt, deletedAt })),
+    exams: db.exams.filter((e) => !e.deletedAt),
     sessions: db.sessions,
     timer: {
       active: t.active, paused: t.paused, subjectId: t.subjectId, elapsedMs: elapsedMs(t),
@@ -612,6 +748,29 @@ async function api(req, res, route) {
       subject.deletedAt = subject.updatedAt = Date.now()
     })
   }
+  if (route === '/exams' && method === 'POST') {
+    return change(req, res, (body) => {
+      const now = Date.now()
+      db.exams.push({ id: crypto.randomUUID(), ...validateExam(body), createdAt: now, updatedAt: now, deletedAt: null })
+    })
+  }
+  const examRoute = route.match(/^\/exams\/([\w-]{1,100})$/)
+  if (examRoute && method === 'PATCH') {
+    return change(req, res, (body) => {
+      const exam = liveExam(examRoute[1])
+      if (!exam) fail(404, 'Exam not found.')
+      const fields = validateExam(body, exam)
+      // Always moves forward, so a sync never mistakes a newer edit for an older one.
+      Object.assign(exam, fields, { updatedAt: Math.max(Date.now(), exam.updatedAt + 1) })
+    })
+  }
+  if (examRoute && method === 'DELETE') {
+    return change(req, res, () => {
+      const exam = liveExam(examRoute[1])
+      if (!exam) fail(404, 'Exam not found.')
+      exam.deletedAt = exam.updatedAt = Math.max(Date.now(), exam.updatedAt + 1)
+    })
+  }
   if (route === '/timer' && method === 'POST') {
     const body = (await readJson(req, 10_000)) ?? {}
     if (body.action === 'activity') {
@@ -678,6 +837,15 @@ async function internal(req, res, route) {
     const body = await readJson(req, 2_000_000)
     const reply = await inTurn(async () => {
       const { actions, changed } = reconcile(match[1], body ?? {})
+      if (changed) await commit()
+      return actions
+    })
+    return send(res, 200, { actions: reply })
+  }
+  if (route === '/exams/flashcards' && req.method === 'POST') {
+    const body = await readJson(req, 2_000_000)
+    const reply = await inTurn(async () => {
+      const { actions, changed } = reconcileExams(body ?? {})
       if (changed) await commit()
       return actions
     })

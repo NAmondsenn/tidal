@@ -1385,32 +1385,48 @@ function viewExams() {
   return main;
 }
 
-/** The sheet for one entry, or a new one when `examId` is null. */
-function examSheet(examId) {
-  const existing = examId ? state.data.exams.find(e => e.id === examId) : null;
-  if (examId && !existing) { setTimeout(closeModal, 0); return h('div'); }   // deleted elsewhere meanwhile
-  let kind = existing?.kind || 'exam';
+/**
+ * The sheet for one entry, or a new one when `m.examId` is null. What has been typed lives in
+ * `m.draft`, not only in the boxes: a refused save redraws the sheet and must not lose it.
+ */
+function examSheet(m) {
+  const existing = m.examId ? state.data.exams.find(e => e.id === m.examId) : null;
+  if (m.examId && !existing) { setTimeout(closeModal, 0); return h('div'); }   // deleted elsewhere meanwhile
   const pad = n => String(n).padStart(2, '0');
   const toInput = ts => { const d = new Date(ts); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`; };
-  const tomorrow = new Date(); tomorrow.setDate(tomorrow.getDate() + 1); tomorrow.setHours(9, 0, 0, 0);
+  if (!m.draft) {
+    const tomorrow = new Date(); tomorrow.setDate(tomorrow.getDate() + 1); tomorrow.setHours(9, 0, 0, 0);
+    m.draft = {
+      kind: existing?.kind || 'exam',
+      name: existing?.name ?? '',
+      subject: (existing && examSubject(existing)?.id) || '',   // a deleted subject shows as none
+      when: toInput(existing ? existing.at : tomorrow.getTime()),
+      mins: existing?.durationMin == null ? '' : String(existing.durationMin),
+      place: existing?.location ?? '',
+      notes: existing?.notes ?? '',
+    };
+  }
+  const d = m.draft;
 
   let seq = 0;
   const control = (tag, attrs, ...kids) => h(tag, { cls: 'field-input', id: `exam-f${++seq}`, ...attrs }, ...kids);
-  const nameIn = control('input', { type: 'text', maxlength: '200', autocomplete: 'off', placeholder: 'Name', value: existing?.name ?? '' });
-  const subjectIn = control('select', {},
-    h('option', { value: '' }, 'None'),
-    state.data.subjects.map(c => h('option', { value: c.id }, c.name)));
-  subjectIn.value = (existing && examSubject(existing)?.id) || '';   // a deleted subject shows as none
-  const whenIn = control('input', { type: 'datetime-local', value: toInput(existing ? existing.at : tomorrow.getTime()) });
-  const minsIn = control('input', { type: 'number', min: '0', max: '1440', inputmode: 'numeric', placeholder: 'Optional', value: existing?.durationMin ?? '' });
-  const placeIn = control('input', { type: 'text', maxlength: '200', autocomplete: 'off', placeholder: 'Optional', value: existing?.location ?? '' });
-  const notesIn = control('textarea', { maxlength: '2000', placeholder: 'Optional' });
-  notesIn.value = existing?.notes ?? '';
-
-  const labelled = (text, input, cls) => {
-    const r = h('div', { cls: `row field-row${cls ? ' ' + cls : ''}` }, h('label', { cls: 'row-title', for: input.id }, text), input);
-    return r;
+  const bind = (el, key) => {
+    el.value = d[key];
+    el.addEventListener('input', () => { d[key] = el.value; });
+    el.addEventListener('change', () => { d[key] = el.value; });
+    return el;
   };
+  const nameIn = bind(control('input', { type: 'text', maxlength: '200', autocomplete: 'off', placeholder: 'Name' }), 'name');
+  const subjectIn = bind(control('select', {},
+    h('option', { value: '' }, 'None'),
+    state.data.subjects.map(c => h('option', { value: c.id }, c.name))), 'subject');
+  const whenIn = bind(control('input', { type: 'datetime-local' }), 'when');
+  const minsIn = bind(control('input', { type: 'number', min: '0', max: '1440', inputmode: 'numeric', placeholder: 'Optional' }), 'mins');
+  const placeIn = bind(control('input', { type: 'text', maxlength: '200', autocomplete: 'off', placeholder: 'Optional' }), 'place');
+  const notesIn = bind(control('textarea', { maxlength: '2000', placeholder: 'Optional' }), 'notes');
+
+  const labelled = (text, input) =>
+    h('div', { cls: 'row field-row' }, h('label', { cls: 'row-title', for: input.id }, text), input);
   const dateLabel = h('label', { cls: 'row-title', for: whenIn.id });
   const dateRow = h('div', { cls: 'row field-row' }, dateLabel, whenIn);
   const minsRow = labelled('Length (minutes)', minsIn);
@@ -1419,8 +1435,8 @@ function examSheet(examId) {
   const kindBox = h('div', { cls: 'section', style: 'display:flex;justify-content:center' });
   const draw = () => {
     kindBox.textContent = '';
-    kindBox.append(segmented([['exam', 'Exam'], ['coursework', 'Coursework']], kind, id => { kind = id; draw(); }));
-    const work = kind === 'coursework';
+    kindBox.append(segmented([['exam', 'Exam'], ['coursework', 'Coursework']], d.kind, id => { d.kind = id; draw(); }));
+    const work = d.kind === 'coursework';
     dateLabel.textContent = work ? 'Due' : 'Date & time';
     minsRow.style.display = placeRow.style.display = work ? 'none' : '';
   };
@@ -1428,26 +1444,28 @@ function examSheet(examId) {
 
   const addBtn = h('button', { cls: 'nav-action end', onclick: () => submit() }, existing ? 'Done' : 'Add');
   const submit = async () => {
-    const name = nameIn.value.trim();
-    const at = new Date(whenIn.value).getTime();
+    if (addBtn.disabled) return;   // Enter twice must not send twice
+    const name = d.name.trim();
+    const at = new Date(d.when).getTime();
     if (!name) { nameIn.focus(); return; }
     if (!Number.isFinite(at)) { whenIn.focus(); return; }
-    const work = kind === 'coursework';
+    const work = d.kind === 'coursework';
     const body = {
-      kind, name, at,
+      kind: d.kind, name, at,
       // A subject deleted since is sent as none: a dead id would be refused.
-      subjectId: isActiveSubject(subjectIn.value) ? subjectIn.value : null,
-      location: work ? '' : placeIn.value.trim(),
-      durationMin: work || minsIn.value === '' ? null : Number(minsIn.value),
-      notes: notesIn.value.trim(),
+      subjectId: isActiveSubject(d.subject) ? d.subject : null,
+      location: work ? '' : d.place.trim(),
+      durationMin: work || d.mins === '' ? null : Number(d.mins),
+      notes: d.notes.trim(),
     };
     addBtn.disabled = true;
+    // On a refusal mutate redraws this sheet from the draft, so nothing typed is lost.
     const ok = existing ? await mutate('PATCH', `/exams/${existing.id}`, body) : await mutate('POST', '/exams', body);
     if (!ok) { addBtn.disabled = false; return; }
     closeModal();
   };
   nameIn.addEventListener('keydown', e => { if (e.key === 'Enter') submit(); });
-  if (!existing) setTimeout(() => nameIn.focus(), 60);
+  if (!existing && !d.name) setTimeout(() => nameIn.focus(), 60);
 
   return h('div', { cls: 'sheet', role: 'dialog', 'aria-modal': 'true', 'aria-label': existing ? 'Edit Entry' : 'New Entry' },
     sheetNav(existing ? 'Edit Entry' : 'New Entry', h('button', { cls: 'nav-action', onclick: closeModal }, 'Cancel'), addBtn),
@@ -1458,19 +1476,19 @@ function examSheet(examId) {
         h('div', { cls: 'row stack' }, h('label', { cls: 'row-title', for: notesIn.id }, 'Notes'), notesIn)),
       existing
         ? h('div', { cls: 'group plain section' },
-            h('button', { cls: 'row destructive', onclick: () => confirmDeleteExam(existing) }, 'Delete Entry'))
+            h('button', { cls: 'row destructive', onclick: () => confirmDeleteExam(existing, m) }, 'Delete Entry'))
         : null
     )
   );
 }
 
-function confirmDeleteExam(e) {
+function confirmDeleteExam(e, sheet) {
   openModal({
     type: 'alert',
     title: `Delete “${e.name}”?`,
     message: 'It’s removed from GetFlashed too.',
     action: 'Delete',
-    back: { type: 'exam', examId: e.id },
+    back: sheet,   // Cancel returns to the sheet with what was typed
     onConfirm: () => mutate('DELETE', `/exams/${e.id}`),
   });
 }
@@ -1850,7 +1868,7 @@ function viewModal() {
 
   if (m.type === 'week') scrim.append(weekSheet(m.weekStart));
   else if (m.type === 'subject') scrim.append(subjectSheet(m.subjectId));
-  else if (m.type === 'exam') scrim.append(examSheet(m.examId));
+  else if (m.type === 'exam') scrim.append(examSheet(m));
   else if (isAlert) scrim.append(alertBox(m));
   return scrim;
 }

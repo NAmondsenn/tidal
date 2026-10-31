@@ -49,6 +49,9 @@ const APPS = ['notes', 'flashcards']
 const COLORS = ['#007aff', '#30b0c7', '#34c759', '#ffcc00', '#ff9500', '#ff3b30', '#ff2d55', '#af52de', '#5856d6', '#00c7be', '#a2845e', '#8e8e93']
 const MIN_SESSION_MS = 10_000
 const MAX_NAME = 80
+const MAX_MANUAL_MINS = 24 * 60
+// A phone's clock can run a little ahead of this one.
+const CLOCK_SLACK_MS = 60_000
 const EXAM_KINDS = ['exam', 'coursework']
 const EXAM_LIMITS = { name: 200, location: 200, notes: 2000 }
 const MAX_EXAM_DURATION_MIN = 24 * 60
@@ -422,6 +425,27 @@ function elapsedMs(t, now = Date.now()) {
   return t.accumulated + (t.paused ? 0 : now - t.runningSince)
 }
 
+/** Keeps `sessions` in end-time order (the other apps read the last 40), however it arrived. */
+function insertSession(session) {
+  db.sessions.splice(db.sessions.findLastIndex((s) => s.endTime <= session.endTime) + 1, 0, session)
+}
+
+/** A session added by hand for revision that wasn't timed. Refuses anything that overlaps time already recorded. */
+function addManualSession({ subjectId, startTime, durationMins }) {
+  const subject = findSubject(subjectId)
+  if (!subject || subject.deletedAt) fail(400, 'Pick a subject first.')
+  if (typeof startTime !== 'number' || !Number.isFinite(startTime) || startTime <= 0) fail(400, 'Give it a start time.')
+  if (!Number.isInteger(durationMins) || durationMins < 1 || durationMins > MAX_MANUAL_MINS) {
+    fail(400, 'The length must be a whole number of minutes from 1 to 1440.')
+  }
+  const endTime = startTime + durationMins * 60_000
+  if (endTime > Date.now() + CLOCK_SLACK_MS) fail(400, 'That session ends in the future.')
+  // A running timer will end after now, so it counts as open-ended.
+  const clashes = db.sessions.some((s) => startTime < s.endTime && endTime > s.startTime) || (db.timer.active && endTime > db.timer.startedAt)
+  if (clashes) fail(409, 'That overlaps a session you already have.')
+  insertSession({ id: crypto.randomUUID(), subjectId, startTime, endTime, duration: durationMins * 60, source: 'manual', detail: null })
+}
+
 /** `source` is the app that started the session ('notes', 'flashcards'; null for Tidal), `detail` what was open there. */
 function timerAction(action, subjectId, { source = null, detail = null } = {}) {
   const t = db.timer
@@ -443,7 +467,7 @@ function timerAction(action, subjectId, { source = null, detail = null } = {}) {
     if (!t.active) return
     const elapsed = elapsedMs(t, now)
     if (elapsed >= MIN_SESSION_MS) {
-      db.sessions.push({
+      insertSession({
         id: crypto.randomUUID(), subjectId: t.subjectId, startTime: t.startedAt, endTime: now, duration: Math.round(elapsed / 1000),
         source: t.source ?? null, detail: t.detail ?? null,
       })
@@ -821,6 +845,19 @@ async function api(req, res, route) {
         if (!PROMPT_AFTER_STEPS.includes(body.promptAfterMins)) fail(400, 'Pick one of the study question times.')
         db.settings.promptAfterMins = body.promptAfterMins
       }
+    })
+  }
+  if (route === '/sessions' && method === 'POST') {
+    return change(req, res, (body) => addManualSession(body))
+  }
+  const sessionRoute = route.match(/^\/sessions\/([\w-]{1,100})$/)
+  if (sessionRoute && method === 'DELETE') {
+    return change(req, res, () => {
+      const session = db.sessions.find((s) => s.id === sessionRoute[1])
+      if (!session) fail(404, 'Session not found.')
+      // Timed sessions are the record of real study; only ones added by hand can be taken back.
+      if (session.source !== 'manual') fail(403, 'Only sessions you added by hand can be deleted.')
+      db.sessions = db.sessions.filter((s) => s !== session)
     })
   }
   if (route === '/sessions' && method === 'DELETE') {

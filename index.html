@@ -1466,7 +1466,11 @@ function examSheet(m) {
     closeModal();
   };
   nameIn.addEventListener('keydown', e => { if (e.key === 'Enter') submit(); });
-  if (!existing && !d.name) setTimeout(() => nameIn.focus(), 60);
+  // Only if nobody has chosen another field by then: on a slow device this runs late, and
+  // would otherwise take the focus (and the next keystrokes) away from where the user went.
+  if (!existing && !d.name) setTimeout(() => {
+    if (!document.activeElement || document.activeElement === document.body) nameIn.focus();
+  }, 60);
 
   return h('div', { cls: 'sheet', role: 'dialog', 'aria-modal': 'true', 'aria-label': existing ? 'Edit Entry' : 'New Entry' },
     sheetNav(existing ? 'Edit Entry' : 'New Entry', h('button', { cls: 'nav-action', onclick: closeModal }, 'Cancel'), addBtn),

@@ -505,8 +505,9 @@ const VIEWS = [
   { id: 'exams', label: 'Exams / Coursework', short: 'Exams', icon: 'calendar' },
   { id: 'settings', label: 'Settings', icon: 'gear' },
 ];
-const DEFAULT_SETTINGS = { dailyGoalMins: 120, appearance: 'light', autoPauseMins: 10 };
+const DEFAULT_SETTINGS = { dailyGoalMins: 120, appearance: 'light', autoPauseMins: 10, promptEnabled: true, promptAfterMins: 2 };
 const AUTO_PAUSE_STEPS = [0, 5, 10, 15, 20, 30, 45, 60];
+const PROMPT_AFTER_STEPS = [1, 2, 3, 5, 10];
 const RING_R = 46;
 const RING_C = 2 * Math.PI * RING_R;
 const MINI_R = 14;
@@ -1799,6 +1800,32 @@ function viewSettings() {
       )
     ),
     'A session started in Notes or GetFlashed pauses when there’s been no typing, clicking or scrolling in Notes, GetFlashed or Tidal for this long. The idle time isn’t counted, and it carries on by itself when you’re back. Sessions you start here never pause on their own, so you can study away from the screen.'
+  ));
+
+  const askAt = PROMPT_AFTER_STEPS.indexOf(s.promptAfterMins);
+  const setAskAfter = mins => mutate('PATCH', '/settings', { promptAfterMins: mins });
+  wrap.append(section('Study Question',
+    h('div', { cls: 'group' },
+      h('div', { cls: 'row' },
+        rowIcon('pause', 'var(--blue)'),
+        h('span', { cls: 'row-title' }, 'Ask if I’m studying'),
+        segmented([[true, 'On'], [false, 'Off']], s.promptEnabled, on => {
+          s.promptEnabled = on;
+          render();
+          mutate('PATCH', '/settings', { promptEnabled: on });
+        }, true)
+      ),
+      s.promptEnabled && h('div', { cls: 'row' },
+        rowIcon('pause', 'var(--blue)'),
+        h('span', { cls: 'row-title' }, 'Ask after'),
+        h('span', { cls: 'row-detail' }, `${s.promptAfterMins} min`),
+        h('div', { cls: 'stepper' },
+          h('button', { 'aria-label': 'Ask sooner', disabled: askAt <= 0, onclick: () => setAskAfter(PROMPT_AFTER_STEPS[askAt - 1]) }, '−'),
+          h('button', { 'aria-label': 'Ask later', disabled: askAt >= PROMPT_AFTER_STEPS.length - 1, onclick: () => setAskAfter(PROMPT_AFTER_STEPS[askAt + 1]) }, '+')
+        )
+      )
+    ),
+    'When the timer is off but you’ve been working steadily in Notes or GetFlashed for this long, a small question offers to start it. Saying Not now stops it asking for 30 minutes.'
   ));
 
   wrap.append(section('Appearance',

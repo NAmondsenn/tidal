@@ -81,6 +81,8 @@ const idleTimer = () => ({
   lastActivity: null, idle: false,
 })
 const AUTO_PAUSE_STEPS = [0, 5, 10, 15, 20, 30, 45, 60]
+const PROMPT_AFTER_STEPS = [1, 2, 3, 5, 10]
+const PROMPT_SNOOZE_MS = 30 * 60_000
 
 let db = {
   rev: 0,
@@ -91,7 +93,9 @@ let db = {
   ignored: { notes: [], flashcards: [] },
   sessions: [],
   timer: idleTimer(),
-  settings: { dailyGoalMins: 120, appearance: 'light', autoPauseMins: 10 },
+  settings: { dailyGoalMins: 120, appearance: 'light', autoPauseMins: 10, promptEnabled: true, promptAfterMins: 2 },
+  // "Are you studying?" pop-up: snoozed until this time (ms), for every device and app.
+  promptSnoozedUntil: 0,
 }
 let auth = { password: null, tokens: [] }
 
@@ -544,6 +548,7 @@ function appTimerState(app) {
       subject: subject ? { id: subject.id, name: subject.name, color: subject.color, itemId: itemOf(subject.id) } : null,
     },
     goalSecs: db.settings.dailyGoalMins * 60,
+    prompt: { enabled: db.settings.promptEnabled, afterMins: db.settings.promptAfterMins, snoozedUntil: db.promptSnoozedUntil },
     subjects: activeSubjects().map((s) => ({ id: s.id, name: s.name, color: s.color, itemId: itemOf(s.id) })),
     sessions: db.sessions.slice(-40).map((s) => ({ ...s, ...named(s.subjectId) })),
     url: PUBLIC_URL || null,
@@ -569,6 +574,9 @@ function appTimerAction(app, body) {
     timerAction('start', subject.id, { source: app, detail: cleanDetail(body.detail) })
   } else if (['pause', 'resume', 'stop'].includes(action)) {
     timerAction(action)
+  } else if (action === 'snooze') {
+    // Only the pop-up's answer: the timer and its idle clock stay as they are.
+    db.promptSnoozedUntil = Date.now() + PROMPT_SNOOZE_MS
   } else {
     fail(400, 'Unknown timer action.')
   }
@@ -797,6 +805,14 @@ async function api(req, res, route) {
       if (body.autoPauseMins !== undefined) {
         if (!AUTO_PAUSE_STEPS.includes(body.autoPauseMins)) fail(400, 'Pick one of the auto-pause times.')
         db.settings.autoPauseMins = body.autoPauseMins
+      }
+      if (body.promptEnabled !== undefined) {
+        if (typeof body.promptEnabled !== 'boolean') fail(400, 'Turn the study question on or off.')
+        db.settings.promptEnabled = body.promptEnabled
+      }
+      if (body.promptAfterMins !== undefined) {
+        if (!PROMPT_AFTER_STEPS.includes(body.promptAfterMins)) fail(400, 'Pick one of the study question times.')
+        db.settings.promptAfterMins = body.promptAfterMins
       }
     })
   }

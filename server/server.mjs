@@ -13,6 +13,7 @@
  *   TIDAL_PASSWORD  required; the password for signing in (8+ characters)
  *   TIDAL_SYNC_KEY  shared with the Notes and GetFlashed servers (32+ characters); syncing is off without it
  *   TIDAL_PUBLIC_URL  Tidal's public address, for "Open Tidal" links in the other apps (optional)
+ *   FLASHCARDS_PUBLIC_URL  the flashcards app's public address, so Notes can link a subject to its deck (optional)
  *   TIDAL_DATA      where data is stored   (default: ../data)
  *   PORT            port to listen on      (default: 8790)
  *   HOST            address to listen on   (default: 127.0.0.1)
@@ -31,6 +32,7 @@ const HOST = process.env.HOST ?? '127.0.0.1'
 const PASSWORD = process.env.TIDAL_PASSWORD ?? ''
 const SYNC_KEY = process.env.TIDAL_SYNC_KEY ?? ''
 const PUBLIC_URL = (process.env.TIDAL_PUBLIC_URL ?? '').replace(/\/+$/, '')
+const FLASHCARDS_URL = (process.env.FLASHCARDS_PUBLIC_URL ?? '').replace(/\/+$/, '')
 
 if (PASSWORD.length < 8) {
   console.error('Set TIDAL_PASSWORD to a password of at least 8 characters before starting the server.')
@@ -549,9 +551,14 @@ function appTimerState(app) {
     },
     goalSecs: db.settings.dailyGoalMins * 60,
     prompt: { enabled: db.settings.promptEnabled, afterMins: db.settings.promptAfterMins, snoozedUntil: db.promptSnoozedUntil },
-    subjects: activeSubjects().map((s) => ({ id: s.id, name: s.name, color: s.color, itemId: itemOf(s.id) })),
+    // Notes shows a Flashcards row per subject, so it also needs the deck behind each one.
+    subjects: activeSubjects().map((s) => ({
+      id: s.id, name: s.name, color: s.color, itemId: itemOf(s.id),
+      ...(app === 'notes' && { deckId: db.links.flashcards?.[s.id] ?? null }),
+    })),
     sessions: db.sessions.slice(-40).map((s) => ({ ...s, ...named(s.subjectId) })),
     url: PUBLIC_URL || null,
+    ...(app === 'notes' && { flashcardsUrl: FLASHCARDS_URL || null }),
   }
 }
 

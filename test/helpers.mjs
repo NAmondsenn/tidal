@@ -21,13 +21,13 @@ function freePort() {
   })
 }
 
-/** `seed` is written to tidal.json before the server starts. */
-export async function startServer({ seed } = {}) {
+/** `seed` is written to tidal.json before the server starts; `env` adds settings such as FLASHCARDS_PUBLIC_URL. */
+export async function startServer({ seed, env } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tidal-test-'))
   if (seed) fs.writeFileSync(path.join(dir, 'tidal.json'), JSON.stringify(seed))
   const port = await freePort()
   const child = spawn(process.execPath, [SERVER], {
-    env: { ...process.env, TIDAL_DATA: dir, TIDAL_PASSWORD: PASSWORD, TIDAL_SYNC_KEY: SYNC_KEY, PORT: String(port), HOST: '127.0.0.1' },
+    env: { ...process.env, TIDAL_DATA: dir, TIDAL_PASSWORD: PASSWORD, TIDAL_SYNC_KEY: SYNC_KEY, PORT: String(port), HOST: '127.0.0.1', ...env },
     stdio: ['ignore', 'pipe', 'pipe'],
   })
   let output = ''

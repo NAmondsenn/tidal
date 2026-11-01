@@ -7,7 +7,8 @@
  * GetFlashed (top-level decks) keep their own lists in step with the subjects
  * through /internal/reconcile; GetFlashed does the same for exams through
  * /internal/exams/flashcards.
- * No dependencies beyond Node 18+; data is one JSON file.
+ * No dependencies beyond Node 18+; data is two JSON files in TIDAL_DATA: tidal.json (the study data)
+ * and auth.json (the sign-in state).
  *
  * Settings (environment variables):
  *   TIDAL_PASSWORD  required; the password for signing in (8+ characters)

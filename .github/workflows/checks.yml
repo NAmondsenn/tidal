@@ -1,0 +1,22 @@
+# Runs on every push and pull request: Tidal's tests. Tidal has no dependencies, so there is
+# nothing to install.
+name: Checks
+
+on:
+  push:
+  pull_request:
+
+# It only reads the code, so its token can do no more than that.
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Tests
+        run: npm test

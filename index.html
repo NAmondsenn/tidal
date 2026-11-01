@@ -955,7 +955,8 @@ function applyServerState(s) {
   state.data.allSubjects = s.subjects;
   state.data.subjects = s.subjects.filter(x => !x.deletedAt);
   state.data.exams = s.exams || [];
-  state.data.sessions = s.sessions.map(x => ({ ...x, date: dateKey(x.endTime) }));
+  // A hand entry belongs to the day it was typed for, even if it runs past midnight, as the weeks already do.
+  state.data.sessions = s.sessions.map(x => ({ ...x, date: dateKey(x.source === 'manual' ? x.startTime : x.endTime) }));
   state.data.settings = { ...DEFAULT_SETTINGS, ...s.settings };
   state.timer = s.timer;
   timerSyncedAt = Date.now();
@@ -1600,16 +1601,17 @@ function sessionSheet(m) {
   const addBtn = h('button', { cls: 'nav-action end', onclick: () => submit() }, 'Add');
   const submit = async () => {
     if (addBtn.disabled) return;   // Enter twice must not send twice
-    if (!isActiveSubject(d.subject)) { subjectIn.focus(); return; }
+    const refuse = (message, field) => { showToast(message); field.focus(); };
+    if (!isActiveSubject(d.subject)) return refuse('Pick a subject.', subjectIn);
+    if (!d.date) return refuse('Pick a date.', dateIn);
+    if (!d.start) return refuse('Pick a start time.', startIn);
     const [y, mo, dy] = d.date.split('-').map(Number);
     const [hh, mm] = d.start.split(':').map(Number);
     const startTime = new Date(y, mo - 1, dy, hh, mm).getTime();
-    if (!d.date || !Number.isFinite(startTime)) { (d.date ? startIn : dateIn).focus(); return; }
+    if (!Number.isFinite(startTime)) return refuse('That date or time isn’t valid.', startIn);
     const durationMins = Number(d.hours || 0) * 60 + Number(d.mins || 0);
     if (!Number.isInteger(durationMins) || durationMins < 1 || durationMins > 1440) {
-      showToast('Give it a length of at least a minute and at most 24 hours.');
-      hoursIn.focus();
-      return;
+      return refuse('Give it a length of at least a minute and at most 24 hours.', hoursIn);
     }
     addBtn.disabled = true;
     // On a refusal mutate redraws this sheet from the draft, so nothing typed is lost.

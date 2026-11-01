@@ -95,25 +95,122 @@ test('touching sessions allowed', async () => {
   assert.equal(after.body.sessions.length, 3)
 })
 
-test('overlap with the running timer refused', async () => {
+const SUBJECT = { id: 's1', name: 'Maths', color: '#007aff', createdAt: 1, updatedAt: 1, deletedAt: null }
+const STOP_FIRST = 'Stop the timer first, then add this session.'
+const OVERLAP = 'That overlaps a session you already have.'
+
+test('overlap with the running timer asks for it to be stopped first', async () => {
   const startedAt = Date.now() - 2 * HOUR
   await t.stop()
   t = await startServer({
     seed: {
       rev: 1,
-      subjects: [{ id: 's1', name: 'Maths', color: '#007aff', createdAt: 1, updatedAt: 1, deletedAt: null }],
+      subjects: [SUBJECT],
       timer: { active: true, paused: false, subjectId: 's1', startedAt, runningSince: startedAt, accumulated: 0, source: null, detail: null },
     },
   })
   const inside = await add({ subjectId: 's1', startTime: startedAt + 10 * MIN, durationMins: 30 })
   assert.equal(inside.status, 409)
-  assert.equal(inside.body.error, 'That overlaps a session you already have.')
+  assert.equal(inside.body.error, STOP_FIRST)
   const across = await add({ subjectId: 's1', startTime: startedAt - 30 * MIN, durationMins: 45 })
   assert.equal(across.status, 409)
+  assert.equal(across.body.error, STOP_FIRST)
   // Before it, even touching, is fine.
   const before = await add({ subjectId: 's1', startTime: startedAt - 30 * MIN, durationMins: 30 })
   assert.equal(before.status, 200)
   assert.equal(before.body.timer.active, true, 'the timer is untouched')
+})
+
+test('a paused timer still asks to be stopped first, and after Stop the same entry fits its gap', async () => {
+  const startedAt = Date.now() - 3 * HOUR
+  await t.stop()
+  // Paused with 1 h counted of the 3 h since it started: a 2 h gap once it is stopped.
+  t = await startServer({
+    seed: {
+      rev: 1,
+      subjects: [SUBJECT],
+      timer: { active: true, paused: true, subjectId: 's1', startedAt, runningSince: null, accumulated: HOUR, source: null, detail: null },
+    },
+  })
+  const entry = { subjectId: 's1', startTime: startedAt + 30 * MIN, durationMins: 30 }
+  const refused = await add(entry)
+  assert.equal(refused.status, 409)
+  assert.equal(refused.body.error, STOP_FIRST)
+  assert.equal(t.readState().sessions.length, 0)
+
+  const stopped = await t.api('POST', '/timer', { action: 'stop' })
+  assert.equal(stopped.body.sessions.length, 1)
+  assert.equal(stopped.body.sessions[0].duration, 3600)
+  const accepted = await add(entry)
+  assert.equal(accepted.status, 200)
+  assert.equal(accepted.body.sessions.length, 2)
+})
+
+/** A stored timer session over `span` ms ending an hour ago, of which `counted` ms were studied: the rest was paused. */
+async function withTimerSession(spanMs, countedMs) {
+  const endTime = Date.now() - HOUR
+  const startTime = endTime - spanMs
+  const session = { id: 'timer-1', subjectId: 's1', startTime, endTime, duration: countedMs / 1000, source: null, detail: null }
+  await t.stop()
+  t = await startServer({ seed: { rev: 1, subjects: [SUBJECT], sessions: [session] } })
+  return session
+}
+const totalSecs = (state) => state.sessions.reduce((sum, s) => sum + s.duration, 0)
+
+test('an entry that fits the paused gap of a stored timer session is accepted, and totals stay truthful', async () => {
+  const timer = await withTimerSession(2 * HOUR, HOUR)   // 1 h of gap
+  const res = await add({ subjectId: 's1', startTime: timer.startTime + 20 * MIN, durationMins: 30 })
+  assert.equal(res.status, 200)
+  assert.equal(totalSecs(res.body), 90 * 60, '1 h timed plus 30 min by hand, nothing counted twice')
+  // An entry exactly as long as what is left (30 min) fits too.
+  assert.equal((await add({ subjectId: 's1', startTime: timer.startTime + 60 * MIN, durationMins: 30 })).status, 200)
+})
+
+test('an entry bigger than the gap is refused', async () => {
+  const timer = await withTimerSession(2 * HOUR, HOUR)
+  const res = await add({ subjectId: 's1', startTime: timer.startTime + 10 * MIN, durationMins: 61 })
+  assert.equal(res.status, 409)
+  assert.equal(res.body.error, OVERLAP)
+  // Only the part inside the span counts: 90 min that starts 30 min before it overlaps by 60.
+  assert.equal((await add({ subjectId: 's1', startTime: timer.startTime - 30 * MIN, durationMins: 90 })).status, 200)
+  assert.equal(t.readState().sessions.length, 2)
+})
+
+test('a stored timer session with no pauses allows no overlap', async () => {
+  const timer = await withTimerSession(HOUR, HOUR)
+  const res = await add({ subjectId: 's1', startTime: timer.startTime + 10 * MIN, durationMins: 1 })
+  assert.equal(res.status, 409)
+  assert.equal(res.body.error, OVERLAP)
+})
+
+test('two entries that each fit the gap but not together: the second is refused', async () => {
+  const timer = await withTimerSession(2 * HOUR, HOUR)   // 1 h of gap
+  assert.equal((await add({ subjectId: 's1', startTime: timer.startTime + 5 * MIN, durationMins: 40 })).status, 200)
+  const second = await add({ subjectId: 's1', startTime: timer.startTime + 60 * MIN, durationMins: 40 })
+  assert.equal(second.status, 409)
+  assert.equal(second.body.error, OVERLAP)
+  // Hand entries stay strict with each other, gap or not.
+  assert.equal((await add({ subjectId: 's1', startTime: timer.startTime + 30 * MIN, durationMins: 5 })).status, 409)
+  assert.equal(t.readState().sessions.length, 2)
+})
+
+test('stopping the timer keeps sessions in end-time order', async () => {
+  // A hand entry may end up to a minute ahead of the clock, so a timer stopped now ends before it.
+  const startedAt = Date.now() - 2 * HOUR
+  const ahead = { id: 'hand-1', subjectId: 's1', startTime: Date.now() - 29 * MIN, endTime: Date.now() + 30_000, duration: 1770, source: 'manual', detail: null }
+  await t.stop()
+  t = await startServer({
+    seed: {
+      rev: 1,
+      subjects: [SUBJECT],
+      sessions: [ahead],
+      timer: { active: true, paused: false, subjectId: 's1', startedAt, runningSince: startedAt, accumulated: 0, source: null, detail: null },
+    },
+  })
+  const res = await t.api('POST', '/timer', { action: 'stop' })
+  assert.deepEqual(res.body.sessions.map((s) => s.source), [null, 'manual'])
+  const ends = res.body.sessions.map((s) => s.endTime)
+  assert.deepEqual(ends, [...ends].sort((a, b) => a - b))
 })
 
 test('1 and 1440 minute limits', async () => {

@@ -430,6 +430,10 @@ function insertSession(session) {
   db.sessions.splice(db.sessions.findLastIndex((s) => s.endTime <= session.endTime) + 1, 0, session)
 }
 
+const OVERLAP_MESSAGE = 'That overlaps a session you already have.'
+/** How much of start..end lies inside the session's span, in ms. */
+const overlapMs = (start, end, s) => Math.max(0, Math.min(end, s.endTime) - Math.max(start, s.startTime))
+
 /** A session added by hand for revision that wasn't timed. Refuses anything that overlaps time already recorded. */
 function addManualSession({ subjectId, startTime, durationMins }) {
   const subject = findSubject(subjectId)
@@ -440,9 +444,19 @@ function addManualSession({ subjectId, startTime, durationMins }) {
   }
   const endTime = startTime + durationMins * 60_000
   if (endTime > Date.now() + CLOCK_SLACK_MS) fail(400, 'That session ends in the future.')
-  // A running timer will end after now, so it counts as open-ended.
-  const clashes = db.sessions.some((s) => startTime < s.endTime && endTime > s.startTime) || (db.timer.active && endTime > db.timer.startedAt)
-  if (clashes) fail(409, 'That overlaps a session you already have.')
+  const t = db.timer
+  // Until it is stopped, a timer's pauses aren't known, so nothing can be fitted into its span.
+  if (t.active && startTime < Date.now() && endTime > t.startedAt) fail(409, 'Stop the timer first, then add this session.')
+  for (const s of db.sessions) {
+    const overlap = overlapMs(startTime, endTime, s)
+    if (!overlap) continue
+    // A hand entry takes a clear stretch. A timed session spans its pauses too, and may take
+    // entries up to the time it was paused, shared between everything added there.
+    if (s.source === 'manual') fail(409, OVERLAP_MESSAGE)
+    const gap = Math.max(0, s.endTime - s.startTime - s.duration * 1000)
+    const used = db.sessions.filter((m) => m.source === 'manual').reduce((sum, m) => sum + overlapMs(m.startTime, m.endTime, s), 0)
+    if (overlap + used > gap) fail(409, OVERLAP_MESSAGE)
+  }
   insertSession({ id: crypto.randomUUID(), subjectId, startTime, endTime, duration: durationMins * 60, source: 'manual', detail: null })
 }
 

@@ -174,7 +174,10 @@
       display: grid; grid-template-columns: minmax(0, 1fr) 360px; grid-template-rows: auto 1fr auto;
       grid-template-areas: "island timer" "island goal" "exams subjects"; gap: 16px; align-items: start;
     }
-    .summary-grid > .island { grid-area: island; align-self: stretch; }
+    /* When the timer side is the taller one, the picture grows to fill the card rather than leaving a band. */
+    .summary-grid > .island { grid-area: island; align-self: stretch; display: flex; flex-direction: column; }
+    .summary-grid > .island .island-art { flex: 1 0 auto; }
+    .summary-grid > .island .island-art canvas { position: absolute; inset: 0; object-fit: cover; }
     .summary-grid > .s-timer { grid-area: timer; }
     .summary-grid > .s-goal { grid-area: goal; align-self: stretch; }
     .summary-grid > .s-exams { grid-area: exams; }
@@ -462,6 +465,7 @@
     @media (max-width: 880px) {
       .summary-grid, .stats-grid { grid-template-columns: 1fr; }
       .summary-grid { grid-template-rows: none; grid-template-areas: "island" "timer" "goal" "exams" "subjects"; }
+      .summary-grid.no-subjects { grid-template-areas: "island" "timer" "goal" "exams"; }
       .highlights { grid-template-columns: 1fr 1fr; }
     }
     @media (max-width: 640px) {
@@ -1173,12 +1177,13 @@ function viewSummary() {
   ));
 
   const area = (card, name) => card && (card.classList.add(name), card);
-  main.append(h('div', { cls: 'summary-grid' },
+  const subjects = subjectsCard();
+  main.append(h('div', { cls: `summary-grid${subjects ? '' : ' no-subjects'}` },
     islandCard(),
     area(timerCard(), 's-timer'),
     area(goalCard(), 's-goal'),
     area(examsCard(), 's-exams'),
-    area(subjectsCard(), 's-subjects')
+    area(subjects, 's-subjects')
   ));
   return main;
 }

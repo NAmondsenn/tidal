@@ -168,7 +168,17 @@
     .stat-value { font-family: var(--rounded); font-size: 30px; font-weight: 700; letter-spacing: -.02em; line-height: 1.15; font-variant-numeric: tabular-nums; }
     .stat-value small, .metric-val small { font-size: .5em; font-weight: 600; color: var(--label-2); margin-left: 2px; letter-spacing: 0; }
 
-    .summary-grid { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 16px; align-items: start; }
+    /* Island and exams on the left, timer, goal and subjects on the right. The goal card takes up any
+       difference beside the island, so the exams and subjects cards start level. */
+    .summary-grid {
+      display: grid; grid-template-columns: minmax(0, 1fr) 360px; grid-template-rows: auto 1fr auto;
+      grid-template-areas: "island timer" "island goal" "exams subjects"; gap: 16px; align-items: start;
+    }
+    .summary-grid > .island { grid-area: island; align-self: stretch; }
+    .summary-grid > .s-timer { grid-area: timer; }
+    .summary-grid > .s-goal { grid-area: goal; align-self: stretch; }
+    .summary-grid > .s-exams { grid-area: exams; }
+    .summary-grid > .s-subjects { grid-area: subjects; }
     .col { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
 
     /* ── Island ── */
@@ -301,6 +311,8 @@
     .session-del:hover { color: var(--red); background: var(--fill-2); }
     .add-session-row { display: flex; margin-top: 8px; }
     .add-session-row .link-btn { margin-left: -8px; }
+    .timer-hint + .add-session-row { justify-content: center; margin-top: 10px; }
+    .timer-hint + .add-session-row .link-btn { margin-left: 0; }
     .length-pair { display: flex; align-items: center; gap: 6px; flex: 1; justify-content: flex-end; color: var(--label-2); }
     .length-pair .field-input { flex: 0 0 64px; }
     .chart.short, .chart.short .bar-col { height: 120px; }
@@ -449,6 +461,7 @@
     /* ── Responsive ── */
     @media (max-width: 880px) {
       .summary-grid, .stats-grid { grid-template-columns: 1fr; }
+      .summary-grid { grid-template-rows: none; grid-template-areas: "island" "timer" "goal" "exams" "subjects"; }
       .highlights { grid-template-columns: 1fr 1fr; }
     }
     @media (max-width: 640px) {
@@ -1159,9 +1172,13 @@ function viewSummary() {
     statCard('calendar', 'Weeks Active', 'var(--indigo)', [[weeks, plural(weeks, 'week')]]),
   ));
 
+  const area = (card, name) => card && (card.classList.add(name), card);
   main.append(h('div', { cls: 'summary-grid' },
     islandCard(),
-    h('div', { cls: 'col' }, timerCard(), goalCard(), examsCard(), subjectsCard())
+    area(timerCard(), 's-timer'),
+    area(goalCard(), 's-goal'),
+    area(examsCard(), 's-exams'),
+    area(subjectsCard(), 's-subjects')
   ));
   return main;
 }

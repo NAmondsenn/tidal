@@ -47,9 +47,21 @@ test('a token is 32 random bytes in base64url, and only its SHA-256 hash is stor
   const row = sessionRow(token)
   assert.equal(row.user_id, user.id)
   assert.equal(row.created_at, 5); assert.equal(row.last_seen_at, 5); assert.equal(row.expires_at, 5 + SESSION_DAYS * DAY)
+  assert.equal(findUser(db, user.id).lastSeenAt, 5, 'signing in counts as the account being used')
   for (const stored of db.prepare('SELECT * FROM login_sessions').all()) {
     assert.equal(Object.values(stored).some((value) => String(value).includes(token)), false, 'the token itself is never stored')
   }
+})
+
+test('signing in marks that account as used at that time, and nobody else', () => {
+  const other = createUser(db, { username: 'kim', now: 0 })
+  assert.equal(findUser(db, user.id).lastSeenAt, null)
+  startSession(db, user.id, 5)
+  assert.equal(findUser(db, user.id).lastSeenAt, 5); assert.equal(findUser(db, other.id).lastSeenAt, null)
+  startSession(db, other.id, 9)
+  assert.equal(findUser(db, other.id).lastSeenAt, 9); assert.equal(findUser(db, user.id).lastSeenAt, 5)
+  startSession(db, user.id, 20)
+  assert.equal(findUser(db, user.id).lastSeenAt, 20, 'every sign-in counts, not only the first')
 })
 
 test('a session cannot be started for an account that is not there', () => {
@@ -89,7 +101,7 @@ test('sessions started in the same millisecond go in the order they were added',
 
 test('using a session within the hour changes nothing; after more than an hour its end moves on and the account is marked as seen', () => {
   const token = startSession(db, user.id, 0)
-  assert.equal(sessionUser(db, token, HOUR).lastSeenAt, null)          // an hour exactly is not over an hour
+  assert.equal(sessionUser(db, token, HOUR).lastSeenAt, 0)             // an hour exactly is not over an hour: still the time of sign-in
   assert.equal(sessionRow(token).last_seen_at, 0); assert.equal(sessionRow(token).expires_at, 90 * DAY)
   const seen = sessionUser(db, token, HOUR + 1)
   assert.equal(sessionRow(token).last_seen_at, HOUR + 1); assert.equal(sessionRow(token).expires_at, HOUR + 1 + 90 * DAY)
@@ -107,7 +119,7 @@ test('moving a session on touches only that session and that account', () => {
   for (const untouched of [alsoMine, theirs]) {
     assert.equal(sessionRow(untouched).last_seen_at, 0); assert.equal(sessionRow(untouched).expires_at, 90 * DAY)
   }
-  assert.equal(findUser(db, user.id).lastSeenAt, 2 * HOUR); assert.equal(findUser(db, other.id).lastSeenAt, null)
+  assert.equal(findUser(db, user.id).lastSeenAt, 2 * HOUR); assert.equal(findUser(db, other.id).lastSeenAt, 0)   // still the time of that account's own sign-in
 })
 
 test('the account comes from the database on every call, so a change of status shows with the same token', () => {

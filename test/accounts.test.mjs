@@ -1,0 +1,411 @@
+import { test, beforeEach, afterEach } from 'node:test'
+import assert from 'node:assert/strict'
+import crypto from 'node:crypto'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { openDatabase, getSetting, setSetting } from '../server/db.mjs'
+import { HttpError, fail } from '../server/errors.mjs'
+import { checkPassword, hashPassword, verifyPassword } from '../server/passwords.mjs'
+import {
+  normaliseUsername, createUser, findUser, findUserByUsername, passwordHashOf, listUsers, setStatus, deleteUser,
+  setPasswordHash, updateProfile, countActiveAccounts, accountLimit, setAccountLimit, usernameFromEmail,
+  findUserByIdentity, linkIdentity,
+} from '../server/accounts.mjs'
+
+// Each test gets a database of its own, in a folder of its own that is removed when the test ends.
+let folder, db
+beforeEach(() => {
+  folder = fs.mkdtempSync(path.join(os.tmpdir(), 'tidal-accounts-'))
+  db = openDatabase(path.join(folder, 'tidal.db'))
+})
+afterEach(() => {
+  db.close()
+  fs.rmSync(folder, { recursive: true, force: true })
+})
+
+// For assert.throws: the error must have been thrown through fail(), with this status and these words.
+function refusal(status, message) {
+  return (e) => {
+    assert.ok(e instanceof HttpError, `expected an HttpError, got ${e}`)
+    assert.equal(e.status, status); assert.equal(e.message, message)
+    return true
+  }
+}
+
+const BAD_USERNAME = 'Usernames are 3 to 24 letters, digits, dots, dashes or underscores.'
+const NO_SUCH_ACCOUNT = 'Account not found.'
+
+// Characters beyond ASCII, made from their code points so that this file stays plain ASCII.
+const A_UMLAUT = String.fromCodePoint(0xe4), O_UMLAUT = String.fromCodePoint(0xf6), E_ACUTE = String.fromCodePoint(0xe9)
+const JAPANESE = String.fromCodePoint(0x65e5, 0x672c, 0x8a9e), ZERO_WIDTH_SPACE = String.fromCodePoint(0x200b)
+
+/* ---------- Errors ---------- */
+
+test('fail throws an HttpError that carries the status, the message and any extra fields', () => {
+  assert.throws(() => fail(403, 'Waiting for approval.', { status: 'pending' }), (e) => {
+    assert.ok(e instanceof HttpError); assert.ok(e instanceof Error)
+    assert.equal(e.status, 403); assert.equal(e.message, 'Waiting for approval.'); assert.deepEqual(e.extra, { status: 'pending' })
+    return true
+  })
+  assert.throws(() => fail(404, 'Not here.'), (e) => e instanceof HttpError && e.status === 404 && Object.keys(e.extra).length === 0)
+})
+
+/* ---------- Passwords ---------- */
+
+test('passwords hash and check', async () => {
+  const a = await hashPassword('correct horse'), b = await hashPassword('correct horse')
+  assert.notEqual(a, b); assert.match(a, /^scrypt\$16384\$8\$1\$/)
+  assert.equal(await verifyPassword('correct horse', a), true)
+  assert.equal(await verifyPassword('wrong horse', a), false)
+  assert.equal(await verifyPassword('x', null), false)
+  assert.equal(checkPassword('short'), 'Use a password of at least 8 characters.')
+  assert.equal(checkPassword('a'.repeat(201)), 'Use a password of at most 200 characters.')
+})
+
+test('a hash is scrypt, its settings, a 16-byte salt and a 32-byte key, the last two in base64url', async () => {
+  const parts = (await hashPassword('correct horse')).split('$')
+  assert.equal(parts.length, 6); assert.deepEqual(parts.slice(0, 4), ['scrypt', '16384', '8', '1'])
+  for (const part of parts.slice(4)) assert.match(part, /^[A-Za-z0-9_-]+$/)
+  assert.equal(Buffer.from(parts[4], 'base64url').length, 16); assert.equal(Buffer.from(parts[5], 'base64url').length, 32)
+})
+
+test('a password with accents and other scripts hashes and checks like any other', async () => {
+  const password = `p${A_UMLAUT}ssw${O_UMLAUT}rd-${JAPANESE}`
+  const hash = await hashPassword(password)
+  assert.equal(await verifyPassword(password, hash), true)
+  assert.equal(await verifyPassword(`passw${O_UMLAUT}rd-${JAPANESE}`, hash), false)
+})
+
+test('the password rules accept 8 to 200 characters and refuse anything that is not text', () => {
+  assert.equal(checkPassword('1234567'), 'Use a password of at least 8 characters.')
+  for (const ok of ['12345678', 'a'.repeat(200)]) assert.equal(checkPassword(ok), null)
+  assert.equal(checkPassword('a'.repeat(201)), 'Use a password of at most 200 characters.')
+  for (const notText of [undefined, null, 12345678, ['12345678']]) {
+    assert.equal(checkPassword(notText), 'Use a password of at least 8 characters.', String(notText))
+  }
+})
+
+test('verifyPassword says no, rather than throwing, to anything that is not a hash it can check', async () => {
+  const [, N, r, p, salt] = (await hashPassword('correct horse')).split('$')
+  const lead = `scrypt$${N}$${r}$${p}$${salt}`
+  for (const stored of [
+    undefined, '', 'plain-text', 'bcrypt$10$abc$def',
+    lead, `${lead}$`,                           // the key is missing or empty
+    `${lead}$A`,                                // a key that decodes to nothing must never match every password
+    `scrypt$1000$${r}$${p}$${salt}$AAAAAAAA`,   // settings scrypt will not run: 1000 is not a power of two
+    `scrypt$4194304$${r}$${p}$${salt}$AAAAAAAA`, // and this one would need 4 GB
+    `scrypt$0$${r}$${p}$${salt}$AAAAAAAA`, `scrypt$abc$${r}$${p}$${salt}$AAAAAAAA`,
+  ]) assert.equal(await verifyPassword('correct horse', stored), false, String(stored))
+  assert.equal(await verifyPassword(undefined, `${lead}$AAAAAAAA`), false)
+  assert.equal(await verifyPassword(12345678, `${lead}$AAAAAAAA`), false)
+})
+
+test('a hash made with other settings still checks, because the settings are kept in the hash', async () => {
+  const salt = crypto.randomBytes(16), key = crypto.scryptSync('old password', salt, 32, { N: 1024, r: 8, p: 1 })
+  const stored = `scrypt$1024$8$1$${salt.toString('base64url')}$${key.toString('base64url')}`
+  assert.equal(await verifyPassword('old password', stored), true)
+  assert.equal(await verifyPassword('new password', stored), false)
+})
+
+/* ---------- Usernames ---------- */
+
+test('usernames ignore case and surrounding spaces', async () => {
+  assert.deepEqual(normaliseUsername(' Nathaniel '), { username: 'Nathaniel', key: 'nathaniel' })
+  for (const bad of ['ab', 'a b c', 'x'.repeat(25), 'sam!', '', 5]) assert.equal(normaliseUsername(bad), null)
+})
+
+test('usernames use letters, digits, dots, dashes and underscores, 3 to 24 of them', () => {
+  for (const ok of ['abc', '123', 'a.b', 'a_b', 'a-b', 'Sam_K-99.x', 'x'.repeat(24)]) assert.ok(normaliseUsername(ok), ok)
+  const bad = ['a', 'ab', 'x'.repeat(25), 'sam k', 'sam\nk', 'sam@home', `jos${E_ACUTE}`, `sam${ZERO_WIDTH_SPACE}`, ' ', null, undefined, {}, ['sam'], 123]
+  for (const raw of bad) assert.equal(normaliseUsername(raw), null, JSON.stringify(raw))
+})
+
+test('the same username in another case is refused', async () => {
+  createUser(db, { username: 'Sam', now: 1 })
+  assert.throws(() => createUser(db, { username: 'SAM', now: 2 }), (e) => e.status === 409)
+  assert.equal(findUserByUsername(db, ' sam ').username, 'Sam')
+})
+
+test('" Nathaniel " and "nathaniel" are one account, and "NATHANIEL" cannot sign up again', () => {
+  const made = createUser(db, { username: ' Nathaniel ', now: 1 })
+  assert.equal(made.username, 'Nathaniel')
+  for (const typed of ['nathaniel', ' NATHANIEL ', 'Nathaniel']) assert.equal(findUserByUsername(db, typed).id, made.id, typed)
+  assert.throws(() => createUser(db, { username: 'NATHANIEL', now: 2 }), refusal(409, 'That username is taken.'))
+  assert.throws(() => createUser(db, { username: '  nathaniel  ', now: 3 }), refusal(409, 'That username is taken.'))
+  assert.equal(listUsers(db).length, 1)
+})
+
+test('a declined account keeps its username, so the same name cannot keep signing up', () => {
+  const sam = createUser(db, { username: 'Sam', now: 1 })
+  setStatus(db, sam.id, 'declined', 2)
+  assert.throws(() => createUser(db, { username: 'sam', now: 3 }), refusal(409, 'That username is taken.'))
+})
+
+test('findUserByUsername finds nobody for a name that is not allowed or not there', () => {
+  createUser(db, { username: 'sam', now: 1 })
+  for (const raw of ['kim', '', 'sa m', null, undefined, 5]) assert.equal(findUserByUsername(db, raw), null, String(raw))
+})
+
+/* ---------- Creating and finding accounts ---------- */
+
+test('a new account is waiting, with the name as typed and nothing else set', () => {
+  const user = createUser(db, { username: ' Sam ', now: 5 })
+  assert.equal(typeof user.id, 'string'); assert.ok(user.id.length > 0)
+  assert.deepEqual({ ...user, id: 'the id' }, {
+    id: 'the id', username: 'Sam', displayName: 'Sam', email: null, role: 'user', status: 'pending',
+    createdAt: 5, approvedAt: null, lastSeenAt: null, hasPassword: false, hasGoogle: false,
+  })
+  assert.notEqual(createUser(db, { username: 'Kim', now: 5 }).id, user.id)
+  assert.deepEqual({ ...findUser(db, user.id) }, { ...user })
+  assert.equal(findUser(db, 'nobody'), null)
+})
+
+test('a new account can be given a display name, an email, a password hash, a role and a status', () => {
+  const boss = createUser(db, {
+    username: 'boss', displayName: ' The Boss ', email: ' boss@example.com ', passwordHash: 'the-stored-hash',
+    role: 'admin', status: 'approved', now: 7,
+  })
+  assert.equal(boss.displayName, 'The Boss'); assert.equal(boss.email, 'boss@example.com')
+  assert.equal(boss.role, 'admin'); assert.equal(boss.status, 'approved'); assert.equal(boss.approvedAt, 7)
+  assert.equal(boss.hasPassword, true)
+  assert.equal(passwordHashOf(db, boss.id), 'the-stored-hash')
+  assert.equal(JSON.stringify(boss).includes('the-stored-hash'), false, 'the hash is never part of a User')
+  const sam = createUser(db, { username: 'sam', now: 8 })
+  assert.equal(passwordHashOf(db, sam.id), null); assert.equal(passwordHashOf(db, 'nobody'), null)
+})
+
+test('createUser refuses a bad username, display name or email, and creates nothing', () => {
+  for (const username of ['ab', 'sam!', 'x'.repeat(25), '', undefined]) {
+    assert.throws(() => createUser(db, { username, now: 1 }), refusal(400, BAD_USERNAME), String(username))
+  }
+  assert.throws(() => createUser(db, { username: 'okay1', displayName: 'x'.repeat(61), now: 1 }), refusal(400, 'Use a display name of 1 to 60 characters.'))
+  assert.throws(() => createUser(db, { username: 'okay1', email: 'not an email', now: 1 }), refusal(400, "That isn't a valid email address."))
+  assert.equal(listUsers(db).length, 0)
+  // Nobody has to fill in a display name or an email: a blank one counts as none given.
+  const sam = createUser(db, { username: 'okay1', displayName: '   ', email: '', now: 1 })
+  assert.equal(sam.displayName, 'okay1'); assert.equal(sam.email, null)
+})
+
+test('the account list puts the admin first, then the newest, and includes every status', () => {
+  createUser(db, { username: 'old1', now: 1 })
+  createUser(db, { username: 'boss', role: 'admin', status: 'approved', now: 2 })
+  createUser(db, { username: 'new1', now: 9 })
+  const tie1 = createUser(db, { username: 'tie1', now: 5 }), tie2 = createUser(db, { username: 'tie2', now: 5 })
+  setStatus(db, tie1.id, 'declined', 6)
+  assert.deepEqual(listUsers(db).map((u) => u.username), ['boss', 'new1', 'tie2', 'tie1', 'old1'])
+  assert.equal(listUsers(db).find((u) => u.id === tie2.id).status, 'pending')
+})
+
+/* ---------- Approval and deletion ---------- */
+
+test('approval sets the time; the admin cannot be deleted', () => {
+  const u = createUser(db, { username: 'pending1', now: 5 })
+  assert.equal(setStatus(db, u.id, 'approved', 9).approvedAt, 9)
+  const admin = createUser(db, { username: 'boss', role: 'admin', status: 'approved', now: 1 })
+  assert.throws(() => deleteUser(db, admin.id), (e) => e.status === 403)
+})
+
+test('approving again keeps the first approval time, and an account that is not approved has none', () => {
+  const sam = createUser(db, { username: 'sam', now: 1 })
+  assert.equal(sam.approvedAt, null)
+  assert.equal(setStatus(db, sam.id, 'approved', 10).approvedAt, 10)
+  assert.equal(setStatus(db, sam.id, 'approved', 20).approvedAt, 10)
+  const declined = setStatus(db, sam.id, 'declined', 30)
+  assert.equal(declined.status, 'declined'); assert.equal(declined.approvedAt, null)
+  assert.equal(setStatus(db, sam.id, 'approved', 40).approvedAt, 40)
+  assert.equal(findUser(db, sam.id).approvedAt, 40)
+  assert.equal(setStatus(db, sam.id, 'pending', 50).approvedAt, null)
+})
+
+test('only the named account changes status', () => {
+  const sam = createUser(db, { username: 'sam', now: 1 }), kim = createUser(db, { username: 'kim', now: 1 })
+  setStatus(db, sam.id, 'approved', 2)
+  assert.equal(findUser(db, kim.id).status, 'pending'); assert.equal(findUser(db, kim.id).approvedAt, null)
+})
+
+test('the admin stays when someone tries to delete it', () => {
+  const admin = createUser(db, { username: 'boss', role: 'admin', status: 'approved', now: 1 })
+  assert.throws(() => deleteUser(db, admin.id), refusal(403, "The admin account can't be deleted."))
+  assert.equal(findUser(db, admin.id).username, 'boss')
+})
+
+test('deleting an account takes its sign-ins, sessions and study data with it, and nobody else\'s', () => {
+  const sam = createUser(db, { username: 'sam', now: 1 }), kim = createUser(db, { username: 'kim', now: 1 })
+  for (const person of [sam, kim]) {
+    linkIdentity(db, person.id, 'google', `g-${person.username}`, null, 1)
+    db.prepare('INSERT INTO login_sessions (token_hash, user_id, created_at, last_seen_at, expires_at) VALUES (?, ?, 1, 1, 9)').run(`h-${person.username}`, person.id)
+    db.prepare("INSERT INTO user_state (user_id, rev, json) VALUES (?, 0, '{}')").run(person.id)
+  }
+  deleteUser(db, sam.id)
+  assert.equal(findUser(db, sam.id), null); assert.equal(findUserByIdentity(db, 'google', 'g-sam'), null)
+  for (const table of ['identities', 'login_sessions', 'user_state']) {
+    assert.equal(db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get().n, 1, table)
+  }
+  assert.equal(findUser(db, kim.id).username, 'kim'); assert.equal(findUserByIdentity(db, 'google', 'g-kim').id, kim.id)
+})
+
+test('changing or deleting an account that is not there is a 404', () => {
+  const gone = refusal(404, NO_SUCH_ACCOUNT)
+  assert.throws(() => setStatus(db, 'nobody', 'approved', 1), gone)
+  assert.throws(() => updateProfile(db, 'nobody', { displayName: 'Sam' }), gone)
+  assert.throws(() => setPasswordHash(db, 'nobody', 'a-hash'), gone)
+  assert.throws(() => deleteUser(db, 'nobody'), gone)
+})
+
+/* ---------- Passwords and profiles ---------- */
+
+test('a password hash can be set and replaced, and only for the account named', () => {
+  const sam = createUser(db, { username: 'sam', now: 1 }), kim = createUser(db, { username: 'kim', now: 1 })
+  assert.equal(sam.hasPassword, false); assert.equal(passwordHashOf(db, sam.id), null)
+  setPasswordHash(db, sam.id, 'hash-1')
+  assert.equal(passwordHashOf(db, sam.id), 'hash-1'); assert.equal(findUser(db, sam.id).hasPassword, true)
+  setPasswordHash(db, sam.id, 'hash-2'); assert.equal(passwordHashOf(db, sam.id), 'hash-2')
+  assert.equal(passwordHashOf(db, kim.id), null); assert.equal(findUser(db, kim.id).hasPassword, false)
+})
+
+test('a display name is 1 to 60 characters once trimmed', () => {
+  const sam = createUser(db, { username: 'sam', now: 1 })
+  for (const bad of ['', '   ', 'x'.repeat(61), 7, null]) {
+    assert.throws(() => updateProfile(db, sam.id, { displayName: bad }), refusal(400, 'Use a display name of 1 to 60 characters.'), String(bad))
+  }
+  assert.equal(updateProfile(db, sam.id, { displayName: '  Sam K  ' }).displayName, 'Sam K')
+  assert.equal(updateProfile(db, sam.id, { displayName: 'x' }).displayName, 'x')
+  assert.equal(updateProfile(db, sam.id, { displayName: 'y'.repeat(60) }).displayName.length, 60)
+  assert.equal(findUser(db, sam.id).displayName.length, 60)
+})
+
+test('an email is blank to clear it, otherwise something@something with no spaces, up to 200 characters', () => {
+  const sam = createUser(db, { username: 'sam', now: 1 })
+  for (const bad of ['sam', 'sam@', '@example.com', 'a b@example.com', 'a@b@c', 5, null]) {
+    assert.throws(() => updateProfile(db, sam.id, { email: bad }), refusal(400, "That isn't a valid email address."), String(bad))
+  }
+  const longest = `${'a'.repeat(200 - '@example.com'.length)}@example.com`
+  assert.equal(longest.length, 200)
+  assert.throws(() => updateProfile(db, sam.id, { email: `a${longest}` }), refusal(400, 'Use an email address of at most 200 characters.'))
+  assert.equal(updateProfile(db, sam.id, { email: longest }).email, longest)
+  assert.equal(updateProfile(db, sam.id, { email: '  sam@example.com ' }).email, 'sam@example.com')
+  assert.equal(updateProfile(db, sam.id, { email: '' }).email, null)
+  assert.equal(findUser(db, sam.id).email, null)
+})
+
+test('a profile change touches only what it names, only that account, and is refused whole if any part is bad', () => {
+  const sam = createUser(db, { username: 'sam', displayName: 'Sam', email: 'sam@example.com', now: 1 })
+  const kim = createUser(db, { username: 'kim', now: 1 })
+  assert.equal(updateProfile(db, sam.id, { displayName: 'Samantha' }).email, 'sam@example.com')
+  assert.equal(updateProfile(db, sam.id, { email: 'samantha@example.com' }).displayName, 'Samantha')
+  assert.equal(updateProfile(db, sam.id, {}).displayName, 'Samantha')
+  assert.throws(() => updateProfile(db, sam.id, { displayName: 'Changed', email: 'bad' }), (e) => e.status === 400)
+  assert.equal(findUser(db, sam.id).displayName, 'Samantha'); assert.equal(findUser(db, sam.id).email, 'samantha@example.com')
+  assert.equal(findUser(db, kim.id).displayName, 'kim'); assert.equal(findUser(db, kim.id).email, null)
+})
+
+/* ---------- The account limit ---------- */
+
+test('the account limit counts waiting and approved accounts only', () => {
+  createUser(db, { username: 'one1', now: 1 }); createUser(db, { username: 'two2', status: 'approved', now: 1 })
+  setStatus(db, createUser(db, { username: 'three', now: 1 }).id, 'declined', 2)
+  assert.equal(countActiveAccounts(db), 2); assert.equal(accountLimit(db), 100)
+})
+
+test('the account limit can be set to a whole number from 1 to 1000, and nothing else', () => {
+  assert.equal(accountLimit(db), 100)
+  setAccountLimit(db, 5); assert.equal(accountLimit(db), 5); assert.equal(getSetting(db, 'account_limit', 'none'), '5')
+  setAccountLimit(db, 1); assert.equal(accountLimit(db), 1)
+  setAccountLimit(db, 1000); assert.equal(accountLimit(db), 1000)
+  for (const bad of [0, 1001, -3, 2.5, NaN, Infinity, '7', null, undefined]) {
+    assert.throws(() => setAccountLimit(db, bad), refusal(400, 'Use a whole number from 1 to 1000.'), String(bad))
+  }
+  assert.equal(accountLimit(db), 1000)
+})
+
+test('a damaged limit setting falls back to 100 instead of switching the limit off', () => {
+  for (const damaged of ['', 'many', '0', '-4', '2.5', '5000']) {
+    setSetting(db, 'account_limit', damaged)
+    assert.equal(accountLimit(db), 100, damaged)
+  }
+})
+
+/* ---------- Usernames from email addresses ---------- */
+
+test('usernameFromEmail gives a free, valid username', () => {
+  createUser(db, { username: 'sam.kx', now: 1 })
+  const name = usernameFromEmail(db, 'Sam.K+x@gmail.com')
+  assert.match(name, /^sam\.kx\d{2,4}$/); assert.ok(normaliseUsername(name))
+})
+
+test('usernameFromEmail uses the plain name when it is free, cut down to the allowed characters and 20 of them', () => {
+  assert.equal(usernameFromEmail(db, 'Sam.K+x@gmail.com'), 'sam.kx')
+  assert.equal(usernameFromEmail(db, 'a_b-c.d@example.com'), 'a_b-c.d')
+  assert.equal(usernameFromEmail(db, `${'A'.repeat(30)}@example.com`), 'a'.repeat(20))
+  assert.equal(usernameFromEmail(db, `jos${E_ACUTE}.garcia@example.com`), 'jos.garcia')
+  assert.equal(usernameFromEmail(db, 'abc@example.com'), 'abc')
+  assert.equal(listUsers(db).length, 0, 'it only suggests a name')
+})
+
+test('usernameFromEmail falls back to "user" when fewer than 3 usable characters are left', () => {
+  for (const email of ['a@example.com', 'ab@example.com', '+++@example.com', '@example.com', '', `jo${E_ACUTE}@example.com`, undefined, null]) {
+    assert.equal(usernameFromEmail(db, email), 'user', String(email))
+  }
+  createUser(db, { username: 'user', now: 1 })
+  assert.match(usernameFromEmail(db, 'a@example.com'), /^user\d{2,4}$/)
+})
+
+test('usernameFromEmail treats a taken name as taken whatever its case, and always stays within 24 characters', () => {
+  createUser(db, { username: 'Sam.K', now: 1 })
+  assert.match(usernameFromEmail(db, 'sam.k@example.com'), /^sam\.k\d{2,4}$/)
+  const twenty = 'a'.repeat(20)
+  createUser(db, { username: twenty, now: 2 })
+  const name = usernameFromEmail(db, `${twenty}b@example.com`)
+  assert.match(name, /^a{20}\d{2,4}$/); assert.ok(normaliseUsername(name))
+})
+
+test('usernameFromEmail adds more digits as the shorter ones fill up, and fails only when every choice is taken', () => {
+  const insert = db.prepare('INSERT INTO users (id, username, username_key, display_name, role, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
+  const take = (name) => insert.run(name, name, name, name, 'user', 'pending', 1)
+  const takeAll = (base, digits) => {
+    db.exec('BEGIN')
+    for (let n = 0; n < 10 ** digits; n++) take(base + String(n).padStart(digits, '0'))
+    db.exec('COMMIT')
+  }
+  take('bob')
+  assert.match(usernameFromEmail(db, 'bob@example.com'), /^bob\d{2}$/)
+  takeAll('bob', 2)
+  assert.match(usernameFromEmail(db, 'bob@example.com'), /^bob\d{3}$/)
+  takeAll('bob', 3)
+  assert.match(usernameFromEmail(db, 'bob@example.com'), /^bob\d{4}$/)
+  takeAll('bob', 4)
+  assert.throws(() => usernameFromEmail(db, 'bob@example.com'), /No username is free for bob/)
+})
+
+/* ---------- Google accounts ---------- */
+
+test('a linked Google account finds its account, and shows on it', () => {
+  const sam = createUser(db, { username: 'sam', now: 1 })
+  assert.equal(sam.hasGoogle, false); assert.equal(findUserByIdentity(db, 'google', 'g-1'), null)
+  linkIdentity(db, sam.id, 'google', 'g-1', 'sam@example.com', 5)
+  const found = findUserByIdentity(db, 'google', 'g-1')
+  assert.equal(found.id, sam.id); assert.equal(found.hasGoogle, true); assert.equal(findUser(db, sam.id).hasGoogle, true)
+  assert.equal(findUserByIdentity(db, 'google', 'g-2'), null)
+  assert.equal(findUserByIdentity(db, 'other', 'g-1'), null, 'the provider is part of what identifies an account')
+  const row = db.prepare('SELECT * FROM identities').get()
+  assert.equal(row.email, 'sam@example.com'); assert.equal(row.created_at, 5); assert.equal(row.user_id, sam.id)
+})
+
+test('only a Google link makes hasGoogle true, and an account with none stays without it', () => {
+  const sam = createUser(db, { username: 'sam', now: 1 }), kim = createUser(db, { username: 'kim', now: 1 })
+  linkIdentity(db, sam.id, 'other-provider', 'o-1', null, 2)
+  assert.equal(findUser(db, sam.id).hasGoogle, false)
+  linkIdentity(db, kim.id, 'google', 'g-1', null, 3)
+  assert.equal(findUser(db, kim.id).hasGoogle, true); assert.equal(findUser(db, sam.id).hasGoogle, false)
+  assert.equal(findUser(db, kim.id).hasPassword, false, 'a Google-only account has no password')
+})
+
+test('a Google account links to one account only, and linking it again to the same account does no harm', () => {
+  const sam = createUser(db, { username: 'sam', now: 1 }), kim = createUser(db, { username: 'kim', now: 1 })
+  linkIdentity(db, sam.id, 'google', 'g-1', null, 5)
+  linkIdentity(db, sam.id, 'google', 'g-1', null, 6)
+  assert.throws(() => linkIdentity(db, kim.id, 'google', 'g-1', null, 7), refusal(409, 'That Google account is already linked to another account.'))
+  assert.equal(findUserByIdentity(db, 'google', 'g-1').id, sam.id); assert.equal(findUser(db, kim.id).hasGoogle, false)
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM identities').get().n, 1)
+})

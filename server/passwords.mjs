@@ -1,0 +1,64 @@
+/**
+ * Passwords: the rules for a good one, and scrypt hashing.
+ *
+ * A stored hash is one text value, `scrypt$N$r$p$salt$key`: the scrypt settings it was made with, then the salt and the
+ * derived key, both in base64url. The settings travel with the hash, so they can be raised later without making the
+ * hashes already stored stop working.
+ */
+import crypto from 'node:crypto'
+import { promisify } from 'node:util'
+
+const scrypt = promisify(crypto.scrypt)
+
+const SALT_BYTES = 16
+const KEY_BYTES = 32
+const COST = { N: 16384, r: 8, p: 1 }
+// These settings use about 16 MB. A stored hash is checked with the settings it carries, so this is the ceiling for any of
+// them: scrypt refuses a hash that asks for more, instead of using up the server's memory on it.
+const MAX_MEMORY = 64 * 1024 * 1024
+
+// scrypt$N$r$p$salt$key: the three settings are whole numbers, the salt and the key are base64url (letters, digits, - and _).
+const STORED_HASH = /^scrypt\$([1-9]\d*)\$([1-9]\d*)\$([1-9]\d*)\$([\w-]+)\$([\w-]+)$/
+
+/**
+ * What is wrong with a new password, or null when it will do. Length is counted as JavaScript counts it, which is also
+ * how a browser's minlength and maxlength count.
+ * @returns {string | null}
+ */
+export function checkPassword(password) {
+  if (typeof password !== 'string' || password.length < 8) return 'Use a password of at least 8 characters.'
+  if (password.length > 200) return 'Use a password of at most 200 characters.'
+  return null
+}
+
+/** Hashes `password` with a new random salt, so the same password never gives the same hash twice. */
+export async function hashPassword(password) {
+  const salt = crypto.randomBytes(SALT_BYTES)
+  const key = await scrypt(password, salt, KEY_BYTES, { ...COST, maxmem: MAX_MEMORY })
+  return ['scrypt', COST.N, COST.r, COST.p, salt.toString('base64url'), key.toString('base64url')].join('$')
+}
+
+/**
+ * Whether `password` is the one `stored` was made from. `stored` is null for an account with no password, which no
+ * password matches. Anything that is not a hash made here, or that scrypt cannot run, matches nothing rather than throwing.
+ * @param {unknown} password
+ * @param {string | null} stored
+ * @returns {Promise<boolean>}
+ */
+export async function verifyPassword(password, stored) {
+  if (typeof password !== 'string' || typeof stored !== 'string') return false
+  const parts = STORED_HASH.exec(stored)
+  if (!parts) return false
+  const [, N, r, p, salt, hash] = parts
+  const expected = Buffer.from(hash, 'base64url')
+  // A key that decodes to nothing would be matched by every password: scrypt makes an empty key for any of them.
+  if (expected.length === 0) return false
+  let actual
+  try {
+    // The key is made as long as the stored one, which is also what timingSafeEqual needs.
+    actual = await scrypt(password, Buffer.from(salt, 'base64url'), expected.length, { N: Number(N), r: Number(r), p: Number(p), maxmem: MAX_MEMORY })
+  } catch {
+    return false // settings scrypt will not run, such as an N that is not a power of two
+  }
+  return crypto.timingSafeEqual(actual, expected)
+}

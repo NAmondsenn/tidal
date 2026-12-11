@@ -1,0 +1,169 @@
+import { test, afterEach } from 'node:test'
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { DatabaseSync } from 'node:sqlite'
+import { loadConfig } from '../server/config.mjs'
+import { openDatabase, getSetting, setSetting } from '../server/db.mjs'
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+
+// Each test that needs a database gets a folder of its own, removed when the test ends.
+const folders = []
+afterEach(() => { for (const dir of folders.splice(0)) fs.rmSync(dir, { recursive: true, force: true }) })
+function tempFile() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tidal-db-'))
+  folders.push(dir)
+  return path.join(dir, 'tidal.db')
+}
+
+/* ---------- Settings ---------- */
+
+test('loadConfig applies the defaults', () => {
+  const c = loadConfig({})
+  assert.equal(c.port, 8790); assert.equal(c.adminUsername, 'nathaniel'); assert.equal(c.timeZone, 'Europe/London')
+  assert.equal(c.google, null); assert.equal(c.ntfy, null)
+})
+
+test('the other defaults: data beside the code, this machine only, nothing set up', () => {
+  const c = loadConfig({})
+  assert.equal(c.dataDir, path.join(ROOT, 'data')); assert.equal(c.host, '127.0.0.1')
+  for (const name of ['bootstrapPassword', 'syncKey', 'publicUrl', 'flashcardsUrl']) assert.equal(c[name], '', name)
+})
+
+test('loadConfig reads every setting and trims trailing slashes from addresses', () => {
+  const c = loadConfig({
+    TIDAL_DATA: '/srv/tidal', PORT: '9001', HOST: '0.0.0.0', TIDAL_ADMIN_USERNAME: 'boss', TIDAL_PASSWORD: 'first-start-password',
+    TIDAL_SYNC_KEY: 's'.repeat(32), TIDAL_PUBLIC_URL: 'https://tidal.example.test//', FLASHCARDS_PUBLIC_URL: 'https://flashcards.example.test/',
+    TIDAL_TIME_ZONE: 'America/New_York',
+    TIDAL_GOOGLE_CLIENT_ID: 'client-id', TIDAL_GOOGLE_CLIENT_SECRET: 'client-secret',
+    TIDAL_GOOGLE_AUTH_URL: 'http://127.0.0.1:5000/auth/', TIDAL_GOOGLE_TOKEN_URL: 'http://127.0.0.1:5000/token/', TIDAL_GOOGLE_CERTS_URL: 'http://127.0.0.1:5000/certs/',
+    TIDAL_GOOGLE_FLOW_MS: '1500',
+    TIDAL_NTFY_URL: 'https://ntfy.example.test/tidal/', TIDAL_NTFY_TOKEN: 'tk_secret',
+  })
+  assert.equal(c.dataDir, path.resolve('/srv/tidal')); assert.equal(c.port, 9001); assert.equal(c.host, '0.0.0.0')
+  assert.equal(c.adminUsername, 'boss'); assert.equal(c.bootstrapPassword, 'first-start-password'); assert.equal(c.syncKey, 's'.repeat(32))
+  assert.equal(c.publicUrl, 'https://tidal.example.test'); assert.equal(c.flashcardsUrl, 'https://flashcards.example.test')
+  assert.equal(c.timeZone, 'America/New_York')
+  assert.deepEqual(c.google, {
+    clientId: 'client-id', clientSecret: 'client-secret',
+    authUrl: 'http://127.0.0.1:5000/auth', tokenUrl: 'http://127.0.0.1:5000/token', certsUrl: 'http://127.0.0.1:5000/certs', flowMs: 1500,
+  })
+  assert.deepEqual(c.ntfy, { url: 'https://ntfy.example.test/tidal', token: 'tk_secret' })
+})
+
+test('Google uses its own addresses and ten minutes unless told otherwise; ntfy needs no token', () => {
+  const c = loadConfig({
+    TIDAL_GOOGLE_CLIENT_ID: 'id', TIDAL_GOOGLE_CLIENT_SECRET: 'secret', TIDAL_PUBLIC_URL: 'https://tidal.example.test',
+    TIDAL_NTFY_URL: 'https://ntfy.example.test/tidal',
+  })
+  assert.equal(c.google.authUrl, 'https://accounts.google.com/o/oauth2/v2/auth')
+  assert.equal(c.google.tokenUrl, 'https://oauth2.googleapis.com/token')
+  assert.equal(c.google.certsUrl, 'https://www.googleapis.com/oauth2/v3/certs')
+  assert.equal(c.google.flowMs, 600000)
+  assert.equal(c.ntfy.token, '')
+})
+
+test('a blank setting counts as not set, and a token on its own starts no notifications', () => {
+  const c = loadConfig({
+    PORT: '', HOST: '', TIDAL_DATA: '', TIDAL_TIME_ZONE: '', TIDAL_SYNC_KEY: '',
+    TIDAL_GOOGLE_CLIENT_ID: '', TIDAL_GOOGLE_CLIENT_SECRET: '', TIDAL_NTFY_URL: '', TIDAL_NTFY_TOKEN: 'no-address-to-use-it-with',
+  })
+  assert.equal(c.port, 8790); assert.equal(c.host, '127.0.0.1'); assert.equal(c.dataDir, path.join(ROOT, 'data'))
+  assert.equal(c.timeZone, 'Europe/London'); assert.equal(c.syncKey, '')
+  assert.equal(c.google, null); assert.equal(c.ntfy, null)
+})
+
+test('loadConfig refuses bad settings', () => {
+  assert.throws(() => loadConfig({ TIDAL_SYNC_KEY: 'short' }), /at least 32 characters/)
+  assert.throws(() => loadConfig({ TIDAL_GOOGLE_CLIENT_ID: 'x' }), /Google sign-in needs TIDAL_GOOGLE_CLIENT_ID, TIDAL_GOOGLE_CLIENT_SECRET and TIDAL_PUBLIC_URL/)
+  assert.throws(() => loadConfig({ TIDAL_TIME_ZONE: 'Mars/Base' }), /not a time zone/)
+})
+
+test('loadConfig refuses a port or a Google flow time that is not a whole number, and half a Google set-up', () => {
+  for (const PORT of ['abc', '0', '70000', '-1', '80.5', '8 0']) assert.throws(() => loadConfig({ PORT }), /PORT must be/, PORT)
+  const google = { TIDAL_GOOGLE_CLIENT_ID: 'id', TIDAL_GOOGLE_CLIENT_SECRET: 'secret', TIDAL_PUBLIC_URL: 'https://tidal.example.test' }
+  for (const TIDAL_GOOGLE_FLOW_MS of ['soon', '0', '-5', '1.5']) {
+    assert.throws(() => loadConfig({ ...google, TIDAL_GOOGLE_FLOW_MS }), /TIDAL_GOOGLE_FLOW_MS must be/, TIDAL_GOOGLE_FLOW_MS)
+  }
+  // The secret alone, or both without Tidal's public address, is half a set-up; all three together is fine.
+  assert.throws(() => loadConfig({ TIDAL_GOOGLE_CLIENT_SECRET: 'secret' }), /Google sign-in needs/)
+  assert.throws(() => loadConfig({ TIDAL_GOOGLE_CLIENT_ID: 'id', TIDAL_GOOGLE_CLIENT_SECRET: 'secret' }), /Google sign-in needs/)
+  assert.ok(loadConfig(google).google)
+})
+
+/* ---------- Database ---------- */
+
+test('openDatabase creates the schema once and keeps data', () => {
+  const file = tempFile()
+  const db = openDatabase(file); setSetting(db, 'account_limit', '100'); db.close()
+  const again = openDatabase(file)
+  assert.equal(getSetting(again, 'account_limit', '0'), '100')
+  assert.equal(again.prepare('PRAGMA user_version').get().user_version, 1)
+  again.close()
+})
+
+test('openDatabase makes the five tables and turns on write-ahead logging and foreign keys', () => {
+  const db = openDatabase(tempFile())
+  const tables = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name").all().map((row) => row.name)
+  assert.deepEqual(tables, ['config', 'identities', 'login_sessions', 'user_state', 'users'])
+  assert.equal(db.prepare('PRAGMA journal_mode').get().journal_mode, 'wal')
+  assert.equal(db.prepare('PRAGMA foreign_keys').get().foreign_keys, 1)
+  db.close()
+})
+
+test('the tables refuse bad rows, and a person\'s rows go with the person', () => {
+  const db = openDatabase(tempFile())
+  const addUser = db.prepare('INSERT INTO users (id, username, username_key, display_name, role, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
+  addUser.run('u1', 'Sam', 'sam', 'Sam', 'user', 'pending', 1)
+  assert.throws(() => addUser.run('u2', 'SAM', 'sam', 'SAM', 'user', 'pending', 2), /UNIQUE constraint failed: users.username_key/)
+  assert.throws(() => addUser.run('u3', 'Kim', 'kim', 'Kim', 'owner', 'pending', 3), /CHECK constraint failed/)
+  assert.throws(() => addUser.run('u3', 'Kim', 'kim', 'Kim', 'user', 'banned', 3), /CHECK constraint failed/)
+  // Rows that belong to a person need that person to exist.
+  assert.throws(() => db.prepare("INSERT INTO user_state (user_id, rev, json) VALUES ('nobody', 0, '{}')").run(), /FOREIGN KEY constraint failed/)
+
+  db.prepare("INSERT INTO identities (provider, subject, user_id, created_at) VALUES ('google', 'g1', 'u1', 1)").run()
+  db.prepare("INSERT INTO login_sessions (token_hash, user_id, created_at, last_seen_at, expires_at) VALUES ('h1', 'u1', 1, 1, 9)").run()
+  db.prepare("INSERT INTO user_state (user_id, rev, json) VALUES ('u1', 0, '{}')").run()
+  db.prepare("DELETE FROM users WHERE id = 'u1'").run()
+  for (const table of ['identities', 'login_sessions', 'user_state']) {
+    assert.equal(db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get().n, 0, table)
+  }
+  db.close()
+})
+
+test('a missing setting gives the fallback, a new value replaces the old, and only text is saved', () => {
+  const db = openDatabase(tempFile())
+  assert.equal(getSetting(db, 'account_limit', '100'), '100')
+  setSetting(db, 'account_limit', '5'); setSetting(db, 'account_limit', '7')
+  assert.equal(getSetting(db, 'account_limit', '100'), '7')
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM config').get().n, 1)
+  // SQLite would keep the number 5 as the text "5.0", so it is refused rather than saved wrongly.
+  assert.throws(() => setSetting(db, 'account_limit', 5), TypeError)
+  assert.equal(getSetting(db, 'account_limit', '100'), '7')
+  db.close()
+})
+
+test('a set-up that fails part-way leaves nothing half made', () => {
+  const file = tempFile()
+  // Someone else's database, with a table called config already in it, so creating Tidal's tables must fail.
+  const other = new DatabaseSync(file); other.exec('CREATE TABLE config (note TEXT)'); other.close()
+  assert.throws(() => openDatabase(file), /already exists/)
+  const check = new DatabaseSync(file, { readOnly: true })
+  const tables = check.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all().map((row) => row.name)
+  assert.deepEqual(tables, ['config'], 'none of Tidal\'s other tables were kept')
+  assert.equal(check.prepare('PRAGMA user_version').get().user_version, 0)
+  check.close()
+})
+
+test('openDatabase refuses a file from a newer Tidal and leaves it as it was', () => {
+  const file = tempFile()
+  openDatabase(file).close()
+  const newer = new DatabaseSync(file); newer.exec('PRAGMA user_version = 2'); newer.close()
+  assert.throws(() => openDatabase(file), /newer Tidal/)
+  const check = new DatabaseSync(file, { readOnly: true })
+  assert.equal(check.prepare('PRAGMA user_version').get().user_version, 2)
+  check.close()
+})

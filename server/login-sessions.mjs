@@ -1,0 +1,76 @@
+/**
+ * Sign-in sessions: what the `tidal` cookie stands for. Each row of `login_sessions` is one device signed in to one account.
+ *
+ * The cookie holds a random token, handed out once by startSession(). Only a SHA-256 hash of it is stored, so a copy of
+ * the database cannot be used to sign in. A session lasts SESSION_DAYS from when it was last used. Whether the account is
+ * waiting, approved or declined is never kept here: sessionUser() gives the account as it is in the database now.
+ * Times are milliseconds since 1970, passed in as `now`: nothing here reads the clock.
+ */
+import crypto from 'node:crypto'
+import { findUser } from './accounts.mjs'
+
+/** How long a session lasts after it was last used. */
+export const SESSION_DAYS = 90
+
+const DAY = 24 * 60 * 60 * 1000
+// Using a session moves its end on, but only when it was last moved on over an hour ago, so a busy page is not a write on every request.
+const MOVE_ON_AFTER = 60 * 60 * 1000
+// How many sessions one account keeps: signing in on one more device ends the oldest.
+const SESSIONS_PER_ACCOUNT = 50
+
+const hashOf = (token) => crypto.createHash('sha256').update(token).digest('hex')
+
+/**
+ * Signs an account in on a new device: makes a session that lasts SESSION_DAYS from `now` and gives its token, the only
+ * time the token exists in full. An account keeps its newest 50 sessions, so starting one more ends the oldest.
+ * @returns {string}
+ */
+export function startSession(db, userId, now) {
+  const token = crypto.randomBytes(32).toString('base64url')
+  db.prepare(`
+    INSERT INTO login_sessions (token_hash, user_id, created_at, last_seen_at, expires_at) VALUES (?, ?, ?, ?, ?)
+  `).run(hashOf(token), userId, now, now, now + SESSION_DAYS * DAY)
+  // The newest is the one started last; sessions started in the same millisecond rank in the order they were added (rowid).
+  db.prepare(`
+    DELETE FROM login_sessions
+    WHERE user_id = ? AND rowid NOT IN (
+      SELECT rowid FROM login_sessions WHERE user_id = ? ORDER BY created_at DESC, rowid DESC LIMIT ?
+    )
+  `).run(userId, userId, SESSIONS_PER_ACCOUNT)
+  return token
+}
+
+/**
+ * The account a token is signed in as, or null when it is not a session (or no longer one). A session that has expired
+ * is deleted here. One that was last moved on over an hour ago gets a new end, SESSION_DAYS from `now`, and the account is
+ * marked as seen at `now`.
+ * @returns {import('./accounts.mjs').User | null}
+ */
+export function sessionUser(db, token, now) {
+  if (typeof token !== 'string' || token === '') return null
+  const tokenHash = hashOf(token)
+  const session = db.prepare('SELECT user_id, last_seen_at, expires_at FROM login_sessions WHERE token_hash = ?').get(tokenHash)
+  if (!session) return null
+  if (session.expires_at <= now) {
+    db.prepare('DELETE FROM login_sessions WHERE token_hash = ?').run(tokenHash)
+    return null
+  }
+  if (now - session.last_seen_at > MOVE_ON_AFTER) {
+    db.prepare('UPDATE login_sessions SET last_seen_at = ?, expires_at = ? WHERE token_hash = ?').run(now, now + SESSION_DAYS * DAY, tokenHash)
+    db.prepare('UPDATE users SET last_seen_at = ? WHERE id = ?').run(now, session.user_id)
+  }
+  return findUser(db, session.user_id)
+}
+
+/** Signs one device out. A token that is not a session does nothing. */
+export function endSession(db, token) {
+  if (typeof token !== 'string') return
+  db.prepare('DELETE FROM login_sessions WHERE token_hash = ?').run(hashOf(token))
+}
+
+/** Signs an account out everywhere, apart from the device that holds `exceptToken` (for the person who has just changed their password). */
+export function endAllSessions(db, userId, exceptToken = null) {
+  const except = typeof exceptToken === 'string' ? hashOf(exceptToken) : null
+  // IS NOT, unlike <>, can be compared with null: with no token to spare, every session of the account goes.
+  db.prepare('DELETE FROM login_sessions WHERE user_id = ? AND token_hash IS NOT ?').run(userId, except)
+}

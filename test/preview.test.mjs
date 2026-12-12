@@ -135,7 +135,7 @@ test('the preview never carries private fields', async () => {
   assert.equal(res.status, 200)
   for (const hidden of ['Secret Subject', 'Secret Exam', 'Room 9', '"subjects"', '"exams"', '"sessions"', '"timer"']) assert.equal(text.includes(hidden), false, hidden)
 })
-test("anyone can read the admin's numbers, they are never cached, and reading them changes nothing", async () => {
+test("anyone can read the admin's numbers, the reply is marked uncacheable, and reading them changes nothing", async () => {
   t = await startServer()
   const maths = (await t.api('POST', '/subjects', { name: 'Maths' })).body.subjects[0]
   await t.api('POST', '/sessions', { subjectId: maths.id, startTime: Date.now() - 5 * HOUR, durationMins: 45 })
@@ -176,4 +176,21 @@ test('days follow TIDAL_TIME_ZONE', async () => {
   }
   const res = await fetch(`${t.base}/api/preview`)
   assert.equal(res.status, 200); assert.equal((await res.json()).preview.weeksActive, 2)
+})
+test("a change to the admin's data shows in the very next preview, though the last one is kept", async () => {
+  t = await startServer()
+  const read = async () => (await fetch(`${t.base}/api/preview`)).json()
+  const first = await read()
+  assert.equal(first.preview.totalSecs, 0); assert.equal(first.preview.goalSecs, 7200)
+  // Asked again with nothing changed, it gives the same numbers, and its time is the reply's own.
+  await new Promise((resolve) => setTimeout(resolve, 5))
+  const again = await read()
+  assert.deepEqual(again.preview, first.preview); assert.ok(again.generatedAt > first.generatedAt)
+  // A session through the API shows in the next one, and so does a new daily goal.
+  const maths = (await t.api('POST', '/subjects', { name: 'Maths' })).body.subjects[0]
+  await t.api('POST', '/sessions', { subjectId: maths.id, startTime: Date.now() - 3 * HOUR, durationMins: 45 })
+  assert.equal((await read()).preview.totalSecs, 45 * 60)
+  await t.api('PATCH', '/settings', { dailyGoalMins: 30 })
+  const last = (await read()).preview
+  assert.equal(last.goalSecs, 1800); assert.equal(last.totalSecs, 45 * 60)
 })

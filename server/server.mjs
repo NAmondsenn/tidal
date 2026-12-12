@@ -37,7 +37,7 @@ import { GoogleError, newPkce, startUrl, exchangeCode, verifyIdToken, signFlow, 
 import { SESSION_DAYS, startSession, sessionUser, endSession, endAllSessions } from './login-sessions.mjs'
 import { createLockout, createRateLimit, lockoutMessage } from './limits.mjs'
 import { notifySignup } from './notify.mjs'
-import { previewSummary } from './stats.mjs'
+import { dayKey, previewSummary } from './stats.mjs'
 import { createStore } from './store.mjs'
 import {
   emptyState, normaliseState, addSubject, updateSubject, deleteSubject, reconcile, reconcileExams, createExam, updateExam, deleteExam,
@@ -371,11 +371,21 @@ async function change(req, res, userId, fn) {
   send(res, 200, publicState(store.get(userId), Date.now()))
 }
 
+// The last preview made, with the admin's rev and the day it was made for. The preview leaves out the timer, so it changes only
+// when the admin's state is saved (which adds one to rev) or the day turns over. Until then it is exact, and a crowd of visitors
+// costs a lookup instead of a pass over every session.
+let previewCache = null
+
 /** The preview for visitors who aren't signed in: the admin's numbers, with nothing private in them (see stats.mjs). */
 function preview(req, res) {
   if (req.method !== 'GET') return send(res, 405, { error: 'Method not allowed.' }, { Allow: 'GET' })
   const now = Date.now()
-  send(res, 200, { preview: previewSummary(store.get(adminId), now, config.timeZone), generatedAt: now })
+  const s = store.get(adminId)
+  const day = dayKey(now, config.timeZone)
+  if (previewCache?.rev !== s.rev || previewCache?.day !== day) {
+    previewCache = { rev: s.rev, day, preview: previewSummary(s, now, config.timeZone) }
+  }
+  send(res, 200, { preview: previewCache.preview, generatedAt: now })
 }
 
 async function api(req, res, route) {

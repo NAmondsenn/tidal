@@ -102,6 +102,16 @@ export function createLockout({ windowMs = 15 * 60 * 1000, softLimit = 5, capMs 
 }
 
 /**
+ * What a sign-in is told while it has to wait, given its address's wait and its username's (milliseconds, 0 for none):
+ * the longer of the two, in whole minutes rounded up. null when neither has to wait.
+ * @returns {string | null}
+ */
+export function lockoutMessage(addressWait, usernameWait) {
+  const wait = Math.max(addressWait, usernameWait)
+  return wait > 0 ? `Too many wrong attempts. Try again in ${Math.ceil(wait / 60_000)} min.` : null
+}
+
+/**
  * Lets each key do something at most `max` times in any `windowMs`.
  * @returns {{ take(key: string, now: number): boolean, giveBack(key: string, at: number): void }}
  */

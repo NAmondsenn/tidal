@@ -30,7 +30,7 @@ import {
   countActiveAccounts, accountLimit, setAccountLimit,
 } from './accounts.mjs'
 import { SESSION_DAYS, startSession, sessionUser, endSession, endAllSessions } from './login-sessions.mjs'
-import { createLockout, createRateLimit } from './limits.mjs'
+import { createLockout, createRateLimit, lockoutMessage } from './limits.mjs'
 import { createStore } from './store.mjs'
 import {
   emptyState, normaliseState, addSubject, updateSubject, deleteSubject, reconcile, reconcileExams, createExam, updateExam, deleteExam,
@@ -194,17 +194,22 @@ async function login(req, res) {
   const address = addressOf(req)
   const key = normaliseUsername(body.username)?.key   // none for a name that is not allowed, which no account has
   const now = Date.now()
-  const wait = Math.max(addressLockout.wait(address, now), key ? usernameLockout.wait(key, now) : 0)
-  if (wait > 0) return send(res, 429, { error: `Too many wrong attempts. Try again in ${Math.ceil(wait / 60_000)} min.` })
+  const lockedOut = lockoutMessage(addressLockout.wait(address, now), key ? usernameLockout.wait(key, now) : 0)
+  if (lockedOut) return send(res, 429, { error: lockedOut })
   addressLockout.fail(address, now)
   if (key) usernameLockout.fail(key, now)
 
-  const user = findUserByUsername(db, body.username)
-  const hash = user ? passwordHashOf(db, user.id) : null
+  const found = findUserByUsername(db, body.username)
+  const hash = found ? passwordHashOf(db, found.id) : null
   let right = false
   if (hash) right = await verifyPassword(body.password, hash)
   // With no hash to check against, the password is checked against a dummy one: the same work, and never a way in.
   else await verifyPassword(body.password, DUMMY_HASH)
+  // The check takes a while, and meanwhile the admin may have reset the password, or declined or deleted the account. So
+  // the account is read again, and the password counts only while the account still has the hash it was checked against.
+  // From here to the session nothing waits.
+  const user = right ? findUser(db, found.id) : null
+  if (!user || passwordHashOf(db, user.id) !== hash) right = false
   if (!right || user.status === 'declined') {
     console.log(`Sign-in failed from ${address}`)
     await waitUntil(arrived + FAILED_SIGN_IN_MS)

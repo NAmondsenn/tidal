@@ -87,6 +87,14 @@ describe('limits at sign-in and sign-up', () => {
     for (let i = 0; i < 8; i++) assert.equal((await t.post('/api/login', { username: 'nathaniel', password: PASSWORD })).status, 200, `sign-in ${i + 1}`)
   })
 
+  test("a right password never clears the address's wrong guesses from before it: one more makes five, and the address waits", async () => {
+    for (let i = 0; i < 4; i++) assert.equal((await t.post('/api/login', { username: 'nathaniel', password: `wrong-${i}-pass` })).status, 401)
+    assert.equal((await t.post('/api/login', { username: 'nathaniel', password: PASSWORD })).status, 200)
+    assert.equal((await t.post('/api/login', { username: 'nathaniel', password: 'wrong-4-pass' })).status, 401)
+    const locked = await t.post('/api/login', { username: 'nathaniel', password: PASSWORD })
+    assert.equal(locked.status, 429); assert.equal(locked.body.error, LOCKED); assert.equal(locked.cookie, null)
+  })
+
   test('guesses sent all at once are counted before any is checked, by address and by username', async () => {
     const fromOne = await Promise.all(Array.from({ length: 20 }, (_, i) => t.post('/api/login', { username: `guess-${i}`, password: 'wrong-pass-1' })))
     assert.deepEqual(statuses(fromOne), { 401: 5, 429: 15 })

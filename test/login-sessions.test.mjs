@@ -7,7 +7,7 @@ import path from 'node:path'
 import { openDatabase } from '../server/db.mjs'
 import { createUser, findUser, setStatus, deleteUser } from '../server/accounts.mjs'
 import { SESSION_DAYS, startSession, sessionUser, endSession, endAllSessions } from '../server/login-sessions.mjs'
-import { createLockout, createRateLimit } from '../server/limits.mjs'
+import { createLockout, createRateLimit, lockoutMessage } from '../server/limits.mjs'
 
 // Each test gets a database of its own, in a folder of its own that is removed when the test ends, and an account to sign in as.
 let folder, db, user
@@ -280,6 +280,16 @@ test('each key has its own failures, clearing one leaves the others, and each lo
   assert.equal(lock.wait('a', 0), 0); assert.equal(lock.wait('b', 0), 60000)
   for (let i = 0; i < 4; i++) lock.fail('a', 0)
   assert.equal(lock.wait('a', 0), 0, 'after clearing, the count starts again from none')
+})
+
+// A sign-in can have to wait for its address and for its username at once; over HTTP both waits stop at a minute, so the
+// choice between them is pinned here.
+test('a sign-in that has to wait is told the longer of the two waits, in whole minutes rounded up', () => {
+  assert.equal(lockoutMessage(0, 0), null, 'no wait, no refusal')
+  assert.equal(lockoutMessage(MINUTE, 4 * MINUTE), 'Too many wrong attempts. Try again in 4 min.')
+  assert.equal(lockoutMessage(4 * MINUTE, MINUTE), 'Too many wrong attempts. Try again in 4 min.')
+  assert.equal(lockoutMessage(0, 1), 'Too many wrong attempts. Try again in 1 min.')
+  assert.equal(lockoutMessage(MINUTE + 1, 0), 'Too many wrong attempts. Try again in 2 min.')
 })
 
 /* ---------- Rate limits ---------- */

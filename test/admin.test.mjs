@@ -38,6 +38,27 @@ function rewriteSavedState(t, id, change) {
   }
 }
 
+// A password hash with four times the usual work (p = 4), the most a stored hash may ask for: checking it takes about four
+// times as long as making a new one, so a sign-in checking it is still busy while other requests come and go.
+function slowHash(password) {
+  const salt = crypto.randomBytes(16)
+  const key = crypto.scryptSync(password, salt, 32, { N: 16384, r: 8, p: 4, maxmem: 64 * 1024 * 1024 })
+  return ['scrypt', 16384, 8, 4, salt.toString('base64url'), key.toString('base64url')].join('$')
+}
+
+// Stores a password hash for an account straight in the file.
+function storeHash(t, id, hash) {
+  const db = new DatabaseSync(path.join(t.dir, 'tidal.db'))
+  try {
+    db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(hash, id)
+  } finally {
+    db.close()
+  }
+}
+
+// Runs `fn` after `ms` milliseconds, and gives what it gives.
+const later = (ms, fn) => new Promise((resolve) => setTimeout(resolve, ms)).then(fn)
+
 describe('the admin API', () => {
   let t
   beforeEach(async () => { t = await startServer() })
@@ -232,6 +253,25 @@ describe('the admin API', () => {
     const { passwordHash } = saved(t, sam.id)
     assert.match(passwordHash, /^scrypt\$/); assert.equal(passwordHash.includes(second), false)
     assert.equal(JSON.stringify((await t.api('GET', '/admin/accounts')).body).includes(second), false, 'shown in that one reply only')
+  })
+
+  test('a reset, decline or delete that lands while a sign-in is still checking the password ends that sign-in, with no session left', async () => {
+    for (const [what, act, status] of [
+      // The reset hashes the new password first, at the usual cost, so it is saved while the slow check is still going.
+      ['reset', (id) => t.api('POST', `/admin/accounts/${id}/reset-password`, {}), 401],
+      // These take no hashing, so they are sent a moment after the sign-in has read the account.
+      ['declined', (id) => later(20, () => t.api('POST', `/admin/accounts/${id}/decline`, {})), 403],
+      ['deleted', (id) => later(20, () => t.api('DELETE', `/admin/accounts/${id}`)), 401],
+    ]) {
+      const sam = await t.approved(`sam-${what}`)
+      await t.apiAs(sam.cookie, 'POST', '/logout', {})
+      storeHash(t, sam.id, slowHash('sam-password-1'))
+      const [signIn, done] = await Promise.all([t.post('/api/login', { username: `sam-${what}`, password: 'sam-password-1' }), act(sam.id)])
+      assert.equal(done.status, 200, what)
+      assert.equal(signIn.status, status, what); assert.equal(signIn.cookie, null, what)
+      assert.equal(signIn.body.error, status === 401 ? 'Wrong username or password.' : 'This account was not approved.', what)
+      assert.equal(saved(t, sam.id).signIns, 0, `${what}: no session outlives it`)
+    }
   })
 
   /* ---------- Deleting ---------- */

@@ -104,22 +104,33 @@ function cleanEmail(raw) {
 /* ---------- Accounts ---------- */
 
 /**
- * Makes an account. A display name that is left out or blank becomes the username; one that is given has to pass the
- * same rules as in updateProfile. An account made approved counts as approved from `now`.
- * @returns {User}
+ * Checks what a new account would be made with, and makes nothing: a username that is not allowed or is taken, and a bad
+ * display name or email, are refused as createUser refuses them. A display name that is left out or blank becomes the
+ * username; one that is given has to pass the same rules as in updateProfile. Sign-up runs this before it hashes the
+ * password, so a sign-up that is refused costs no hashing.
+ * @returns {{ username: string, key: string, displayName: string, email: string | null }}  what createUser stores
  */
-export function createUser(db, { username, displayName, email, passwordHash = null, role = 'user', status = 'pending', now }) {
+export function checkNewUser(db, { username, displayName, email }) {
   const name = normaliseUsername(username)
   if (!name) fail(400, 'Usernames are 3 to 24 letters, digits, dots, dashes or underscores.')
   const noDisplayName = displayName == null || (typeof displayName === 'string' && displayName.trim() === '')
   const shownName = noDisplayName ? name.username : cleanDisplayName(displayName)
   const address = email == null ? null : cleanEmail(email)
   if (db.prepare('SELECT 1 FROM users WHERE username_key = ?').get(name.key)) fail(409, 'That username is taken.')
+  return { username: name.username, key: name.key, displayName: shownName, email: address }
+}
+
+/**
+ * Makes an account, after the checks in checkNewUser. An account made approved counts as approved from `now`.
+ * @returns {User}
+ */
+export function createUser(db, { username, displayName, email, passwordHash = null, role = 'user', status = 'pending', now }) {
+  const made = checkNewUser(db, { username, displayName, email })
   const id = crypto.randomUUID()
   db.prepare(`
     INSERT INTO users (id, username, username_key, display_name, email, role, status, password_hash, created_at, approved_at)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `).run(id, name.username, name.key, shownName, address, role, status, passwordHash, now, status === 'approved' ? now : null)
+  `).run(id, made.username, made.key, made.displayName, made.email, role, status, passwordHash, now, status === 'approved' ? now : null)
   return findUser(db, id)
 }
 

@@ -52,6 +52,15 @@ function createRecentTimes(windowMs) {
     forget(key) {
       byKey.delete(key)
     },
+    // Takes back one of `key`'s times that is exactly `at`, if it still has one.
+    remove(key, at) {
+      requireTime(at)
+      const times = byKey.get(key) ?? []
+      const i = times.indexOf(at)
+      if (i === -1) return
+      if (times.length === 1) byKey.delete(key)
+      else byKey.set(key, times.toSpliced(i, 1))
+    },
   }
 }
 
@@ -59,7 +68,10 @@ function createRecentTimes(windowMs) {
  * Makes someone wait after wrong attempts. The first wrong attempts in a window are free; from the `softLimit`th the key has
  * to wait min(capMs, 60000 * 2 ** (attempts - softLimit)) milliseconds after the last one: a minute, then two, four and
  * so on, up to `capMs`. Attempts leave the window after `windowMs`.
- * @returns {{ fail(key: string, now: number): void, clear(key: string): void, wait(key: string, now: number): number }}
+ *
+ * An attempt can be counted as wrong before it is checked, and forgiven once it turns out to be right, so that attempts
+ * made all at once can't all be let through before any of them is counted.
+ * @returns {{ fail(key: string, now: number): void, forgiveOne(key: string, at: number): void, clear(key: string): void, wait(key: string, now: number): number }}
  */
 export function createLockout({ windowMs = 15 * 60 * 1000, softLimit = 5, capMs = 60 * 60 * 1000 } = {}) {
   requireWhole('windowMs', windowMs)
@@ -70,6 +82,10 @@ export function createLockout({ windowMs = 15 * 60 * 1000, softLimit = 5, capMs 
     /** Notes a wrong attempt by `key` at `now`. */
     fail(key, now) {
       failures.add(key, now)
+    },
+    /** Takes back one attempt that `key` was counted for at `at`, which turned out not to be wrong. Any others stay. */
+    forgiveOne(key, at) {
+      failures.remove(key, at)
     },
     /** Forgets the wrong attempts by `key`, once it has got in. */
     clear(key) {
@@ -87,7 +103,7 @@ export function createLockout({ windowMs = 15 * 60 * 1000, softLimit = 5, capMs 
 
 /**
  * Lets each key do something at most `max` times in any `windowMs`.
- * @returns {{ take(key: string, now: number): boolean }}
+ * @returns {{ take(key: string, now: number): boolean, giveBack(key: string, at: number): void }}
  */
 export function createRateLimit({ windowMs, max } = {}) {
   requireWhole('windowMs', windowMs)
@@ -99,6 +115,10 @@ export function createRateLimit({ windowMs, max } = {}) {
       if (taken.within(key, now).length >= max) return false
       taken.add(key, now)
       return true
+    },
+    /** Gives back the go that `key` took at `at`, for something that did not happen after all, so that it no longer counts. */
+    giveBack(key, at) {
+      taken.remove(key, at)
     },
   }
 }

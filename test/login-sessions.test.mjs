@@ -23,6 +23,8 @@ afterEach(() => {
 
 const MINUTE = 60000, HOUR = 3600000, DAY = 86400000
 const sha256 = (text) => crypto.createHash('sha256').update(text).digest('hex')
+// What refusing a time that is missing or not a number looks like (any other TypeError, such as a missing function, is not it).
+const BAD_TIME = { name: 'TypeError', message: /^Expected a time in milliseconds, but got / }
 // The stored row for a token (or undefined), and how many rows there are, all of them or those matching a condition.
 const sessionRow = (token) => db.prepare('SELECT * FROM login_sessions WHERE token_hash = ?').get(sha256(token))
 const sessionCount = (where = '', ...args) => db.prepare(`SELECT COUNT(*) AS n FROM login_sessions ${where}`).get(...args).n
@@ -151,8 +153,8 @@ test('an expired session is deleted when it is looked up, and the instant it end
 test('a time that is missing or not a number is refused, rather than making a session that never ends', () => {
   const token = startSession(db, user.id, 0)
   for (const bad of [undefined, null, NaN, Infinity, '5']) {
-    assert.throws(() => startSession(db, user.id, bad), TypeError, String(bad))
-    assert.throws(() => sessionUser(db, token, bad), TypeError, String(bad))
+    assert.throws(() => startSession(db, user.id, bad), BAD_TIME, String(bad))
+    assert.throws(() => sessionUser(db, token, bad), BAD_TIME, String(bad))
   }
   assert.equal(sessionCount(), 1, 'no session was started')
   assert.equal(sessionRow(token).expires_at, 90 * DAY, 'and the one there was not moved on')
@@ -254,6 +256,22 @@ test('the window, the failures allowed and the longest wait can be set', () => {
   assert.equal(lock.wait('k', 10000), 0)
 })
 
+test('forgiving takes back one attempt made at exactly that time, and no other', () => {
+  const lock = createLockout()
+  for (let i = 0; i < 3; i++) lock.fail('k', 1000)
+  lock.fail('k', 2000); lock.fail('k', 2000)
+  assert.equal(lock.wait('k', 2000), 60000)                    // five
+  lock.forgiveOne('k', 2000)
+  assert.equal(lock.wait('k', 2000), 0)                        // four: three at 1000 and one at 2000
+  lock.forgiveOne('k', 1500); lock.forgiveOne('other', 1000)   // nothing was counted then, or for that key: no change
+  lock.fail('k', 3000)
+  assert.equal(lock.wait('k', 3000), 60000, 'five again')
+  lock.forgiveOne('k', 1000); lock.forgiveOne('k', 1000)
+  assert.equal(lock.wait('k', 3000), 0, 'three left')
+  lock.fail('k', 3000); lock.fail('k', 3000)
+  assert.equal(lock.wait('k', 3000), 60000, 'and the one left at 1000 still counts')
+})
+
 test('each key has its own failures, clearing one leaves the others, and each lockout keeps its own count', () => {
   const lock = createLockout(), another = createLockout()
   for (let i = 0; i < 5; i++) { lock.fail('a', 0); lock.fail('b', 0); another.fail('c', 0) }
@@ -288,6 +306,18 @@ test('a rate limit counts each key on its own, and a go leaves the window after 
   assert.equal(limit.take('a', 1000), true)
 })
 
+test('a go given back no longer counts, and only that one go is given back', () => {
+  const limit = createRateLimit({ windowMs: 1000, max: 2 })
+  assert.equal(limit.take('ip', 0), true); assert.equal(limit.take('ip', 10), true)
+  assert.equal(limit.take('ip', 20), false)
+  limit.giveBack('ip', 10)
+  assert.equal(limit.take('ip', 30), true)
+  assert.equal(limit.take('ip', 40), false)
+  limit.giveBack('ip', 25); limit.giveBack('other', 0)         // nothing was taken then, or by that key: no change
+  assert.equal(limit.take('ip', 50), false)
+  assert.equal(limit.take('ip', 1001), true, 'the go at 0 has left the window')
+})
+
 /* ---------- Both ---------- */
 
 test('housekeeping for keys that have gone quiet never forgets one that is still locked or limited', () => {
@@ -307,9 +337,11 @@ test('a time that is missing or not a number is refused, rather than quietly swi
   for (let i = 0; i < 5; i++) lock.fail('k', 0)
   limit.take('k', 0)
   for (const bad of [undefined, null, NaN, Infinity, '0']) {
-    assert.throws(() => lock.fail('k', bad), TypeError, String(bad))
-    assert.throws(() => lock.wait('k', bad), TypeError, String(bad))
-    assert.throws(() => limit.take('k', bad), TypeError, String(bad))
+    assert.throws(() => lock.fail('k', bad), BAD_TIME, String(bad))
+    assert.throws(() => lock.wait('k', bad), BAD_TIME, String(bad))
+    assert.throws(() => limit.take('k', bad), BAD_TIME, String(bad))
+    assert.throws(() => lock.forgiveOne('k', bad), BAD_TIME, String(bad))
+    assert.throws(() => limit.giveBack('k', bad), BAD_TIME, String(bad))
   }
   assert.equal(lock.wait('k', 0), 60000, 'the failures counted before are all still there')
   assert.equal(limit.take('k', 0), false, 'and so is the go')

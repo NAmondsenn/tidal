@@ -24,6 +24,14 @@ const MAX_WORK = 4 * COST.N * COST.r * COST.p
 const STORED_HASH = /^scrypt\$([1-9]\d*)\$([1-9]\d*)\$([1-9]\d*)\$([\w-]+)\$([\w-]+)$/
 
 /**
+ * A stored hash with today's settings and a key of zeros, which no password will match. A sign-in with no hash to check
+ * against (an unknown username, or an account with no password) checks the password against this instead, so that it
+ * takes the same work as a wrong password.
+ */
+export const DUMMY_HASH = ['scrypt', COST.N, COST.r, COST.p, Buffer.alloc(SALT_BYTES).toString('base64url'),
+  Buffer.alloc(KEY_BYTES).toString('base64url')].join('$')
+
+/**
  * What is wrong with a new password, or null when it will do. Length is counted as JavaScript counts it, which is also
  * how a browser's minlength and maxlength count.
  * @returns {string | null}

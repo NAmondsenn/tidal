@@ -5,9 +5,10 @@
  * Serves the app and keeps each account's study data: subjects, exams and coursework, study sessions, the timer and the
  * settings (the logic is in study.mjs, each account's data in store.mjs). People sign up with a username and a password,
  * and wait until the admin approves them; the admin's own routes (/api/admin) approve and decline them, reset passwords,
- * delete accounts and set the account limit. The first start makes the admin's account and gives it the data the earlier
- * Tidal kept in tidal.json. Notes (notebooks) and GetFlashed (top-level decks) keep their own lists in step with the
- * admin's subjects through /internal/reconcile; GetFlashed does the same for exams through /internal/exams/flashcards.
+ * delete accounts and set the account limit. Wrong passwords lock an address or a username out for a while, and sign-ups
+ * are limited per address and stop at the account limit. The first start makes the admin's account and gives it the data
+ * the earlier Tidal kept in tidal.json. Notes (notebooks) and GetFlashed (top-level decks) keep their own lists in step
+ * with the admin's subjects through /internal/reconcile; GetFlashed does the same for exams through /internal/exams/flashcards.
  *
  * No dependencies beyond Node 22.13+. The settings are environment variables, listed in config.mjs. The data is one
  * SQLite file, tidal.db, in TIDAL_DATA; tidal.json is read on the first start and never written, and auth.json is left
@@ -23,12 +24,13 @@ import { loadConfig } from './config.mjs'
 import { openDatabase, inTransaction, getSetting, setSetting } from './db.mjs'
 import { fail } from './errors.mjs'
 import { send, readJson, cookieValue, setCookie, addressOf, SECURITY_HEADERS, CONTENT_SECURITY_POLICY } from './http.mjs'
-import { checkPassword, hashPassword, verifyPassword } from './passwords.mjs'
+import { checkPassword, hashPassword, verifyPassword, DUMMY_HASH } from './passwords.mjs'
 import {
-  createUser, findUser, findUserByUsername, passwordHashOf, listUsers, setStatus, deleteUser, setPasswordHash, accountLimit, setAccountLimit,
+  normaliseUsername, checkNewUser, createUser, findUser, findUserByUsername, passwordHashOf, listUsers, setStatus, deleteUser, setPasswordHash,
+  countActiveAccounts, accountLimit, setAccountLimit,
 } from './accounts.mjs'
 import { SESSION_DAYS, startSession, sessionUser, endSession, endAllSessions } from './login-sessions.mjs'
-import { createLockout } from './limits.mjs'
+import { createLockout, createRateLimit } from './limits.mjs'
 import { createStore } from './store.mjs'
 import {
   emptyState, normaliseState, addSubject, updateSubject, deleteSubject, reconcile, reconcileExams, createExam, updateExam, deleteExam,
@@ -39,7 +41,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const APPS = ['notes', 'flashcards']
 const COOKIE = 'tidal'
 const COOKIE_SECS = SESSION_DAYS * 24 * 60 * 60
-const FAILED_SIGN_IN_WAIT_MS = 400
+const HOUR = 60 * 60 * 1000
 
 let config
 try {
@@ -123,39 +125,94 @@ const activity = (userId) => store.maybeChange(userId, (s) => ({ changed: noteAc
 
 /* ---------- Signing up and signing in ---------- */
 
-// Wrong passwords from one address: from the fifth within 15 minutes, a wait that doubles from a minute up to an hour.
-// A right password does not wipe them, since anyone can make an account to sign in with; they age out after 15 minutes.
-const lockout = createLockout()
+// Wrong passwords are counted twice: by the address they come from, and by the username they are for (its lower-case key,
+// whether or not there is such an account). Each lockout's wait then doubles from a minute up to an hour.
+// From one address, the wait starts at the fifth within 15 minutes. A right password takes back only its own attempt, since
+// anyone can make an account to sign in with: the address's wrong ones age out.
+const addressLockout = createLockout({ windowMs: 15 * 60 * 1000, softLimit: 5, capMs: HOUR })
+// For one username, from any address, the wait starts at the tenth within 24 hours. A right password, or a password reset
+// by the admin, starts it again from nothing.
+const usernameLockout = createLockout({ windowMs: 24 * HOUR, softLimit: 10, capMs: HOUR })
+// However it fails (an unknown username, an account with no password, a wrong password or a declined account), a sign-in
+// answers no sooner than this after it came in, so how long it takes says nothing about which it was.
+const FAILED_SIGN_IN_MS = 500
+// Five sign-ups an hour from one address. Only the sign-ups that are made count.
+const signupLimit = createRateLimit({ windowMs: HOUR, max: 5 })
+const SIGN_UPS_CLOSED = 'Sign-ups are closed for now.'
 const signInCookie = (req, token) => setCookie(req, COOKIE, token, COOKIE_SECS)
 
-/** A new account waits for the admin's approval, already signed in. */
+/** Whether the account limit has been reached. Waiting and approved accounts count, the admin's too; declined ones do not. */
+const signUpsClosed = () => countActiveAccounts(db) >= accountLimit(db)
+
+/** Resolves once performance.now() has reached `deadline`. A timer can fire a little early, so it waits again if it has to. */
+async function waitUntil(deadline) {
+  for (let left = deadline - performance.now(); left > 0; left = deadline - performance.now()) {
+    await new Promise((resolve) => setTimeout(resolve, Math.ceil(left)))
+  }
+}
+
+/**
+ * A new account waits for the admin's approval, already signed in. All that can be checked without the password's hash
+ * is checked first, so a sign-up that is refused costs no scrypt.
+ */
 async function signup(req, res) {
   const body = (await readJson(req, 10_000)) ?? {}
+  const address = addressOf(req)
   const problem = checkPassword(body.password)
   if (problem) fail(400, problem)
-  const passwordHash = await hashPassword(body.password)
-  const now = Date.now()
-  const user = createUser(db, { username: body.username, displayName: body.displayName, passwordHash, now })
+  const fields = { username: body.username, displayName: body.displayName }
+  checkNewUser(db, fields)
+  if (signUpsClosed()) fail(403, SIGN_UPS_CLOSED)
+  // The go is taken before the hash, so that sign-ups sent all at once from one address can't start more than five hashes;
+  // one that is refused after all gives it back.
+  const takenAt = Date.now()
+  if (!signupLimit.take(address, takenAt)) fail(429, 'Too many sign-ups from here. Try again later.')
+  let user, now
+  try {
+    const passwordHash = await hashPassword(body.password)
+    // In one step with making the account, since during the hash another sign-up may have taken the last place, or this
+    // name (which createUser checks again).
+    now = Date.now()
+    if (signUpsClosed()) fail(403, SIGN_UPS_CLOSED)
+    user = createUser(db, { ...fields, passwordHash, now })
+  } catch (err) {
+    signupLimit.giveBack(address, takenAt)
+    throw err
+  }
   const token = startSession(db, user.id, now)
   send(res, 200, { status: user.status, user: findUser(db, user.id) }, { 'Set-Cookie': signInCookie(req, token) })
 }
 
+/**
+ * Signs in with a username and a password. Each attempt is counted as wrong, against the address and the username, in
+ * the same step as their waits are checked and before the password is: so attempts sent all at once can't all get past
+ * the check before any of them is counted. A right password then takes its own attempt back.
+ */
 async function login(req, res) {
-  const address = addressOf(req)
-  const locked = lockout.wait(address, Date.now())
-  if (locked > 0) {
-    return send(res, 429, { error: `Too many wrong attempts. Try again in ${Math.ceil(locked / 60_000)} min.` })
-  }
+  const arrived = performance.now()
   const body = (await readJson(req, 10_000)) ?? {}
+  const address = addressOf(req)
+  const key = normaliseUsername(body.username)?.key   // none for a name that is not allowed, which no account has
+  const now = Date.now()
+  const wait = Math.max(addressLockout.wait(address, now), key ? usernameLockout.wait(key, now) : 0)
+  if (wait > 0) return send(res, 429, { error: `Too many wrong attempts. Try again in ${Math.ceil(wait / 60_000)} min.` })
+  addressLockout.fail(address, now)
+  if (key) usernameLockout.fail(key, now)
+
   const user = findUserByUsername(db, body.username)
-  // An unknown username, an account with no password and a wrong password all get the same answer after the same wait.
-  if (!user || !(await verifyPassword(body.password, passwordHashOf(db, user.id)))) {
-    lockout.fail(address, Date.now())
+  const hash = user ? passwordHashOf(db, user.id) : null
+  let right = false
+  if (hash) right = await verifyPassword(body.password, hash)
+  // With no hash to check against, the password is checked against a dummy one: the same work, and never a way in.
+  else await verifyPassword(body.password, DUMMY_HASH)
+  if (!right || user.status === 'declined') {
     console.log(`Sign-in failed from ${address}`)
-    await new Promise((resolve) => setTimeout(resolve, FAILED_SIGN_IN_WAIT_MS))
-    return send(res, 401, { error: 'Wrong username or password.' })
+    await waitUntil(arrived + FAILED_SIGN_IN_MS)
+    if (!right) return send(res, 401, { error: 'Wrong username or password.' })
+    fail(403, 'This account was not approved.', { status: 'declined' })
   }
-  if (user.status === 'declined') fail(403, 'This account was not approved.', { status: 'declined' })
+  addressLockout.forgiveOne(address, now)
+  usernameLockout.clear(key)
   const token = startSession(db, user.id, Date.now())
   send(res, 200, { status: user.status, user: findUser(db, user.id) }, { 'Set-Cookie': signInCookie(req, token) })
 }
@@ -288,7 +345,7 @@ function changeStatus(id, status) {
 
 /**
  * Gives an account, never the admin's own, a temporary password, which only this reply shows, and signs the account out
- * everywhere.
+ * everywhere. Wrong guesses no longer hold its username up, so the person can sign in with it straight away.
  */
 async function resetPassword(id) {
   refuseAdmin(id)
@@ -298,6 +355,7 @@ async function resetPassword(id) {
     setPasswordHash(db, id, passwordHash)
     endAllSessions(db, id)
   })
+  usernameLockout.clear(normaliseUsername(findUser(db, id).username).key)
   return temporaryPassword
 }
 

@@ -35,6 +35,8 @@ const refuse = (status, message) => ({ name: 'HttpError', status, message })
 const noActions = () => ({ create: [], update: [], remove: [] })
 const LENGTH = 'The length must be a whole number of minutes from 1 to 1440.'
 const SUBJECT_FIRST = 'Pick a subject first.'
+// What refusing a time that is missing or not a number looks like (any other TypeError is not it).
+const BAD_TIME = { name: 'TypeError', message: /^Expected a time in milliseconds, but got / }
 
 // A new state with one subject in it, made at time 0.
 function withSubject(name = 'Maths') {
@@ -413,14 +415,14 @@ test('a timer starts only on a live subject, and only when none is running', () 
 
 test('a timer action with a time that is missing or not a number is refused, and changes nothing', () => {
   const { s, subject } = withSubject()
-  for (const bad of [undefined, null, NaN, Infinity, '5']) assert.throws(() => timerAction(s, 'start', subject.id, {}, bad), TypeError, String(bad))
+  for (const bad of [undefined, null, NaN, Infinity, '5']) assert.throws(() => timerAction(s, 'start', subject.id, {}, bad), BAD_TIME, String(bad))
   assert.equal(s.timer.active, false)
   timerAction(s, 'start', subject.id, {}, 0)
   for (const action of ['pause', 'resume', 'stop']) {
-    for (const bad of [undefined, NaN]) assert.throws(() => timerAction(s, action, null, {}, bad), TypeError, `${action} ${bad}`)
+    for (const bad of [undefined, NaN]) assert.throws(() => timerAction(s, action, null, {}, bad), BAD_TIME, `${action} ${bad}`)
   }
   // Leaving out the options puts the time where they go, so the time itself is missing.
-  assert.throws(() => timerAction(s, 'stop', null, MIN), TypeError)
+  assert.throws(() => timerAction(s, 'stop', null, MIN), BAD_TIME)
   assert.deepEqual([s.timer.active, s.timer.paused, s.timer.startedAt, s.sessions.length], [true, false, 0, 0])
 })
 

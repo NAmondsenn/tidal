@@ -6,9 +6,9 @@ import os from 'node:os'
 import path from 'node:path'
 import { openDatabase, getSetting, setSetting } from '../server/db.mjs'
 import { HttpError, fail } from '../server/errors.mjs'
-import { checkPassword, hashPassword, verifyPassword } from '../server/passwords.mjs'
+import { checkPassword, hashPassword, verifyPassword, DUMMY_HASH } from '../server/passwords.mjs'
 import {
-  normaliseUsername, createUser, findUser, findUserByUsername, passwordHashOf, listUsers, setStatus, deleteUser,
+  normaliseUsername, checkNewUser, createUser, findUser, findUserByUsername, passwordHashOf, listUsers, setStatus, deleteUser,
   setPasswordHash, updateProfile, countActiveAccounts, accountLimit, setAccountLimit, usernameFromEmail,
   findUserByIdentity, linkIdentity,
 } from '../server/accounts.mjs'
@@ -107,6 +107,13 @@ test('verifyPassword says no, rather than throwing, to anything that is not a ha
   assert.equal(await verifyPassword(12345678, `${lead}$${key}`), false)
 })
 
+test('the dummy hash takes the work of a real one to check, and nothing matches it', async () => {
+  const real = (await hashPassword('correct horse')).split('$'), dummy = DUMMY_HASH.split('$')
+  assert.deepEqual(dummy.slice(0, 4), real.slice(0, 4), 'the same settings')
+  assert.equal(Buffer.from(dummy[4], 'base64url').length, 16); assert.equal(Buffer.from(dummy[5], 'base64url').length, 32)
+  for (const password of ['correct horse', '', 'x'.repeat(200)]) assert.equal(await verifyPassword(password, DUMMY_HASH), false)
+})
+
 test('a hash made with other settings still checks, because the settings are kept in the hash', async () => {
   const salt = crypto.randomBytes(16), key = crypto.scryptSync('old password', salt, 32, { N: 1024, r: 8, p: 1 })
   const stored = `scrypt$1024$8$1$${salt.toString('base64url')}$${key.toString('base64url')}`
@@ -191,6 +198,18 @@ test('createUser refuses a bad username, display name or email, and creates noth
   // Nobody has to fill in a display name or an email: a blank one counts as none given.
   const sam = createUser(db, { username: 'okay1', displayName: '   ', email: '', now: 1 })
   assert.equal(sam.displayName, 'okay1'); assert.equal(sam.email, null)
+})
+
+test('checkNewUser refuses what createUser would, in the same words, and makes nothing', () => {
+  createUser(db, { username: 'Sam', now: 1 })
+  assert.throws(() => checkNewUser(db, { username: 'ab' }), refusal(400, BAD_USERNAME))
+  assert.throws(() => checkNewUser(db, { username: 'okay1', displayName: 'x'.repeat(61) }), refusal(400, 'Use a display name of 1 to 60 characters.'))
+  assert.throws(() => checkNewUser(db, { username: 'okay1', email: 'not an email' }), refusal(400, "That isn't a valid email address."))
+  assert.throws(() => checkNewUser(db, { username: ' SAM ' }), refusal(409, 'That username is taken.'))
+  assert.deepEqual(checkNewUser(db, { username: ' Okay1 ', displayName: '  ', email: '' }), { username: 'Okay1', key: 'okay1', displayName: 'Okay1', email: null })
+  assert.deepEqual(checkNewUser(db, { username: 'okay1', displayName: ' Kim ', email: ' kim@example.com ' }),
+    { username: 'okay1', key: 'okay1', displayName: 'Kim', email: 'kim@example.com' })
+  assert.equal(listUsers(db).length, 1)
 })
 
 test('the account list puts the admin first, then the newest, and includes every status', () => {

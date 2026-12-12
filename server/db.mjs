@@ -3,7 +3,8 @@
  *
  * openDatabase() opens the file, switches on write-ahead logging and foreign keys, and brings the schema up
  * to date. The schema version is kept in SQLite's own `user_version`; 0 is a new, empty file.
- * Times are milliseconds since 1970. getSetting() and setSetting() keep small text settings in the `config` table.
+ * Times are milliseconds since 1970. getSetting() and setSetting() keep small text settings in the `config` table, and
+ * inTransaction() saves several changes together or none of them.
  */
 import { DatabaseSync } from 'node:sqlite'
 
@@ -57,8 +58,8 @@ const MIGRATIONS = [
   `,
 ]
 
-// Runs `work` as one transaction: all of it or none of it.
-function inTransaction(db, work) {
+/** Runs `work` as one transaction: all of it or none of it. */
+export function inTransaction(db, work) {
   db.exec('BEGIN')
   try {
     work()

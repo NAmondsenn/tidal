@@ -1,0 +1,139 @@
+import { test, describe, beforeEach, afterEach } from 'node:test'
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { startServer, PASSWORD } from './helpers.mjs'
+
+// The sign-in cookie lasts 90 days, in seconds.
+const COOKIE_LIFE = 90 * 24 * 3600
+
+// These start a server of their own, so they sit outside the shared one below.
+
+test('the first start imports tidal.json into the admin account and leaves the file alone', async () => {
+  const seed = { subjects: [{ id: 's1', name: 'Maths', color: '#007aff', createdAt: 1, updatedAt: 1, deletedAt: null }],
+    sessions: [{ id: 'x1', subjectId: 's1', startTime: 1000, endTime: 61000, duration: 60, source: 'manual', detail: null }] }
+  const t = await startServer({ seed })
+  try {
+    const before = fs.readFileSync(path.join(t.dir, 'tidal.json'), 'utf8')
+    assert.equal(before, JSON.stringify(seed), 'not even rewritten at the start')
+    const state = (await t.api('GET', '/state')).body
+    assert.equal(state.subjects[0].name, 'Maths'); assert.equal(state.sessions.length, 1)
+    assert.equal(fs.readFileSync(path.join(t.dir, 'tidal.json'), 'utf8'), before)
+    assert.ok(t.readState().importedAt > 0, 'the import time is kept')
+  } finally {
+    await t.stop()
+  }
+})
+
+test('a restart carries on from tidal.db: data and sign-ins are kept, and tidal.json and TIDAL_PASSWORD are not used again', async () => {
+  const t = await startServer({ seed: { subjects: [{ id: 's1', name: 'Maths', color: '#007aff', createdAt: 1, updatedAt: 1, deletedAt: null }] } })
+  try {
+    await t.api('POST', '/subjects', { name: 'Physics' })
+    await t.restart({ TIDAL_PASSWORD: 'another-password-2' })
+    const state = await t.api('GET', '/state')
+    assert.equal(state.status, 200, 'still signed in')
+    assert.deepEqual(state.body.subjects.map((s) => s.name), ['Maths', 'Physics'])
+    assert.equal((await t.post('/api/login', { username: 'nathaniel', password: 'another-password-2' })).status, 401)
+    assert.equal((await t.post('/api/login', { username: 'nathaniel', password: PASSWORD })).status, 200)
+  } finally {
+    await t.stop()
+  }
+})
+
+test('the first start needs TIDAL_PASSWORD to be a password of 8 to 200 characters', async () => {
+  for (const password of ['', 'seven-7', 'x'.repeat(201)]) {
+    await assert.rejects(startServer({ env: { TIDAL_PASSWORD: password } }),
+      /Set TIDAL_PASSWORD to the admin password \(8\+ characters\) for the first start\./, `${password.length} characters`)
+  }
+})
+
+test('the data folder is made readable by the server alone, and so are the database and its log', async () => {
+  const parent = fs.mkdtempSync(path.join(os.tmpdir(), 'tidal-test-'))
+  const data = path.join(parent, 'new', 'data')
+  const t = await startServer({ env: { TIDAL_DATA: data } })
+  try {
+    assert.equal(fs.statSync(data).mode & 0o777, 0o700)
+    for (const file of ['tidal.db', 'tidal.db-wal', 'tidal.db-shm']) assert.equal(fs.statSync(path.join(data, file)).mode & 0o777, 0o600, file)
+  } finally {
+    await t.stop()
+    fs.rmSync(parent, { recursive: true, force: true })
+  }
+})
+
+describe('with the admin signed in', () => {
+  let t
+  beforeEach(async () => { t = await startServer() })
+  afterEach(async () => { await t.stop() })
+
+  test('sign-in needs the right username and password', async () => {
+    assert.equal((await t.post('/api/login', { username: 'nathaniel', password: 'wrong-password' })).status, 401)
+    assert.equal((await t.post('/api/login', { username: ' Nathaniel ', password: PASSWORD })).body.status, 'approved')
+  })
+
+  test('a sign-up waits and cannot reach study data', async () => {
+    const sam = await t.signup('sam', 'sam-password-1')
+    assert.equal(sam.body.status, 'pending')
+    const state = await t.apiAs(sam.cookie, 'GET', '/state')
+    assert.equal(state.status, 403); assert.equal(state.body.status, 'pending')
+    assert.equal((await t.apiAs(sam.cookie, 'GET', '/me')).body.user.status, 'pending')
+  })
+
+  test('parallel changes to the admin state are all kept', async () => {
+    await Promise.all(Array.from({ length: 10 }, (_, i) => t.api('POST', '/subjects', { name: `S${i}` })))
+    assert.equal(t.readState().subjects.length, 10)
+  })
+
+  test('with no tidal.json the admin starts with nothing', async () => {
+    const state = t.readState()
+    assert.equal(state.importedAt, null); assert.equal(state.subjects.length, 0); assert.equal(state.sessions.length, 0)
+  })
+
+  test('a sign-up is told what is wrong, and its words are the waiting message', async () => {
+    const sam = await t.signup('sam', 'sam-password-1', { displayName: 'Sam K' })
+    assert.equal(sam.status, 200); assert.equal(sam.body.user.displayName, 'Sam K'); assert.equal(sam.body.user.role, 'user')
+    const state = await t.apiAs(sam.cookie, 'GET', '/state')
+    assert.equal(state.body.error, 'Waiting for approval.')
+    assert.equal((await t.signup('alex', 'short')).body.error, 'Use a password of at least 8 characters.')
+    assert.equal((await t.signup('SAM', 'another-pass-1')).status, 409)
+    const bad = await t.signup('a', 'password-123')
+    assert.equal(bad.status, 400); assert.equal(bad.cookie, null)
+  })
+
+  test('a wrong password and an unknown username get the same answer after the same wait', async () => {
+    for (const attempt of [{ username: 'nathaniel', password: 'wrong-password' }, { username: 'nobody-here', password: 'wrong-password' }]) {
+      const started = Date.now()
+      const res = await t.post('/api/login', attempt)
+      assert.ok(Date.now() - started >= 390, `${attempt.username} answered after ${Date.now() - started} ms`)
+      assert.equal(res.status, 401); assert.equal(res.body.error, 'Wrong username or password.'); assert.equal(res.cookie, null)
+    }
+  })
+
+  test('/me and /state send the sign-in cookie again for another 90 days', async () => {
+    const { rev } = (await t.api('GET', '/state')).body
+    for (const route of ['/me', '/state', `/state?rev=${rev}`]) {
+      const res = await fetch(`${t.base}/api${route}`, { headers: { Cookie: t.cookie } })
+      assert.equal(res.status, 200, route)
+      assert.equal(res.headers.get('set-cookie'), `${t.cookie}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${COOKIE_LIFE}`, route)
+    }
+    const https = await fetch(`${t.base}/api/me`, { headers: { Cookie: t.cookie, 'X-Forwarded-Proto': 'https' } })
+    assert.match(https.headers.get('set-cookie'), /; Secure$/)
+  })
+
+  test('signing out ends the session and clears the cookie', async () => {
+    const res = await fetch(`${t.base}/api/logout`, { method: 'POST', headers: { 'Content-Type': 'application/json', Cookie: t.cookie }, body: '{}' })
+    assert.equal(res.status, 200)
+    assert.match(res.headers.get('set-cookie'), /^tidal=; Path=\/; HttpOnly; SameSite=Lax; Max-Age=0$/)
+    assert.equal((await t.api('GET', '/me')).status, 401)
+  })
+
+  test('a change refused part-way is not kept, even once the next change is saved', async () => {
+    // The goal is accepted before the appearance is refused.
+    const refused = await t.api('PATCH', '/settings', { dailyGoalMins: 90, appearance: 'blue' })
+    assert.equal(refused.status, 400); assert.equal(refused.body.error, 'Unknown appearance.')
+    assert.equal((await t.api('GET', '/state')).body.settings.dailyGoalMins, 120)
+    assert.equal((await t.api('PATCH', '/settings', { appearance: 'dark' })).status, 200)
+    const saved = t.readState()
+    assert.equal(saved.settings.dailyGoalMins, 120); assert.equal(saved.settings.appearance, 'dark'); assert.equal(saved.goalHistory.length, 1)
+  })
+})

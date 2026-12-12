@@ -2218,6 +2218,7 @@ function buildTabBar() {
 let lastView = null;
 
 function viewLogin() {
+  const username = h('input', { cls: 'text-field', type: 'text', placeholder: 'Username', autocomplete: 'username', autocapitalize: 'none', spellcheck: 'false', required: true });
   const input = h('input', { cls: 'text-field', type: 'password', placeholder: 'Password', autocomplete: 'current-password', required: true });
   const error = h('p', { cls: 'login-error', role: 'alert' });
   const button = h('button', { cls: 'btn btn-filled login-btn', type: 'submit' }, 'Sign In');
@@ -2225,14 +2226,14 @@ function viewLogin() {
     brandIcon(),
     h('h1', {}, 'Tidal'),
     h('p', { cls: 'muted' }, 'Sign in to see your study time.'),
-    input, error, button
+    username, input, error, button
   );
   form.addEventListener('submit', async e => {
     e.preventDefault();
     button.disabled = true;
     error.textContent = '';
     try {
-      await apiCall('POST', '/login', { password: input.value });
+      await apiCall('POST', '/login', { username: username.value, password: input.value });
       await boot();
     } catch (err) {
       error.textContent = err instanceof TypeError ? 'Can’t reach Tidal right now.' : err.message;
@@ -2240,7 +2241,7 @@ function viewLogin() {
       input.select();
     }
   });
-  setTimeout(() => input.focus(), 50);
+  setTimeout(() => username.focus(), 50);
   return h('main', { cls: 'login' }, form);
 }
 

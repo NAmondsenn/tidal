@@ -1,6 +1,5 @@
 import { test, beforeEach, afterEach } from 'node:test'
 import assert from 'node:assert/strict'
-import fs from 'node:fs'
 import { startServer } from './helpers.mjs'
 
 const DAY = 24 * 3600 * 1000
@@ -172,20 +171,20 @@ test('same-window edits in both apps settle and stay settled after two more roun
   assert.equal(first.update[0].name, 'Tidal edit')
   // The app applies the reply, keeping the given updatedAt.
   const applied = { ...appCopy, ...first.update[0] }
-  const afterFirst = fs.readFileSync(t.stateFile, 'utf8')
+  const afterFirst = t.readStateText()
   for (let round = 0; round < 2; round++) {
     const actions = await t.exams([applied])
     assert.deepEqual(actions, { create: [], update: [], remove: [] }, `round ${round + 2} is quiet`)
   }
-  assert.equal(fs.readFileSync(t.stateFile, 'utf8'), afterFirst, 'settled rounds write nothing')
+  assert.equal(t.readStateText(), afterFirst, 'settled rounds write nothing')
   assert.equal(liveExams(t.readState()).find((e) => e.id === 'race-1').name, 'Tidal edit')
 
   // The same window the other way: the app is newer, Tidal takes it, then it stays put.
   const newer = { ...applied, name: 'App wins', updatedAt: applied.updatedAt + 100 }
   assert.deepEqual(await t.exams([newer]), { create: [], update: [], remove: [] })
-  const settled = fs.readFileSync(t.stateFile, 'utf8')
+  const settled = t.readStateText()
   for (let round = 0; round < 2; round++) assert.deepEqual(await t.exams([newer]), { create: [], update: [], remove: [] })
-  assert.equal(fs.readFileSync(t.stateFile, 'utf8'), settled)
+  assert.equal(t.readStateText(), settled)
   assert.equal(liveExams(t.readState()).find((e) => e.id === 'race-1').name, 'App wins')
 
   // An exact tie keeps Tidal's copy and sends no update.
@@ -330,10 +329,10 @@ test('invalid items are skipped and do not stop the round', async () => {
 test('a round that changes nothing writes nothing, and old files get an empty list', async () => {
   const first = await t.exams([item({ id: 'quiet-1', updatedAt: 4000 })])
   assert.deepEqual(first, { create: [], update: [], remove: [] })
-  const before = fs.readFileSync(t.stateFile, 'utf8')
+  const before = t.readStateText()
   const rev = JSON.parse(before).rev
   await t.exams([item({ id: 'quiet-1', updatedAt: 4000 })])
-  assert.equal(fs.readFileSync(t.stateFile, 'utf8'), before)
+  assert.equal(t.readStateText(), before)
   assert.equal(t.readState().rev, rev)
 
   const old = await startServer({ seed: { rev: 3, subjects: [] } })

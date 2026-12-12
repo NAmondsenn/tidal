@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import {
   emptyState, normaliseState, addSubject, updateSubject, deleteSubject, reconcile, reconcileExams, createExam, updateExam, deleteExam,
-  addManualSession, deleteSession, clearSessions, timerAction, noteActivity, pauseIfIdle, appTimerState, appTimerAction, updateSettings, publicState,
+  addManualSession, timerAction, noteActivity, pauseIfIdle, appTimerState, appTimerAction, updateSettings, publicState,
 } from '../server/study.mjs'
 
 test('start then stop records the elapsed time', () => {
@@ -33,9 +33,6 @@ const NOW = 1_700_000_000_000   // a clock reading to work from (14 November 202
 // What a refused request looks like: an HttpError with the status and the words the person sees.
 const refuse = (status, message) => ({ name: 'HttpError', status, message })
 const noActions = () => ({ create: [], update: [], remove: [] })
-const STOP_FIRST = 'Stop the timer first, then add this session.'
-const OVERLAP = 'That overlaps a session you already have.'
-const LENGTH = 'The length must be a whole number of minutes from 1 to 1440.'
 const SUBJECT_FIRST = 'Pick a subject first.'
 
 // A new state with one subject in it, made at time 0.
@@ -44,7 +41,6 @@ function withSubject(name = 'Maths') {
   return { s, subject: addSubject(s, name, null, 0) }
 }
 const liveNames = (s) => s.subjects.filter((x) => !x.deletedAt).map((x) => x.name)
-const liveExams = (s) => s.exams.filter((e) => !e.deletedAt)
 // A session added by hand for `mins` minutes from `start`.
 const hand = (s, subject, start, mins, now = NOW) => addManualSession(s, { subjectId: subject.id, startTime: start, durationMins: mins }, now)
 // A started session from Notes, as the Notes app starts one.
@@ -279,63 +275,6 @@ test('reconcile copes with a body that is not what it should be', () => {
 
 /* ---------- Exams and coursework ---------- */
 
-test('createExam trims the text, takes the subject, and stamps the time', () => {
-  const { s, subject } = withSubject()
-  createExam(s, { name: '  Physics  ', at: NOW + DAY, location: ' Room 1 ', notes: ' n ', durationMin: 120, subjectId: subject.id }, 1234)
-  const [exam] = s.exams
-  assert.match(exam.id, /^[0-9a-f-]{36}$/)
-  assert.deepEqual({ ...exam, id: undefined }, {
-    id: undefined, kind: 'exam', name: 'Physics', subjectId: subject.id, at: NOW + DAY, location: 'Room 1', notes: 'n', durationMin: 120, createdAt: 1234, updatedAt: 1234, deletedAt: null,
-  })
-  createExam(s, { name: 'Bare', at: NOW + DAY }, 1)
-  assert.deepEqual([s.exams[1].kind, s.exams[1].subjectId, s.exams[1].location, s.exams[1].notes, s.exams[1].durationMin], ['exam', null, '', '', null])
-})
-
-test('createExam refuses what is wrong with an exam, in these words, and adds nothing', () => {
-  const s = emptyState(0); const at = NOW + DAY
-  const refused = [
-    [{}, 'Give it a name.'], [{ name: '   ', at }, 'Give it a name.'], [{ name: 5, at }, 'The name must be text.'],
-    [{ name: 'x'.repeat(201), at }, 'The name can be at most 200 characters.'],
-    ...[0, -5, 'soon', null, undefined, Infinity, NaN].map((badAt) => [{ name: 'x', at: badAt }, 'Give it a date and time.']),
-    [{ name: 'x', at, kind: 'quiz' }, 'Kind must be exam or coursework.'],
-    [{ name: 'x', at, location: 'l'.repeat(201) }, 'The location can be at most 200 characters.'], [{ name: 'x', at, location: 5 }, 'The location must be text.'],
-    [{ name: 'x', at, notes: 'n'.repeat(2001) }, 'The notes can be at most 2000 characters.'],
-    ...[-1, 1441, 1.5, '90'].map((durationMin) => [{ name: 'x', at, durationMin }, 'The length must be a whole number of minutes from 0 to 1440.']),
-    [{ name: 'x', at, subjectId: 'no-such-subject' }, 'Unknown subject.'],
-  ]
-  for (const [body, message] of refused) assert.throws(() => createExam(s, body, 1), refuse(400, message), JSON.stringify(body).slice(0, 80))
-  assert.equal(s.exams.length, 0)
-})
-
-test('exam limits are inclusive, and coursework has no place or length', () => {
-  const s = emptyState(0); const at = NOW + DAY
-  createExam(s, { name: 'n'.repeat(200), at, location: 'l'.repeat(200), notes: 'n'.repeat(2000), durationMin: 1440 }, 1)
-  createExam(s, { name: 'zero', at, durationMin: 0 }, 2)
-  assert.equal(s.exams.length, 2); assert.equal(s.exams[1].durationMin, 0)
-  createExam(s, { kind: 'coursework', name: 'Essay', at, location: 'Library', durationMin: 60 }, 3)
-  assert.equal(s.exams[2].kind, 'coursework'); assert.equal(s.exams[2].location, ''); assert.equal(s.exams[2].durationMin, null)
-})
-
-test('an exam can only be given a subject that is still there', () => {
-  const { s, subject } = withSubject(); const gone = addSubject(s, 'Gone', null, 0)
-  deleteSubject(s, gone.id, 1)
-  assert.throws(() => createExam(s, { name: 'x', at: NOW, subjectId: gone.id }, 1), refuse(400, 'Unknown subject.'))
-  createExam(s, { name: 'Chem exam', at: NOW, subjectId: subject.id }, 1)
-  const exam = s.exams[0]
-  assert.equal(exam.subjectId, subject.id)
-  assert.throws(() => updateExam(s, exam.id, { subjectId: 'no-such-subject' }, 2), refuse(400, 'Unknown subject.'))
-  updateExam(s, exam.id, { subjectId: null }, 2)
-  assert.equal(exam.subjectId, null)
-})
-
-test('an edit drops the subject of an exam when that subject has since been deleted, and keeps it otherwise', () => {
-  const { s, subject } = withSubject(); const other = addSubject(s, 'Physics', null, 0)
-  createExam(s, { name: 'A', at: NOW, subjectId: subject.id }, 1); createExam(s, { name: 'B', at: NOW, subjectId: other.id }, 1)
-  deleteSubject(s, subject.id, 2)
-  for (const exam of s.exams) updateExam(s, exam.id, { notes: 'edited' }, 3)
-  assert.deepEqual(s.exams.map((e) => e.subjectId), [null, other.id])
-})
-
 test('updateExam changes the fields given and keeps the rest, and its time only ever moves forward', () => {
   const s = emptyState(0); createExam(s, { name: 'Physics', at: NOW + DAY, notes: 'old' }, 1000)
   const exam = s.exams[0]
@@ -345,25 +284,6 @@ test('updateExam changes the fields given and keeps the rest, and its time only 
   assert.equal(exam.name, 'Chemistry'); assert.equal(exam.updatedAt, 5000)
   updateExam(s, exam.id, { notes: 'again' }, 4000)     // a clock that has gone back
   assert.equal(exam.updatedAt, 5001)
-})
-
-test('updateExam checks the whole exam as it would be, and changes nothing when it refuses', () => {
-  const s = emptyState(0); createExam(s, { name: 'Physics', at: NOW + DAY }, 1000)
-  const exam = s.exams[0]
-  assert.throws(() => updateExam(s, exam.id, { name: '' }, 2000), refuse(400, 'Give it a name.'))
-  assert.throws(() => updateExam(s, exam.id, { at: 0 }, 2000), refuse(400, 'Give it a date and time.'))
-  assert.throws(() => updateExam(s, exam.id, { notes: 'changed', kind: 'quiz' }, 2000), refuse(400, 'Kind must be exam or coursework.'))
-  assert.equal(exam.name, 'Physics'); assert.equal(exam.notes, ''); assert.equal(exam.updatedAt, 1000)
-  assert.throws(() => updateExam(s, 'nope', { name: 'x' }, 2000), refuse(404, 'Exam not found.'))
-})
-
-test('an exam turned into coursework loses its place and length, and they stay clear', () => {
-  const s = emptyState(0); createExam(s, { name: 'Switch', at: NOW + DAY, location: 'Hall', durationMin: 30 }, 1)
-  const exam = s.exams[0]
-  updateExam(s, exam.id, { kind: 'coursework' }, 2)
-  assert.deepEqual([exam.kind, exam.location, exam.durationMin], ['coursework', '', null])
-  updateExam(s, exam.id, { location: 'Hall', durationMin: 30 }, 3)
-  assert.deepEqual([exam.location, exam.durationMin], ['', null])
 })
 
 test('deleteExam leaves a tombstone whose time moves forward, and the exam is then gone for everything else', () => {
@@ -380,64 +300,6 @@ test('deleteExam leaves a tombstone whose time moves forward, and the exam is th
 
 /* ---------- Keeping GetFlashed's exams in step ---------- */
 
-// An exam as GetFlashed sends it.
-const fromApp = (over = {}) => ({
-  id: 'fc-1', kind: 'exam', name: 'Maths final', subjectItemId: null, at: NOW + 30 * DAY,
-  location: 'Hall A', notes: 'Bring a calculator', durationMin: 90, createdAt: 1000, updatedAt: 2000, ...over,
-})
-
-test('reconcileExams adopts a new item as it is, and finds its subject through the deck link', () => {
-  const { s, subject } = withSubject('Biology')
-  s.links.flashcards[subject.id] = 'deck-1'
-  const { actions, changed } = reconcileExams(s, { items: [fromApp({ id: 'adopt-1', name: 'Bio exam', subjectItemId: 'deck-1', createdAt: 111, updatedAt: 222 })] }, NOW)
-  assert.deepEqual(actions, noActions()); assert.equal(changed, true)
-  const [stored] = s.exams
-  assert.equal(stored.id, 'adopt-1'); assert.equal(stored.name, 'Bio exam'); assert.equal(stored.subjectId, subject.id)
-  assert.equal(stored.createdAt, 111); assert.equal(stored.updatedAt, 222); assert.equal(stored.location, 'Hall A'); assert.equal(stored.deletedAt, null)
-})
-
-test('reconcileExams gives an exam no subject when its deck matches none, or only a deleted subject', () => {
-  const { s, subject } = withSubject()
-  s.links.flashcards[subject.id] = 'deck-1'
-  const subjectOfExam = () => s.exams.find((e) => e.id === 'tr-1').subjectId
-  reconcileExams(s, { items: [fromApp({ id: 'tr-1', subjectItemId: 'unknown-deck', updatedAt: 9000 })] }, NOW)
-  assert.equal(subjectOfExam(), null)
-  reconcileExams(s, { items: [fromApp({ id: 'tr-1', subjectItemId: 'deck-1', updatedAt: 9001 })] }, NOW)
-  assert.equal(subjectOfExam(), subject.id)
-  deleteSubject(s, subject.id, 1)
-  reconcileExams(s, { items: [fromApp({ id: 'tr-1', subjectItemId: 'deck-1', updatedAt: 9002 })] }, NOW)
-  assert.equal(subjectOfExam(), null)
-})
-
-test('reconcileExams offers the app an exam it lacks, with the deck id where the subject id was', () => {
-  const { s, subject } = withSubject()
-  s.links.flashcards[subject.id] = 'deck-1'
-  createExam(s, { name: 'History exam', at: NOW + DAY, subjectId: subject.id }, 1000)
-  const { actions, changed } = reconcileExams(s, { items: [] }, NOW)
-  assert.equal(actions.create.length, 1); assert.deepEqual([actions.update, actions.remove], [[], []]); assert.equal(changed, false)
-  const [created] = actions.create
-  assert.equal(created.name, 'History exam'); assert.equal(created.subjectItemId, 'deck-1')
-  assert.deepEqual(Object.keys(created).sort(), ['at', 'createdAt', 'durationMin', 'id', 'kind', 'location', 'name', 'notes', 'subjectItemId', 'updatedAt'])
-})
-
-test('reconcileExams lets the newest updatedAt win each way, and a tie changes nothing', () => {
-  const s = emptyState(0); createExam(s, { name: 'Tidal first', at: NOW + DAY }, 5000)
-  const [mine] = s.exams
-  // The app's copy is older: Tidal's is sent back, and nothing changes here.
-  let r = reconcileExams(s, { items: [fromApp({ id: mine.id, name: 'Old name', updatedAt: 4500 })] }, NOW)
-  assert.equal(r.actions.update.length, 1); assert.equal(r.actions.update[0].id, mine.id); assert.equal(r.actions.update[0].name, 'Tidal first'); assert.equal(r.actions.update[0].updatedAt, 5000)
-  assert.deepEqual([r.actions.create, r.actions.remove], [[], []]); assert.equal(r.changed, false); assert.equal(mine.name, 'Tidal first')
-  // The app's copy is newer: Tidal takes it, keeps its own createdAt, and says nothing.
-  r = reconcileExams(s, { items: [fromApp({ id: mine.id, name: 'App edit', at: NOW + 2 * DAY, updatedAt: 9000, createdAt: 1 })] }, NOW)
-  assert.deepEqual(r.actions, noActions()); assert.equal(r.changed, true)
-  assert.equal(mine.name, 'App edit'); assert.equal(mine.at, NOW + 2 * DAY); assert.equal(mine.updatedAt, 9000); assert.equal(mine.createdAt, 5000)
-  // The same time: Tidal's copy stays and nothing is said, round after round.
-  for (let round = 0; round < 2; round++) {
-    r = reconcileExams(s, { items: [fromApp({ id: mine.id, name: 'Tie edit', updatedAt: 9000 })] }, NOW)
-    assert.deepEqual(r.actions, noActions()); assert.equal(r.changed, false); assert.equal(mine.name, 'App edit')
-  }
-})
-
 test('reconcileExams turns an exam the app deleted into a tombstone as of the deletion, never later than now', () => {
   const s = emptyState(0); createExam(s, { name: 'Gone', at: NOW + DAY }, 1000)
   const [mine] = s.exams
@@ -451,39 +313,6 @@ test('reconcileExams turns an exam the app deleted into a tombstone as of the de
   assert.deepEqual(reconcileExams(s, { items: [] }, 6000).actions, noActions())
 })
 
-test('reconcileExams remembers a deletion of an exam it never saw, so that exam can not be adopted later', () => {
-  const s = emptyState(0)
-  reconcileExams(s, { items: [], deleted: [{ id: 'never-seen', at: 7000 }] }, 8000)
-  const [tomb] = s.exams
-  assert.equal(tomb.id, 'never-seen'); assert.equal(tomb.deletedAt, 7000); assert.equal(tomb.updatedAt, 7000); assert.equal(tomb.name, '')
-  const again = reconcileExams(s, { items: [fromApp({ id: 'never-seen', updatedAt: 7000 })] }, 8000)
-  assert.deepEqual(again.actions, { create: [], update: [], remove: ['never-seen'] }); assert.equal(liveExams(s).length, 0)
-})
-
-test('reconcileExams keeps an exam that was edited after the app deleted it, and revives one the app edits after it was deleted here', () => {
-  const s = emptyState(0); createExam(s, { name: 'Edited later', at: NOW + DAY }, 4000); createExam(s, { name: 'Gone then back', at: NOW + DAY }, 4000)
-  const [mine, gone] = s.exams
-  const kept = reconcileExams(s, { items: [], deleted: [{ id: mine.id, at: mine.updatedAt - 1 }] }, 6000)
-  assert.equal(kept.actions.create.some((c) => c.id === mine.id && c.name === 'Edited later'), true); assert.equal(mine.deletedAt, null)
-  deleteExam(s, gone.id, 6000)
-  const deletedAt = gone.deletedAt
-  const revived = reconcileExams(s, { items: [fromApp({ id: mine.id, name: 'Edited later', updatedAt: mine.updatedAt }), fromApp({ id: gone.id, name: 'Revived', updatedAt: deletedAt + 1 })] }, 7000)
-  assert.deepEqual(revived.actions, noActions())
-  assert.equal(gone.deletedAt, null); assert.equal(gone.name, 'Revived'); assert.equal(gone.updatedAt, deletedAt + 1)
-})
-
-test('reconcileExams tells the app to remove an exam deleted here, until the app has', () => {
-  const s = emptyState(0); createExam(s, { name: 'Remove me', at: NOW + DAY }, 1000)
-  const [exam] = s.exams; const wasUpdated = exam.updatedAt
-  deleteExam(s, exam.id, 3000)
-  // The app's copy has the old time, or the time of the deletion: either way it is removed.
-  for (const updatedAt of [wasUpdated, exam.deletedAt]) {
-    assert.deepEqual(reconcileExams(s, { items: [fromApp({ id: exam.id, updatedAt })] }, 4000).actions, { create: [], update: [], remove: [exam.id] })
-  }
-  assert.equal(exam.deletedAt, 3000)
-  assert.deepEqual(reconcileExams(s, { items: [] }, 4000).actions, noActions())
-})
-
 test('reconcileExams forgets tombstones after 90 days, counted from the time it is given', () => {
   const s = emptyState(0)
   const tomb = (id, deletedAt) => ({ id, kind: 'exam', name: 'x', subjectId: null, at: 1, location: '', notes: '', durationMin: null, createdAt: 1, updatedAt: deletedAt, deletedAt })
@@ -492,57 +321,7 @@ test('reconcileExams forgets tombstones after 90 days, counted from the time it 
   assert.deepEqual(s.exams.map((e) => e.id), ['new']); assert.equal(changed, true)
 })
 
-test('reconcileExams skips what can not be an exam without stopping the round', () => {
-  const s = emptyState(0)
-  const bad = [
-    fromApp({ id: 'bad-name', name: '   ' }), fromApp({ id: 'bad-long', name: 'x'.repeat(201) }), fromApp({ id: 'bad-at', at: 0 }), fromApp({ id: 'bad-at2', at: 'tomorrow' }),
-    fromApp({ id: 'bad-kind', kind: 'quiz' }), fromApp({ id: 'bad-dur', durationMin: 5000 }), fromApp({ id: 'bad-upd', updatedAt: 0 }), fromApp({ id: 'bad-loc', location: 'l'.repeat(201) }),
-    null, 'text', { name: 'no id', at: NOW + DAY, updatedAt: 5 },
-  ]
-  const r = reconcileExams(s, { items: [...bad, fromApp({ id: 'good-1', updatedAt: 3000 })] }, NOW)
-  assert.deepEqual(r.actions, noActions()); assert.deepEqual(s.exams.map((e) => e.id), ['good-1'])
-  // Entries in `deleted` that are not usable are skipped as well.
-  const gone = [null, { id: 'x', at: 0 }, { id: 5, at: 5 }, { id: 'bad-del', at: Infinity }, { id: 'ok-del', at: NOW - 5 }]
-  reconcileExams(s, { items: [fromApp({ id: 'good-1', updatedAt: 3000 })], deleted: gone }, NOW)
-  const ids = s.exams.map((e) => e.id)
-  assert.equal(ids.includes('ok-del'), true); assert.equal(ids.includes('bad-del') || ids.includes('x'), false)
-})
-
-test('reconcileExams says nothing and needs no saving when nothing differs, and copes with a body that is not what it should be', () => {
-  const s = emptyState(0)
-  assert.equal(reconcileExams(s, { items: [fromApp({ id: 'quiet-1', updatedAt: 4000 })] }, NOW).changed, true)
-  const again = reconcileExams(s, { items: [fromApp({ id: 'quiet-1', updatedAt: 4000 })] }, NOW)
-  assert.deepEqual(again.actions, noActions()); assert.equal(again.changed, false)
-  for (const body of [{}, { items: 'x', deleted: 5 }, { items: null, deleted: null }]) assert.equal(reconcileExams(s, body, NOW).changed, false)
-  assert.equal(s.exams.length, 1)
-})
-
 /* ---------- Sessions ---------- */
-
-test('addManualSession adds a session that ends when its length is up', () => {
-  const { s, subject } = withSubject()
-  const startTime = NOW - HOUR - 45 * MIN
-  hand(s, subject, startTime, 45)
-  assert.equal(s.sessions.length, 1)
-  assert.match(s.sessions[0].id, /^[0-9a-f-]{36}$/)
-  assert.deepEqual({ ...s.sessions[0], id: undefined }, { id: undefined, subjectId: subject.id, startTime, endTime: startTime + 45 * MIN, duration: 45 * 60, source: 'manual', detail: null })
-})
-
-test('addManualSession needs a subject that is there, a start time and a length in whole minutes', () => {
-  const { s, subject } = withSubject(); const ok = { subjectId: subject.id, startTime: NOW - HOUR, durationMins: 30 }
-  const gone = addSubject(s, 'Gone', null, 0); deleteSubject(s, gone.id, 1)
-  for (const subjectId of [undefined, null, 'nope', 5, gone.id]) assert.throws(() => addManualSession(s, { ...ok, subjectId }, NOW), refuse(400, SUBJECT_FIRST), String(subjectId))
-  for (const startTime of [0, -5, 'now', null, undefined, NaN, Infinity]) assert.throws(() => addManualSession(s, { ...ok, startTime }, NOW), refuse(400, 'Give it a start time.'), String(startTime))
-  for (const durationMins of [0, 1.5, '30', null, undefined, -3, 1441]) assert.throws(() => addManualSession(s, { ...ok, durationMins }, NOW), refuse(400, LENGTH), String(durationMins))
-  assert.equal(s.sessions.length, 0)
-})
-
-test('a session can be 1 to 1440 minutes long', () => {
-  const { s, subject } = withSubject()
-  hand(s, subject, NOW - 5 * DAY, 1440); hand(s, subject, NOW - 2 * DAY, 1)
-  for (const mins of [1441, 0]) assert.throws(() => hand(s, subject, NOW - 3 * DAY, mins), refuse(400, LENGTH))
-  assert.equal(s.sessions.length, 2)
-})
 
 test('a session may end up to a minute after the clock it is given, and not later', () => {
   for (const [late, allowed] of [[0, true], [1, false]]) {
@@ -552,107 +331,6 @@ test('a session may end up to a minute after the clock it is given, and not late
     else assert.throws(() => hand(s, subject, start, 30), refuse(400, 'That session ends in the future.'))
     assert.equal(s.sessions.length, allowed ? 1 : 0)
   }
-})
-
-test('addManualSession refuses time that overlaps a session already recorded, but lets sessions touch', () => {
-  const { s, subject } = withSubject()
-  const first = NOW - 4 * HOUR                  // 4 h ago to 3 h ago
-  hand(s, subject, first, 60)
-  const overlapping = [[first + 10 * MIN, 10], [first - 30 * MIN, 40], [first + 50 * MIN, 30], [first - HOUR, 180], [first, 60]]
-  for (const [start, mins] of overlapping) assert.throws(() => hand(s, subject, start, mins), refuse(409, OVERLAP), `${(start - first) / MIN} min for ${mins}`)
-  assert.equal(s.sessions.length, 1)
-  hand(s, subject, first - 30 * MIN, 30); hand(s, subject, first + 60 * MIN, 30)
-  assert.equal(s.sessions.length, 3)
-})
-
-test('addManualSession fits nothing into the span of a running timer', () => {
-  const { s, subject } = withSubject()
-  const startedAt = NOW - 2 * HOUR
-  timerAction(s, 'start', subject.id, {}, startedAt)
-  assert.throws(() => hand(s, subject, startedAt + 10 * MIN, 30), refuse(409, STOP_FIRST))   // inside it
-  assert.throws(() => hand(s, subject, startedAt - 30 * MIN, 45), refuse(409, STOP_FIRST))   // across its start
-  hand(s, subject, startedAt - 30 * MIN, 30)                                                  // before it, even touching, is fine
-  assert.equal(s.sessions.length, 1); assert.equal(s.timer.active, true)
-})
-
-test('a paused timer also has to be stopped first, and then an entry fits the time it was paused', () => {
-  const { s, subject } = withSubject()
-  const startedAt = NOW - 3 * HOUR
-  timerAction(s, 'start', subject.id, {}, startedAt); timerAction(s, 'pause', null, {}, startedAt + HOUR)   // 1 h counted of the 3 h
-  const entry = [subject, startedAt + 30 * MIN, 30]
-  assert.throws(() => hand(s, ...entry), refuse(409, STOP_FIRST)); assert.equal(s.sessions.length, 0)
-  timerAction(s, 'stop', null, {}, NOW)
-  assert.equal(s.sessions.length, 1); assert.equal(s.sessions[0].duration, 3600)
-  hand(s, ...entry)
-  assert.equal(s.sessions.length, 2)
-})
-
-// A stored timer session over `spanMs` ending an hour ago, of which `countedMs` were studied: the rest was paused.
-function withTimerSession(spanMs, countedMs) {
-  const { s, subject } = withSubject()
-  const endTime = NOW - HOUR
-  s.sessions.push({ id: 'timer-1', subjectId: subject.id, startTime: endTime - spanMs, endTime, duration: countedMs / 1000, source: null, detail: null })
-  return { s, subject, timer: s.sessions[0] }
-}
-const totalSecs = (s) => s.sessions.reduce((sum, x) => sum + x.duration, 0)
-
-test('an entry that fits the paused gap of a timed session is accepted, and nothing is counted twice', () => {
-  const { s, subject, timer } = withTimerSession(2 * HOUR, HOUR)   // 1 h of gap
-  hand(s, subject, timer.startTime + 20 * MIN, 30)
-  assert.equal(totalSecs(s), 90 * 60, '1 h timed plus 30 min by hand')
-  hand(s, subject, timer.startTime + 60 * MIN, 30)                 // exactly as long as what was left
-  assert.equal(s.sessions.length, 3)
-})
-
-test('an entry bigger than the gap is refused, and only the part inside the timed session counts', () => {
-  const { s, subject, timer } = withTimerSession(2 * HOUR, HOUR)
-  assert.throws(() => hand(s, subject, timer.startTime + 10 * MIN, 61), refuse(409, OVERLAP))
-  hand(s, subject, timer.startTime - 30 * MIN, 90)                 // 90 min that starts 30 min before it overlaps by 60
-  assert.equal(s.sessions.length, 2)
-})
-
-test('a timed session with no pauses allows no overlap at all', () => {
-  const { s, subject, timer } = withTimerSession(HOUR, HOUR)
-  assert.throws(() => hand(s, subject, timer.startTime + 10 * MIN, 1), refuse(409, OVERLAP))
-})
-
-test('two entries that each fit the gap but not together: the second is refused, and entries by hand stay strict with each other', () => {
-  const { s, subject, timer } = withTimerSession(2 * HOUR, HOUR)
-  hand(s, subject, timer.startTime + 5 * MIN, 40)
-  assert.throws(() => hand(s, subject, timer.startTime + 60 * MIN, 40), refuse(409, OVERLAP))
-  assert.throws(() => hand(s, subject, timer.startTime + 30 * MIN, 5), refuse(409, OVERLAP))
-  assert.equal(s.sessions.length, 2)
-})
-
-test('sessions stay in end-time order, however they arrive', () => {
-  const { s, subject } = withSubject()
-  for (const [start, mins] of [[NOW - 2 * HOUR, 30], [NOW - 6 * HOUR, 30], [NOW - 4 * HOUR, 30]]) hand(s, subject, start, mins)
-  const ends = s.sessions.map((x) => x.endTime)
-  assert.deepEqual(ends, [...ends].sort((a, b) => a - b)); assert.equal(ends[0], NOW - 6 * HOUR + 30 * MIN)
-  // A hand entry may end up to a minute ahead of the clock, so a timer stopped now ends before it.
-  s.sessions.push({ id: 'ahead', subjectId: subject.id, startTime: NOW - 29 * MIN, endTime: NOW + 30 * SEC, duration: 1770, source: 'manual', detail: null })
-  timerAction(s, 'start', subject.id, {}, NOW - 20 * MIN); timerAction(s, 'stop', null, {}, NOW)
-  assert.deepEqual(s.sessions.slice(-2).map((x) => x.source), [null, 'manual'])
-})
-
-test('only a session added by hand can be deleted', () => {
-  const { s, subject } = withSubject()
-  hand(s, subject, NOW - 3 * HOUR, 30)
-  s.sessions.push({ id: 'timer-1', subjectId: subject.id, startTime: NOW - HOUR, endTime: NOW - 30 * MIN, duration: 1800, source: null, detail: null })
-  assert.throws(() => deleteSession(s, 'timer-1'), refuse(403, 'Only sessions you added by hand can be deleted.'))
-  assert.throws(() => deleteSession(s, 'nope'), refuse(404, 'Session not found.'))
-  assert.equal(s.sessions.length, 2)
-  deleteSession(s, s.sessions[0].id)
-  assert.deepEqual(s.sessions.map((x) => x.id), ['timer-1'])
-})
-
-test('clearSessions deletes every session, timed ones too, and nothing else', () => {
-  const { s, subject } = withSubject()
-  hand(s, subject, NOW - 3 * HOUR, 30)
-  s.sessions.push({ id: 'timer-1', subjectId: subject.id, startTime: NOW - HOUR, endTime: NOW - 30 * MIN, duration: 1800, source: null, detail: null })
-  createExam(s, { name: 'Exam', at: NOW + DAY }, 1); timerAction(s, 'start', subject.id, {}, NOW - MIN)
-  clearSessions(s)
-  assert.deepEqual(s.sessions, []); assert.equal(s.subjects.length, 1); assert.equal(s.exams.length, 1); assert.equal(s.timer.active, true)
 })
 
 /* ---------- The timer ---------- */

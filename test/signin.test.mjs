@@ -94,6 +94,39 @@ test('the first start needs TIDAL_PASSWORD to be a password of 8 to 200 characte
   }
 })
 
+test('a tidal.json that is not JSON, or not an object, stops the first start with the reason, and nothing is made', async () => {
+  for (const [what, text] of [['cut short', '{"subjects": ['], ['empty', ''], ['an array', '[]'], ['null', 'null'], ['a string', '"subjects"']]) {
+    const data = fs.mkdtempSync(path.join(os.tmpdir(), 'tidal-test-'))
+    try {
+      fs.writeFileSync(path.join(data, 'tidal.json'), text)
+      await assert.rejects(startServer({ env: { TIDAL_DATA: data } }), (err) => {
+        assert.match(err.message, /Could not read tidal\.json: [^\n]+; nothing was imported\./, what)
+        assert.doesNotMatch(err.message, /^\s+at /m, `${what}: with no stack`)
+        return true
+      })
+      const db = new DatabaseSync(path.join(data, 'tidal.db'), { readOnly: true })
+      try {
+        for (const table of ['users', 'user_state', 'login_sessions', 'identities', 'config']) {
+          assert.equal(db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get().n, 0, `${what}: ${table}`)
+        }
+      } finally {
+        db.close()
+      }
+      assert.equal(fs.readFileSync(path.join(data, 'tidal.json'), 'utf8'), text, `${what}: tidal.json is as it was`)
+    } finally {
+      fs.rmSync(data, { recursive: true, force: true })
+    }
+  }
+})
+
+test('an admin username that is not an allowed username stops the start with what to fix, not a stack', async () => {
+  await assert.rejects(startServer({ env: { TIDAL_ADMIN_USERNAME: 'two words' } }), (err) => {
+    assert.match(err.message, /TIDAL_ADMIN_USERNAME must be 3 to 24 letters, digits, dots, dashes or underscores\./)
+    assert.doesNotMatch(err.message, /^\s+at /m, 'with no stack')
+    return true
+  })
+})
+
 test('the data folder is made readable by the server alone, and so are the database and its log', async () => {
   const parent = fs.mkdtempSync(path.join(os.tmpdir(), 'tidal-test-'))
   const data = path.join(parent, 'new', 'data')

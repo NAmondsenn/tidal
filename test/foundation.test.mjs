@@ -94,6 +94,14 @@ test('loadConfig refuses a port or a Google flow time that is not a whole number
   assert.ok(loadConfig(google).google)
 })
 
+test('loadConfig refuses an admin username that is not an allowed username, with what to fix', () => {
+  for (const TIDAL_ADMIN_USERNAME of ['ab', 'x'.repeat(25), 'two words', 'émile', 'a/b']) {
+    assert.throws(() => loadConfig({ TIDAL_ADMIN_USERNAME }),
+      { message: 'TIDAL_ADMIN_USERNAME must be 3 to 24 letters, digits, dots, dashes or underscores.' }, TIDAL_ADMIN_USERNAME)
+  }
+  assert.equal(loadConfig({ TIDAL_ADMIN_USERNAME: 'Boss.1_x-y' }).adminUsername, 'Boss.1_x-y')
+})
+
 test("a server under test takes none of Tidal's settings from the shell the tests run in", async () => {
   // As a shell might have them: another admin's username, and Tidal's and GetFlashed's public addresses. They are set before the
   // helpers are loaded, which is when the helpers read the environment.

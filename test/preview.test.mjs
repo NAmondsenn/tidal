@@ -117,6 +117,20 @@ test('a timer that is running is left out until it stops', () => {
   p = previewSummary(s, now, 'Europe/London')
   assert.equal(p.todaySecs, 1800 + 3600); assert.equal(p.totalSecs, 1800 + 3600)
 })
+test('a session whose start or length is not a number is left out, and the sums stay numbers', () => {
+  const now = Date.UTC(2026, 11, 9, 12)   // Wednesday 9 December, noon
+  const nine = Date.UTC(2026, 11, 9, 9)
+  const s = stateWith([[nine, 900]], 15)
+  const session = (id, startTime, duration) => ({ id, subjectId: 'x', startTime, endTime: nine + 900_000, duration, source: null, detail: null })
+  for (const [i, bad] of [NaN, Infinity, -Infinity, undefined, null].entries()) {
+    s.sessions.push(session(`start${i}`, bad, 900), session(`length${i}`, nine, bad))
+  }
+  // Text that reads as a number, and a start further off than any date can be.
+  s.sessions.push(session('start-text', String(nine), 900), session('length-text', nine, '900'), session('start-far', 8.64e15 + 1, 900))
+  const p = previewSummary(s, now, 'Europe/London')
+  assert.equal(p.totalSecs, 900); assert.equal(p.todaySecs, 900); assert.deepEqual(p.week.days, [0, 0, 900, 0, 0, 0, 0])
+  assert.equal(p.week.goalDays, 1); assert.equal(p.streakDays, 1); assert.equal(p.weeksActive, 1)
+})
 test('with no sessions this week is the only week, and there is no streak', () => {
   const p = previewSummary(emptyState(0), Date.UTC(2026, 11, 9, 12), 'Europe/London')
   assert.equal(p.weeksActive, 1); assert.equal(p.streakDays, 0)

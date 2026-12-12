@@ -96,9 +96,9 @@ async function firstStart() {
     console.error('Set TIDAL_PASSWORD to the admin password (8 to 200 characters) for the first start.')
     process.exit(1)
   }
+  const earlier = readEarlierData()
   const passwordHash = await hashPassword(config.bootstrapPassword)
   const now = Date.now()
-  const earlier = readEarlierData()
   const state = earlier ? { ...normaliseState(earlier, now), importedAt: now } : emptyState(now)
   inTransaction(db, () => {
     const admin = createUser(db, { username: config.adminUsername, passwordHash, role: 'admin', status: 'approved', now })
@@ -126,14 +126,23 @@ function warnIfTidalJsonChanged() {
   }
 }
 
-// The data in tidal.json, freshly parsed, or null when there is no such file.
+// The data in tidal.json, freshly parsed, or null when there is no such file. One that can't be read, isn't JSON or doesn't
+// hold an object stops the first start before anything is made, rather than be taken for no data.
 function readEarlierData() {
+  let data
   try {
-    return JSON.parse(fs.readFileSync(path.join(config.dataDir, 'tidal.json'), 'utf8'))
+    data = JSON.parse(fs.readFileSync(path.join(config.dataDir, 'tidal.json'), 'utf8'))
   } catch (err) {
     if (err.code === 'ENOENT') return null
-    throw err
+    stopFirstStart(err.message)
   }
+  if (data === null || typeof data !== 'object' || Array.isArray(data)) stopFirstStart('it is not a JSON object')
+  return data
+}
+
+function stopFirstStart(reason) {
+  console.error(`Could not read tidal.json: ${reason}; nothing was imported.`)
+  process.exit(1)
 }
 
 /* ---------- Pausing when idle ---------- */

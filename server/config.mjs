@@ -22,6 +22,7 @@
  */
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { normaliseUsername } from './accounts.mjs'
 
 // The repository root: this file is in server/, one folder down.
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
@@ -77,6 +78,10 @@ export function loadConfig(env) {
 
   const port = whole('PORT', 8790, 1, 65535, 'a whole number from 1 to 65535')
 
+  // Checked here, where the other settings are, rather than when the first start makes the account.
+  const adminUsername = text('TIDAL_ADMIN_USERNAME') || 'nathaniel'
+  if (!normaliseUsername(adminUsername)) throw new Error('TIDAL_ADMIN_USERNAME must be 3 to 24 letters, digits, dots, dashes or underscores.')
+
   const syncKey = text('TIDAL_SYNC_KEY')
   if (syncKey && syncKey.length < 32) throw new Error('TIDAL_SYNC_KEY must be at least 32 characters.')
 
@@ -112,7 +117,7 @@ export function loadConfig(env) {
     dataDir: path.resolve(text('TIDAL_DATA') || path.join(ROOT, 'data')),
     port,
     host: text('HOST') || '127.0.0.1',
-    adminUsername: text('TIDAL_ADMIN_USERNAME') || 'nathaniel',
+    adminUsername,
     bootstrapPassword: text('TIDAL_PASSWORD'),
     syncKey,
     publicUrl,

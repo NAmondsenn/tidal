@@ -962,7 +962,7 @@ async function apiCall(method, path, body) {
   });
   if (res.status === 401 && path !== '/login') throw new SignedOut();
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error || 'Something went wrong.');
+  if (!res.ok) throw Object.assign(new Error(data.error || 'Something went wrong.'), { accountStatus: data.status });
   return data;
 }
 
@@ -1022,7 +1022,7 @@ async function boot() {
     applyServerState(await apiCall('GET', '/state'));
     state.phase = 'ready';
   } catch (err) {
-    state.phase = err instanceof SignedOut ? 'login' : 'offline';
+    state.phase = err instanceof SignedOut ? 'login' : err.accountStatus === 'pending' ? 'waiting' : 'offline';
   }
   render();
 }
@@ -2256,6 +2256,17 @@ function viewOffline() {
   );
 }
 
+function viewWaiting() {
+  return h('main', { cls: 'login' },
+    h('div', { cls: 'empty' },
+      icon('clock'),
+      h('h2', {}, 'Waiting for Approval'),
+      h('p', {}, 'Your account has to be approved before you can use Tidal. Check again in a little while.'),
+      h('button', { cls: 'btn btn-filled', onclick: () => { state.phase = 'loading'; render(); boot(); } }, 'Check Again')
+    )
+  );
+}
+
 function render() {
   const app = $('app');
   const scrollY = window.scrollY;
@@ -2264,6 +2275,7 @@ function render() {
     lastView = null;
     if (state.phase === 'login') app.append(viewLogin());
     else if (state.phase === 'offline') app.append(viewOffline());
+    else if (state.phase === 'waiting') app.append(viewWaiting());
     updateTitle();
     return;
   }

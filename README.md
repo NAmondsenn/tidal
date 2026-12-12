@@ -79,7 +79,7 @@ Set `TIDAL_NTFY_URL` to an ntfy topic address and every new sign-up, by password
 
 ### First start
 
-The first time Tidal starts with no admin account, it makes one, with the username `TIDAL_ADMIN_USERNAME` (`nathaniel`) and the password `TIDAL_PASSWORD`. The password has to be set (8 to 200 characters), or Tidal stops and says so. If `tidal.json` is in the data folder, it is imported into the admin account (its subjects, sessions, exams, settings and timer), and the log says `Imported tidal.json into the admin account.` Tidal never writes or deletes `tidal.json` or `auth.json`, so they stay as the backup from before. The old sign-ins in `auth.json` are not carried over: every device signs in again, now with the username too.
+The first time Tidal starts with no admin account, it makes one, with the username `TIDAL_ADMIN_USERNAME` (`nathaniel`) and the password `TIDAL_PASSWORD`. The password has to be set (8 to 200 characters), or Tidal stops and says so. If `tidal.json` is in the data folder, it is imported into the admin account (its subjects, sessions, exams, settings and timer), and the log says `Imported tidal.json into the admin account.` Tidal never writes or deletes `tidal.json` or `auth.json`, so they stay as the backup from before (only the export for switching back writes `tidal.json`). The old sign-ins in `auth.json` are not carried over: every device signs in again, now with the username too.
 
 After that first start `TIDAL_PASSWORD` is not read, so changing it changes nothing. A password is changed through the account's own routes, by the admin's reset, or, for a forgotten admin password, with `tidal-set-password` (see "Looking after it").
 
@@ -107,7 +107,7 @@ The server reads these environment variables. An empty one counts as not set, an
 
 | Setting | Default | What it is |
 | --- | --- | --- |
-| `TIDAL_PASSWORD` | none | **Needed on the first start only.** The admin's password, 8 to 200 characters, for the admin account that start makes (see "First start"). Later starts ignore it, so you can delete it once Tidal has started. |
+| `TIDAL_PASSWORD` | none | **Needed on the first start only.** The admin's password, 8 to 200 characters, for the admin account that start makes (see "First start"). Later starts ignore it, but the single-password Tidal won't start without it, so keep it while you might switch back (see "Switching back"). |
 | `TIDAL_ADMIN_USERNAME` | `nathaniel` | The admin's username (3 to 24 letters, digits, `.`, `_` or `-`), used on that first start. |
 | `TIDAL_SYNC_KEY` | none | The key Notes and GetFlashed use to talk to Tidal, 32 or more characters. Without it syncing is off. |
 | `TIDAL_PUBLIC_URL` | none | Tidal's public address, for the *Open Tidal* links in the other apps, Google's redirect address and the link in the sign-up notification. |
@@ -153,7 +153,7 @@ tar -czf - index.html icon.svg server deploy package.json | ssh websites 'mkdir 
 
 ### 3. The settings file
 
-`/etc/tidal.env` holds the settings that are not in the unit. Make it readable by root only, with a fresh sync key:
+`/etc/tidal.env` holds the settings that are not in the unit. `TIDAL_DATA`, `PORT` and `HOST` belong in the unit, never in this file: systemd lets `EnvironmentFile=` override `Environment=`. Make it readable by root only, with a fresh sync key:
 
 ```bash
 install -m 600 /dev/null /etc/tidal.env && printf 'TIDAL_SYNC_KEY=%s\n' "$(openssl rand -hex 24)" >> /etc/tidal.env
@@ -188,7 +188,7 @@ install -m 755 /opt/tidal/deploy/tidal-set-password /usr/local/bin/
 systemctl enable --now tidal
 ```
 
-That starts Tidal now and on every boot. The first start makes the admin account (see "First start"). `systemctl status tidal` should show it running, and `journalctl -u tidal` should say `Tidal is running on http://127.0.0.1:8790`. Then delete the `TIDAL_PASSWORD` line from `/etc/tidal.env`: Tidal does not read it again.
+That starts Tidal now and on every boot. The first start makes the admin account (see "First start"). `systemctl status tidal` should show it running, and `journalctl -u tidal` should say `Tidal is running on http://127.0.0.1:8790`. Tidal does not read `TIDAL_PASSWORD` again, but leave its line in `/etc/tidal.env` until you are sure you won't switch back to the single-password Tidal, which won't start without it (see "Switching back"). Then delete it.
 
 `tidal-set-password` is for later: it gives an account a new password, which is the way back when the admin forgets theirs (see "Looking after it").
 
@@ -202,11 +202,24 @@ Give both the same key, and Tidal's address as they reach it: `TIDAL_URL=http://
 
 ### Looking after it
 
-- **Back up** `/var/lib/tidal`. `tidal.db` is everything you have recorded: the accounts, their sign-ins, and each account's subjects, sessions, exams, settings and timer. While Tidal runs, its newest changes sit in `tidal.db-wal` beside it, so for a copy by hand stop Tidal first (`tidal.db` is then whole). `tidal.json` and `auth.json` are what the earlier Tidal kept. Tidal never writes or deletes them, so they stay as the copy from before the first start.
+- **Back up** `/var/lib/tidal`. `tidal.db` is everything you have recorded: the accounts, their sign-ins, and each account's subjects, sessions, exams, settings and timer. While Tidal runs, its newest changes sit in `tidal.db-wal` beside it, so for a copy by hand stop Tidal first (`tidal.db` is then whole). `tidal.json` and `auth.json` are what the earlier Tidal kept. Tidal never writes or deletes them, so they stay as the copy from before the first start, until an export for switching back writes `tidal.json`.
 - **Update**: on the home server, `./deploy.sh tidal` in the private `study-bench` repo backs up `/opt/tidal`, copies `index.html`, `icon.svg`, `server`, `deploy` and `package.json` across, checks the server file, and prints the restart and rollback commands. It never restarts Tidal, so finish with `systemctl restart tidal`. `./deploy.sh tidal --dry-run` lists what it would copy and changes nothing. The page is read from disk on every request, so a new `index.html` is live as soon as it is copied, before the restart. Neither a hand copy nor `deploy.sh` installs the unit or `tidal-set-password` for you: if either changed, repeat its install line from step 4 (and run `systemctl daemon-reload` after the unit).
-- **From the single-password Tidal**: update as above and restart. The first start makes the admin account (`nathaniel`, with the `TIDAL_PASSWORD` already in `/etc/tidal.env`) and imports `tidal.json`; see "First start". Every device signs in again, now with the username. Then delete the `TIDAL_PASSWORD` line.
+- **From the single-password Tidal**: update as above and restart. The first start makes the admin account (`nathaniel`, with the `TIDAL_PASSWORD` already in `/etc/tidal.env`) and imports `tidal.json`; see "First start". Every device signs in again, now with the username. Keep the `TIDAL_PASSWORD` line until you are sure you won't switch back: the old Tidal won't start without it.
 - **A forgotten password**: run `tidal-set-password` as root, in a terminal on the server. It asks for the username and the new password twice (without showing it), changes the password in `tidal.db`, signs that account out on every device, and restarts Tidal, which also ends any lockout for wrong passwords. Then it says whether Tidal came back. It works for any account, so it is the way back when the admin forgets their own password: the admin panel can't reset that one.
 - **Logs**: `journalctl -u tidal`.
+
+### Switching back
+
+To go back to the single-password Tidal, as root on the container:
+
+```bash
+systemctl stop tidal
+/opt/node24/bin/node /opt/tidal/deploy/export-tidal-json.mjs
+```
+
+The export writes the admin's data from `tidal.db` to `/var/lib/tidal/tidal.json`, the file the old Tidal keeps its data in, and keeps the `tidal.json` that was there as `tidal.json.before-export`. Run it only while Tidal is stopped. Only the admin's data goes, since the old Tidal has one account. Then put the old code back with the rollback command `./deploy.sh tidal` printed, and `systemctl start tidal`. The old Tidal needs `TIDAL_PASSWORD` in `/etc/tidal.env`.
+
+To go forward again, first move `tidal.db`, `tidal.db-wal` and `tidal.db-shm` aside, into a folder of their own, then update and restart as usual. The next start is a first start again: it imports `tidal.json`, with what the old Tidal saved meanwhile, and makes the admin account with `TIDAL_PASSWORD`. Accounts made since the switch-over are lost (they stay in the `tidal.db` you moved), and every device signs in again. If `tidal.db` is left where it is, Tidal carries on from it and does not import `tidal.json` again; the log then says `tidal.json changed after it was imported`.
 
 ## How the other apps talk to Tidal
 
@@ -233,4 +246,5 @@ The page itself uses `/api/*`, which needs the sign-in cookie, apart from signin
 | `deploy/tidal.service` | systemd unit |
 | `deploy/tidal-set-password` | Gives an account a new password (the way back when the admin forgets theirs) and restarts Tidal |
 | `deploy/set-password.mjs` | What that script runs: it changes the password in `tidal.db` and signs the account out everywhere |
+| `deploy/export-tidal-json.mjs` | Writes the admin's data from `tidal.db` to `tidal.json`, for switching back to the single-password Tidal |
 | `.github/workflows/checks.yml` | The checks GitHub runs on every push |

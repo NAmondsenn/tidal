@@ -42,6 +42,51 @@ test('a restart carries on from tidal.db: data and sign-ins are kept, and tidal.
   }
 })
 
+// The warning a start gives when tidal.json has changed since the first start, as it does once the earlier Tidal has run again.
+const TIDAL_JSON_WARNING = /tidal\.json (changed after it was imported|was never imported).*/g
+const iso = (ms) => new Date(ms).toISOString()
+
+test('a start warns once when tidal.json changed after it was imported, changes nothing else, and is quiet while it has not', async () => {
+  const t = await startServer({ seed: { subjects: [{ id: 's1', name: 'Maths', color: '#007aff', createdAt: 1, updatedAt: 1, deletedAt: null }] } })
+  try {
+    assert.equal(t.logs().match(TIDAL_JSON_WARNING), null, 'not at the first start, which imported it')
+    await t.restart()
+    assert.equal(t.logs().match(TIDAL_JSON_WARNING), null, 'nor at a later start, with tidal.json as it was imported')
+    // The earlier Tidal, run again after a switch back, writes tidal.json.
+    await t.halt()
+    const file = path.join(t.dir, 'tidal.json')
+    fs.writeFileSync(file, JSON.stringify({ subjects: [{ id: 's2', name: 'Biology', color: '#34c759', createdAt: 2, updatedAt: 2, deletedAt: null }] }))
+    const saved = t.readStateText()
+    await t.restart()
+    assert.deepEqual(t.logs().match(TIDAL_JSON_WARNING), [
+      `tidal.json changed after it was imported (imported ${iso(JSON.parse(saved).importedAt)}, changed ${iso(fs.statSync(file).mtimeMs)}); it is not imported again.`,
+    ])
+    assert.deepEqual((await t.api('GET', '/state')).body.subjects.map((s) => s.name), ['Maths'], 'it is not imported again')
+    assert.equal(t.readStateText(), saved, 'nothing is saved')
+  } finally {
+    await t.stop()
+  }
+})
+
+test('a start warns when tidal.json is there but the first start imported none, however old the file is', async () => {
+  const t = await startServer()
+  try {
+    const { createdAt } = (await t.api('GET', '/me')).body.user
+    await t.halt()
+    // Moved in by hand, which keeps a file's own time: from before the first start.
+    const file = path.join(t.dir, 'tidal.json')
+    fs.writeFileSync(file, '{"subjects":[]}')
+    fs.utimesSync(file, new Date(createdAt - 3600_000), new Date(createdAt - 3600_000))
+    await t.restart()
+    assert.deepEqual(t.logs().match(TIDAL_JSON_WARNING), [
+      `tidal.json was never imported, since the first start found none (first start ${iso(createdAt)}, changed ${iso(fs.statSync(file).mtimeMs)}); it is not imported now.`,
+    ])
+    assert.equal(t.readState().importedAt, null); assert.equal((await t.api('GET', '/state')).body.subjects.length, 0)
+  } finally {
+    await t.stop()
+  }
+})
+
 test('the first start needs TIDAL_PASSWORD to be a password of 8 to 200 characters', async () => {
   for (const password of ['', 'seven-7', 'x'.repeat(201)]) {
     await assert.rejects(startServer({ env: { TIDAL_PASSWORD: password } }),

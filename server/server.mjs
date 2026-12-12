@@ -77,6 +77,7 @@ const store = createStore(db)
 const findAdmin = () => db.prepare("SELECT id FROM users WHERE role = 'admin'").get()
 if (!findAdmin()) await firstStart()
 const adminId = findAdmin().id
+warnIfTidalJsonChanged()
 
 // A restart is not inactivity: a timer that is running starts its idle clock again from now.
 const startedAt = Date.now()
@@ -104,6 +105,24 @@ async function firstStart() {
     setSetting(db, 'cookie_secret', crypto.randomBytes(32).toString('hex'))
   })
   if (earlier) console.log('Imported tidal.json into the admin account.')
+}
+
+/**
+ * Warns when tidal.json has changed since the first start imported it, or is there although that start found none. The earlier
+ * Tidal writes it, so it has run again since (see "Switching back" in the README) and what it saved is not in tidal.db; it is not
+ * imported again, since from the first start on tidal.db is what counts.
+ */
+function warnIfTidalJsonChanged() {
+  const changed = fs.statSync(path.join(config.dataDir, 'tidal.json'), { throwIfNoEntry: false })?.mtimeMs
+  if (changed === undefined) return
+  const { importedAt } = store.get(adminId)
+  const at = (ms) => new Date(ms).toISOString()
+  if (importedAt == null) {
+    const firstStart = findUser(db, adminId).createdAt
+    console.warn(`tidal.json was never imported, since the first start found none (first start ${at(firstStart)}, changed ${at(changed)}); it is not imported now.`)
+  } else if (changed > importedAt) {
+    console.warn(`tidal.json changed after it was imported (imported ${at(importedAt)}, changed ${at(changed)}); it is not imported again.`)
+  }
 }
 
 // The data in tidal.json, freshly parsed, or null when there is no such file.

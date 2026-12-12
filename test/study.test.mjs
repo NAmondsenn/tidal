@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import {
   emptyState, normaliseState, addSubject, updateSubject, deleteSubject, reconcile, reconcileExams, createExam, updateExam, deleteExam,
-  addManualSession, deleteSession, timerAction, noteActivity, pauseIfIdle, appTimerState, appTimerAction, updateSettings, publicState,
+  addManualSession, deleteSession, timerAction, noteActivity, canIdlePause, pauseIfIdle, appTimerState, appTimerAction, updateSettings, publicState,
 } from '../server/study.mjs'
 
 test('start then stop records the elapsed time', () => {
@@ -487,6 +487,29 @@ test('pauseIfIdle follows the setting, and never pauses a session started in Tid
   assert.equal(pauseIfIdle(s, 9 * HOUR + 5 * MIN - 1), false); assert.equal(pauseIfIdle(s, 9 * HOUR + 5 * MIN), true)
 })
 
+test('canIdlePause is true only for a running timer from an app with pausing when idle switched on, and a state without a timer is simply skipped', () => {
+  const { s, subject } = withSubject()
+  assert.equal(canIdlePause(s), false, 'no timer')
+  timerAction(s, 'start', subject.id, {}, 0)
+  assert.equal(canIdlePause(s), false, 'started in Tidal: study away from the screen')
+  timerAction(s, 'stop', null, {}, 0)
+  startFromNotes(s, subject, 0)
+  assert.equal(canIdlePause(s), true)
+  timerAction(s, 'pause', null, {}, MIN); assert.equal(canIdlePause(s), false, 'paused')
+  timerAction(s, 'resume', null, {}, 2 * MIN); assert.equal(canIdlePause(s), true)
+  updateSettings(s, { autoPauseMins: 0 }, 3 * MIN); assert.equal(canIdlePause(s), false, 'switched off')
+  updateSettings(s, { autoPauseMins: 5 }, 4 * MIN)
+  timerAction(s, 'stop', null, {}, 5 * MIN)
+  timerAction(s, 'start', subject.id, { source: 'flashcards' }, 6 * MIN); assert.equal(canIdlePause(s), true)
+  // A saved state is used as it was saved, so one may lack its timer or its settings (or be nothing at all): the sweep skips it
+  // instead of crashing, and so does pauseIfIdle.
+  const noTimer = emptyState(0); delete noTimer.timer
+  const noSettings = emptyState(0); delete noSettings.settings; noSettings.timer = { active: true, paused: false, source: 'notes', runningSince: 0 }
+  for (const corrupt of [noTimer, noSettings, { ...emptyState(0), timer: null }, { ...emptyState(0), timer: 'running' }, {}, null, undefined]) {
+    assert.equal(canIdlePause(corrupt), false, JSON.stringify(corrupt)); assert.equal(pauseIfIdle(corrupt, HOUR), false, JSON.stringify(corrupt))
+  }
+})
+
 test('noteActivity does nothing without a timer, and only ends a pause that was made for idleness', () => {
   const { s, subject } = withSubject()
   assert.equal(noteActivity(s, 5), false); assert.equal(s.timer.lastActivity, null)
@@ -692,8 +715,9 @@ test('publicState counts a paused timer by what it had run, and an idle one as n
 test('study.mjs exports the functions the server works with, and nothing else', async () => {
   const names = Object.keys(await import('../server/study.mjs')).sort()
   assert.deepEqual(names, [
-    'addManualSession', 'addSubject', 'appTimerAction', 'appTimerState', 'clearSessions', 'createExam', 'deleteExam', 'deleteSession', 'deleteSubject',
-    'emptyState', 'noteActivity', 'normaliseState', 'pauseIfIdle', 'publicState', 'reconcile', 'reconcileExams', 'timerAction', 'updateExam', 'updateSettings', 'updateSubject',
+    'addManualSession', 'addSubject', 'appTimerAction', 'appTimerState', 'canIdlePause', 'clearSessions', 'createExam', 'deleteExam', 'deleteSession',
+    'deleteSubject', 'emptyState', 'noteActivity', 'normaliseState', 'pauseIfIdle', 'publicState', 'reconcile', 'reconcileExams', 'timerAction', 'updateExam',
+    'updateSettings', 'updateSubject',
   ].sort())
 })
 

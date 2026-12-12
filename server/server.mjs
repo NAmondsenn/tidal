@@ -41,7 +41,7 @@ import { dayKey, previewSummary } from './stats.mjs'
 import { createStore } from './store.mjs'
 import {
   emptyState, normaliseState, addSubject, updateSubject, deleteSubject, reconcile, reconcileExams, createExam, updateExam, deleteExam,
-  addManualSession, deleteSession, clearSessions, timerAction, noteActivity, pauseIfIdle, appTimerState, appTimerAction, updateSettings, publicState,
+  addManualSession, deleteSession, clearSessions, timerAction, noteActivity, canIdlePause, pauseIfIdle, appTimerState, appTimerAction, updateSettings, publicState,
 } from './study.mjs'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
@@ -114,10 +114,11 @@ function readEarlierData() {
 /* ---------- Pausing when idle ---------- */
 
 // Every 20 seconds, any timer from Notes or GetFlashed that has gone idle is paused (see pauseIfIdle in study.mjs). Only a
-// running timer that was started from one of those apps can go idle, so a change is queued for those accounts alone.
+// running timer that was started from one of those apps can go idle (canIdlePause), so a change is queued for those accounts
+// alone. A state that has no timer is skipped, since this runs outside any request and an error here would end the server.
 setInterval(() => {
-  store.forEach((userId, { timer }) => {
-    if (!timer.active || timer.paused || !APPS.includes(timer.source)) return
+  store.forEach((userId, state) => {
+    if (!canIdlePause(state)) return
     store.maybeChange(userId, (s) => {
       const paused = pauseIfIdle(s, Date.now())
       return { changed: paused, value: paused ? s.settings.autoPauseMins : 0 }

@@ -527,13 +527,22 @@ export function noteActivity(s, now) {
   return false
 }
 
+/**
+ * Whether the state has a timer that pauseIfIdle could pause: one that is running, was started from Notes or GetFlashed, and
+ * has pausing when idle switched on. Anything else is skipped, and so is a state that has no timer or no settings, which
+ * is not an error here: a state is used as it was saved.
+ */
+export function canIdlePause(s) {
+  const t = s?.timer
+  return Boolean(t?.active && !t.paused && s.settings?.autoPauseMins && APPS.includes(t.source))
+}
+
 /** Pauses the timer if it has been idle for long enough. Returns true when it did, so the state needs saving. */
 export function pauseIfIdle(s, now) {
+  if (!canIdlePause(s)) return false
   const t = s.timer
-  const mins = s.settings.autoPauseMins
-  if (!t.active || t.paused || !mins || !APPS.includes(t.source)) return false
   const last = Math.max(t.lastActivity ?? 0, t.runningSince)
-  if (now - last < mins * 60_000) return false
+  if (now - last < s.settings.autoPauseMins * 60_000) return false
   t.accumulated += Math.max(0, last - t.runningSince)
   Object.assign(t, { paused: true, idle: true, runningSince: null })
   return true

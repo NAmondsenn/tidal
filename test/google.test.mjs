@@ -352,6 +352,17 @@ describe('signing in with Google', () => {
     assert.equal(post.status, 405); assert.equal(post.headers.getSetCookie().length, 0)
   })
 
+  test('one address, or one /64 for IPv6, can start 30 sign-ins with Google in 15 minutes; the next goes back with no flow', async () => {
+    const startFrom = (address) => fetch(`${t.base}/auth/google/start`, { redirect: 'manual', headers: { 'CF-Connecting-IP': address } })
+    const toGoogle = (res) => res.status === 302 && res.headers.get('location').startsWith(`${fake.base}/auth?`)
+    for (let i = 0; i < 30; i++) assert.ok(toGoogle(await startFrom(`2001:db8:5:6::${i + 1}`)), `start ${i + 1}`)
+    const refused = await startFrom('2001:db8:5:6:abcd::1')
+    assert.equal(refused.status, 302); assert.equal(refused.headers.get('location'), '/?signin=failed')
+    assert.deepEqual(refused.headers.getSetCookie(), [], 'no flow cookie')
+    assert.match(t.logs(), /^Too many Google sign-in starts from 2001:db8:5:6:abcd::1$/m)
+    assert.ok(toGoogle(await startFrom('2001:db8:5:7::1')), 'another /64 still starts')
+  })
+
   /* ---------- Coming back ---------- */
 
   test('a flow is used up as it comes back, before Google is asked, so a copy sent meanwhile is refused', async () => {
@@ -392,6 +403,7 @@ describe('signing in with Google', () => {
     await t.api('PATCH', '/admin/config', { accountLimit: 2 })   // the admin and g-k: full
     const closed = await googleFlow({ sub: 'g-new', email: 'new@example.com' })
     assert.equal(closed.location, '/?signin=closed'); assert.equal(closed.cookie, null)
+    assert.match(t.logs(), /^Google sign-in failed from \S+: sign-ups are closed$/m)
     assert.equal(await accountCount(), 2); assert.equal(identities(t).length, 1)
     const back = await googleFlow({ sub: 'g-k' })
     assert.equal(back.location, '/'); assert.ok(back.cookie)
@@ -491,7 +503,7 @@ describe('signing in with Google', () => {
     const set = await t.apiAs(again.cookie, 'PATCH', '/me', { newPassword: 'first-password-1' })
     assert.equal(set.status, 200); assert.equal(set.body.user.hasPassword, true)
     assert.equal((await t.apiAs(first.cookie, 'GET', '/me')).status, 401, 'the older sign-in is ended by the new password')
-    assert.equal((await t.apiAs(again.cookie, 'GET', '/me')).status, 200)
+    assert.equal((await t.apiAs(set.cookie, 'GET', '/me')).status, 200, 'the device that asked, with its new cookie')
     assert.equal((await t.post('/api/login', { username: 'pat', password: 'first-password-1' })).status, 200)
   })
 

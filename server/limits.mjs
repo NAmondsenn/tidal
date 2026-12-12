@@ -1,9 +1,11 @@
 /**
- * Limits on how often something may be tried: the lockout after wrong passwords, and the cap on sign-ups from one address.
+ * Limits on how often something may be tried: the lockout after wrong passwords, and the caps on sign-ups and on Google
+ * sign-ins from one address, with the key that an address is counted by (addressKey).
  *
- * Both count in memory only, so a restart starts them again from nothing. Times are milliseconds since 1970, passed in
+ * The limits count in memory only, so a restart starts them again from nothing. Times are milliseconds since 1970, passed in
  * as `now`: nothing here reads the clock. A time counts while it is less than `windowMs` old.
  */
+import net from 'node:net'
 
 // The first wait of a lockout, which then doubles.
 const FIRST_WAIT = 60 * 1000
@@ -109,6 +111,37 @@ export function createLockout({ windowMs = 15 * 60 * 1000, softLimit = 5, capMs 
 export function lockoutMessage(addressWait, usernameWait) {
   const wait = Math.max(addressWait, usernameWait)
   return wait > 0 ? `Too many wrong attempts. Try again in ${Math.ceil(wait / 60_000)} min.` : null
+}
+
+/**
+ * The key that a limit for an address counts it by. An IPv6 address counts by its /64, the block one home or one phone is
+ * usually given, so a new address from the same block is no way round a limit; it is written out in full, as
+ * '2001:db8:0:0::/64', whatever the case or the shortening. An IPv4-mapped address (::ffff:1.2.3.4) counts as the IPv4
+ * address, and an IPv4 address as it is. Anything else, such as 'unknown', is its own key. Logs name the full address.
+ * @param {string} address
+ * @returns {string}
+ */
+export function addressKey(address) {
+  if (net.isIP(address) !== 6) return address
+  const groups = ipv6Groups(address.replace(/%.*$/, ''))   // a zone id (%eth0) names this machine's network card
+  if (groups.slice(0, 5).every((g) => g === 0) && groups[5] === 0xffff) {
+    return [groups[6] >> 8, groups[6] & 0xff, groups[7] >> 8, groups[7] & 0xff].join('.')
+  }
+  return `${groups.slice(0, 4).map((g) => g.toString(16)).join(':')}::/64`
+}
+
+// The eight 16-bit groups of an IPv6 address that net.isIP has passed: `::` stands for as many zero groups as are missing, and
+// an IPv4 address at the end for the last two groups.
+function ipv6Groups(address) {
+  const groupsOf = (part) => (part ? part.split(':') : []).flatMap((group) => {
+    if (!group.includes('.')) return [parseInt(group, 16)]
+    const [a, b, c, d] = group.split('.').map(Number)
+    return [a * 256 + b, c * 256 + d]
+  })
+  const [head, tail] = address.split('::')
+  if (tail === undefined) return groupsOf(head)
+  const left = groupsOf(head), right = groupsOf(tail)
+  return [...left, ...Array(8 - left.length - right.length).fill(0), ...right]
 }
 
 /**

@@ -103,6 +103,20 @@ describe('limits at sign-in and sign-up', () => {
     assert.deepEqual(statuses(atOne), { 401: 10, 429: 10 })
   })
 
+  test('an IPv6 address shares its lockout with its /64 and no further, and an IPv4-mapped address with that IPv4 address', async () => {
+    // One wrong password from each of five addresses in one /64 locks all of it.
+    const fromOneBlock = await Promise.all(Array.from({ length: 5 }, (_, i) => loginFrom(`2001:db8:a:b::${i + 1}`, 'nathaniel', `wrong-${i}-pass`)))
+    assert.deepEqual(statuses(fromOneBlock), { 401: 5 })
+    const locked = await loginFrom('2001:db8:a:b:ffff::9', 'nathaniel', PASSWORD)
+    assert.equal(locked.status, 429); assert.equal(locked.body.error, LOCKED)
+    assert.equal((await loginFrom('2001:db8:a:c::1', 'nathaniel', PASSWORD)).status, 200, 'the next /64 is not held up')
+    // Five from the mapped form lock the IPv4 form.
+    const mapped = await Promise.all(Array.from({ length: 5 }, (_, i) => loginFrom('::ffff:198.51.100.7', 'nobody-here', `wrong-${i}-pass`)))
+    assert.deepEqual(statuses(mapped), { 401: 5 })
+    const sameAddress = await loginFrom('198.51.100.7', 'nathaniel', PASSWORD)
+    assert.equal(sameAddress.status, 429); assert.equal(sameAddress.body.error, LOCKED)
+  })
+
   test('a password reset lets that person sign in at once, even with their username locked', async () => {
     const sam = await t.approved('sam')
     assert.deepEqual(statuses(await Promise.all(Array.from({ length: 10 }, (_, i) => loginFrom(`10.0.4.${i}`, 'sam', `wrong-${i}-pass`)))), { 401: 10 })

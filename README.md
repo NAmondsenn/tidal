@@ -31,7 +31,7 @@ People sign up with a username and a password, or with Google (see "Google sign-
 - **Declined**: a declined account can't sign in or use its data (`This account was not approved.`). It is kept, so the same username or Google account can't sign up again, and only the admin can delete it.
 - **The account limit**: 100 accounts that are waiting or approved, the admin's included. The admin can change it, from 1 to 1000. At the limit, sign-ups answer `Sign-ups are closed for now.`
 - **Staying signed in**: signing in (`POST /api/login`) sets the cookie `tidal`, which scripts can't read (`HttpOnly`, `SameSite=Lax`, and `Secure` behind HTTPS). It lasts 90 days from the last use.
-- **Wrong passwords**: from the fifth wrong one in 15 minutes from one address, or the tenth in a day for one username, a sign-in has to wait a minute, and each wrong one after that doubles the wait, up to an hour. Checking the current password, when you change your password or take Google off, counts the same way. The waits are kept in memory, so a restart ends them. Sign-ups are limited to five an hour from one address (those with Google are not).
+- **Wrong passwords**: from the fifth wrong one in 15 minutes from one address, or the tenth in a day for one username, a sign-in has to wait a minute, and each wrong one after that doubles the wait, up to an hour. Checking the current password, when you change your password or take Google off, counts the same way. The waits are kept in memory, so a restart ends them. Sign-ups are limited to five an hour from one address (those with Google are not), and starting a sign-in with Google to 30 in 15 minutes. Each limit for an address counts an IPv6 address by its /64, the block one home is usually given.
 
 ### The admin
 
@@ -69,7 +69,14 @@ So that a stolen sign-in can't take an account over:
 
 It is off until it is set up. In the Google Cloud console, make an OAuth client of the type *Web application* and register `<TIDAL_PUBLIC_URL>/auth/google/callback` as its authorised redirect URI. Then set `TIDAL_GOOGLE_CLIENT_ID`, `TIDAL_GOOGLE_CLIENT_SECRET` and `TIDAL_PUBLIC_URL` (Google needs the public address) and restart Tidal. Setting the id or the secret means setting all three, or Tidal stops and says so. Tidal asks Google for the `openid email profile` scopes and no more.
 
-- `GET /auth/google/start` sends the browser to Google to choose an account. Google sends it back to `/auth/google/callback`, and the browser goes on to `/`. When something is wrong it goes to `/?signin=failed` instead (`/?signin=declined` for a declined account, `/?signin=closed` when sign-ups are closed), and `journalctl -u tidal` has the reason. Linking ends at `/?google=linked` or `/?google=failed`, or at `/?google=stale` straight away, without going to Google, when the sign-in is more than 10 minutes old.
+- `GET /auth/google/start` sends the browser to Google to choose an account, and Google sends it back to `/auth/google/callback`. The browser then goes on to one of these (`journalctl -u tidal` has the reason for each failure):
+  - `/`: signed in.
+  - `/?signin=failed`: something was wrong. A start goes there straight away, without going to Google, once its address has started 30 in 15 minutes.
+  - `/?signin=declined`: the Google account belongs to a declined account.
+  - `/?signin=closed`: a Google account Tidal hasn't seen, while sign-ups are closed.
+  - `/?google=linked`: a link was made, to the account signed in on this browser.
+  - `/?google=failed`: a link was refused or went wrong.
+  - `/?google=stale`: a link asked for from a sign-in more than 10 minutes old, straight away and without going to Google.
 - A Google account Tidal hasn't seen always gets a new waiting account, never an existing one matched by email address. Its username comes from the start of its email address (with digits added if that is taken) and its display name from its Google name. Its email address is kept only when Google says it has checked it.
 - A sign-in with Google has to be finished within 10 minutes (`TIDAL_GOOGLE_FLOW_MS`).
 

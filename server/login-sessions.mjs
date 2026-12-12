@@ -3,9 +3,10 @@
  * A session also keeps how the sign-in began, with a password or through Google, and when: signedInRecently() tells what
  * only someone who has just signed in may do, and it is never the use of a session that makes it recent.
  *
- * The cookie holds a random token, handed out once by startSession(). Only a SHA-256 hash of it is stored, so a copy of
- * the database cannot be used to sign in. A session lasts SESSION_DAYS from when it was last used. Whether the account is
- * waiting, approved or declined is never kept here: sessionUser() gives the account as it is in the database now.
+ * The cookie holds a random token, handed out once by startSession(), or by replaceToken() in place of the old one. Only a
+ * SHA-256 hash of it is stored, so a copy of the database cannot be used to sign in. A session lasts SESSION_DAYS from when
+ * it was last used. Whether the account is waiting, approved or declined is never kept here: sessionUser() gives the account
+ * as it is in the database now.
  * Signing in, and a session being moved on, also mark the account as last used (its `last_seen_at`, which the admin's list shows).
  * Times are milliseconds since 1970, passed in as `now`: nothing here reads the clock.
  */
@@ -98,6 +99,19 @@ export function signedInRecently(db, token, now, method = null) {
   if (typeof token !== 'string' || token === '') return false
   const session = db.prepare('SELECT method, created_at FROM login_sessions WHERE token_hash = ?').get(hashOf(token))
   return Boolean(session) && now - session.created_at < RECENT_MS && (method === null || session.method === method)
+}
+
+/**
+ * Gives the session that `token` stands for a new token, and gives that back; null when the token is not a session. All else
+ * about the session is kept: how and when the sign-in began, so the ten-minute rules still count from then, when it was last
+ * used and when it ends. The old token no longer signs in.
+ * @returns {string | null}
+ */
+export function replaceToken(db, token) {
+  if (typeof token !== 'string' || token === '') return null
+  const fresh = crypto.randomBytes(32).toString('base64url')
+  const { changes } = db.prepare('UPDATE login_sessions SET token_hash = ? WHERE token_hash = ?').run(hashOf(fresh), hashOf(token))
+  return changes === 1 ? fresh : null
 }
 
 /** Signs one device out. A token that is not a session does nothing. */

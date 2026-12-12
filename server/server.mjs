@@ -12,7 +12,8 @@
  * Google sign-in that has only just begun, taking Google off needs the current password, and a link to Google needs a recent
  * sign-in.
  * Wrong passwords lock an address or a username out for a while (a wrong current password when changing a password too),
- * and sign-ups are limited per address (those with Google are not) and stop at the account limit. The first start makes
+ * sign-ups are limited per address (those with Google are not) and stop at the account limit, and starts of a sign-in with
+ * Google are limited per address too. The first start makes
  * the admin's account and gives it the data the earlier Tidal kept in tidal.json. Visitors who aren't signed in see the
  * admin's numbers (today, this week, the streak and the total, nothing private) from /api/preview (worked out in
  * stats.mjs). Notes (notebooks) and GetFlashed (top-level decks) keep their own lists in step with the admin's subjects
@@ -39,8 +40,8 @@ import {
   checkProfile, updateProfile,
 } from './accounts.mjs'
 import { GoogleError, newPkce, startUrl, exchangeCode, verifyIdToken, signFlow, readFlow } from './google.mjs'
-import { SESSION_DAYS, startSession, sessionUser, signedInRecently, endSession, endAllSessions } from './login-sessions.mjs'
-import { createLockout, createRateLimit, lockoutMessage } from './limits.mjs'
+import { SESSION_DAYS, startSession, sessionUser, signedInRecently, replaceToken, endSession, endAllSessions } from './login-sessions.mjs'
+import { createLockout, createRateLimit, lockoutMessage, addressKey } from './limits.mjs'
 import { notifySignup } from './notify.mjs'
 import { dayKey, previewSummary } from './stats.mjs'
 import { createStore } from './store.mjs'
@@ -158,7 +159,8 @@ const activity = (userId) => store.maybeChange(userId, (s) => ({ changed: noteAc
 /* ---------- Signing up and signing in ---------- */
 
 // Wrong passwords are counted twice: by the address they come from, and by the username they are for (its lower-case key,
-// whether or not there is such an account). Each lockout's wait then doubles from a minute up to an hour.
+// whether or not there is such an account). Each lockout's wait then doubles from a minute up to an hour. Every limit for an
+// address counts an IPv6 address by its /64 (addressKey, as `from`), and the log names the full address.
 // From one address, the wait starts at the fifth within 15 minutes. A right password takes back only its own attempt, since
 // anyone can make an account to sign in with: the address's wrong ones age out.
 const addressLockout = createLockout({ windowMs: 15 * 60 * 1000, softLimit: 5, capMs: HOUR })
@@ -189,7 +191,7 @@ async function waitUntil(deadline) {
  */
 async function signup(req, res) {
   const body = (await readJson(req, 10_000)) ?? {}
-  const address = addressOf(req)
+  const from = addressKey(addressOf(req))
   const problem = checkPassword(body.password)
   if (problem) fail(400, problem)
   const fields = { username: body.username, displayName: body.displayName }
@@ -198,7 +200,7 @@ async function signup(req, res) {
   // The go is taken before the hash, so that sign-ups sent all at once from one address can't start more than five hashes;
   // one that is refused after all gives it back.
   const takenAt = Date.now()
-  if (!signupLimit.take(address, takenAt)) fail(429, 'Too many sign-ups from here. Try again later.')
+  if (!signupLimit.take(from, takenAt)) fail(429, 'Too many sign-ups from here. Try again later.')
   let user, now
   try {
     const passwordHash = await hashPassword(body.password)
@@ -208,11 +210,12 @@ async function signup(req, res) {
     if (signUpsClosed()) fail(403, SIGN_UPS_CLOSED)
     user = createUser(db, { ...fields, passwordHash, now })
   } catch (err) {
-    signupLimit.giveBack(address, takenAt)
+    signupLimit.giveBack(from, takenAt)
     throw err
   }
-  // The admin's phone is told, but the reply doesn't wait for it: notifySignup never throws.
-  notifySignup(config, { displayName: user.displayName, username: user.username, method: 'password' })
+  // The admin's phone is told, but the reply doesn't wait for it. notifySignup never throws, and were it ever to, the catch
+  // keeps that from ending the server.
+  notifySignup(config, { displayName: user.displayName, username: user.username, method: 'password' }).catch(() => {})
   const token = startSession(db, user.id, now, 'password')
   send(res, 200, { status: user.status, user: findUser(db, user.id) }, { 'Set-Cookie': signInCookie(req, token) })
 }
@@ -225,12 +228,12 @@ async function signup(req, res) {
 async function login(req, res) {
   const arrived = performance.now()
   const body = (await readJson(req, 10_000)) ?? {}
-  const address = addressOf(req)
+  const address = addressOf(req), from = addressKey(address)
   const key = normaliseUsername(body.username)?.key   // none for a name that is not allowed, which no account has
   const now = Date.now()
-  const lockedOut = lockoutMessage(addressLockout.wait(address, now), key ? usernameLockout.wait(key, now) : 0)
+  const lockedOut = lockoutMessage(addressLockout.wait(from, now), key ? usernameLockout.wait(key, now) : 0)
   if (lockedOut) return send(res, 429, { error: lockedOut })
-  addressLockout.fail(address, now)
+  addressLockout.fail(from, now)
   if (key) usernameLockout.fail(key, now)
 
   const found = findUserByUsername(db, body.username)
@@ -250,7 +253,7 @@ async function login(req, res) {
     if (!right) return send(res, 401, { error: 'Wrong username or password.' })
     fail(403, 'This account was not approved.', { status: 'declined' })
   }
-  addressLockout.forgiveOne(address, now)
+  addressLockout.forgiveOne(from, now)
   usernameLockout.clear(key)
   const token = startSession(db, user.id, Date.now(), 'password')
   send(res, 200, { status: user.status, user: findUser(db, user.id) }, { 'Set-Cookie': signInCookie(req, token) })
@@ -265,6 +268,8 @@ const redirectUri = `${config.publicUrl}/auth/google/callback`
 // The state of each flow that has come back, with when it came back, oldest first. Each is kept for as long as its
 // cookie could still be read, so that a flow counts once.
 const usedFlows = new Map()
+// Thirty starts in 15 minutes from one address: plenty for a person, and a cap on anything that starts sign-in after sign-in.
+const googleStartLimit = createRateLimit({ windowMs: 15 * 60 * 1000, max: 30 })
 
 /** Marks a flow's state as used, and forgets those whose cookies have expired. Gives false when it was used before. */
 function useFlow(state, now) {
@@ -292,10 +297,15 @@ const displayNameFrom = (name) => name?.trim().slice(0, 60).replace(/[\uD800-\uD
  * as the flow may: the state, the PKCE verifier, the nonce, and with ?link=1 the account signed in on this browser
  * (?link=1 without a sign-in is a plain sign-in). A link is for someone who has only just signed in, by either method, and
  * not for whoever finds a sign-in left behind: from one that began over ten minutes ago the browser goes straight back, to
- * /?google=stale, without going to Google.
+ * /?google=stale, without going to Google. Past 30 starts in 15 minutes from one address, it goes to /?signin=failed instead.
  */
 function googleStart(req, res) {
   const now = Date.now(), { flowMs } = config.google
+  const address = addressOf(req)
+  if (!googleStartLimit.take(addressKey(address), now)) {
+    console.log(`Too many Google sign-in starts from ${address}`)
+    return redirect(res, '/?signin=failed')
+  }
   const linking = new URL(req.url, 'http://tidal').searchParams.get('link') === '1'
   const token = cookieValue(req, COOKIE)
   const link = linking ? sessionUser(db, token, now)?.id ?? null : null
@@ -369,10 +379,13 @@ async function googleCallback(req, res) {
       console.log(`Google sign-in failed from ${address}: the account was declined`)
       return redirect(res, '/?signin=declined', cookies)
     }
-    if (!known && signUpsClosed()) return redirect(res, '/?signin=closed', cookies)
+    if (!known && signUpsClosed()) {
+      console.log(`Google sign-in failed from ${address}: sign-ups are closed`)
+      return redirect(res, '/?signin=closed', cookies)
+    }
     const user = known ?? newGoogleAccount(googleAccount, now)
     // Only a new account is announced, and, as with a password sign-up, nothing waits for the admin's phone to be told.
-    if (!known) notifySignup(config, { displayName: user.displayName, username: user.username, method: 'google' })
+    if (!known) notifySignup(config, { displayName: user.displayName, username: user.username, method: 'google' }).catch(() => {})
     redirect(res, '/', [...cookies, signInCookie(req, startSession(db, user.id, now, 'google'))])
   } catch (err) {
     const what = linking ? 'Linking Google' : 'Google sign-in'
@@ -533,17 +546,17 @@ function refuseDeclined(user) {
 async function proveCurrentPassword(req, user, hash, currentPassword) {
   const key = normaliseUsername(user.username).key
   if (hash === null) return () => usernameLockout.clear(key)
-  const address = addressOf(req), now = Date.now()
-  const lockedOut = lockoutMessage(addressLockout.wait(address, now), usernameLockout.wait(key, now))
+  const address = addressOf(req), from = addressKey(address), now = Date.now()
+  const lockedOut = lockoutMessage(addressLockout.wait(from, now), usernameLockout.wait(key, now))
   if (lockedOut) fail(429, lockedOut)
-  addressLockout.fail(address, now)
+  addressLockout.fail(from, now)
   usernameLockout.fail(key, now)
   if (!(await verifyPassword(currentPassword, hash))) {
     console.log(`Wrong current password from ${address}`)
     fail(403, "That isn't your current password.")
   }
   return () => {
-    addressLockout.forgiveOne(address, now)
+    addressLockout.forgiveOne(from, now)
     usernameLockout.clear(key)
   }
 }
@@ -556,7 +569,8 @@ async function proveCurrentPassword(req, user, hash, currentPassword) {
  * A request that is refused changes nothing. What can be checked without a password's hash is checked first, so a refusal
  * costs no hashing and counts no guess. Then come the awaits (the current password checked, the new one hashed), and once
  * the last is over the hash is read again and everything is saved in one step. A new password ends the account's other
- * sign-ins; the device that asked stays signed in (`token` is its cookie).
+ * sign-ins. The device that asked stays signed in, its sign-in given a new cookie in place of `token` in that same step, so
+ * that a copy of the old one, taken before, is no use.
  */
 async function changeOwnAccount(req, res, token, user) {
   refuseDeclined(user)
@@ -583,15 +597,17 @@ async function changeOwnAccount(req, res, token, user) {
   // current password counts only while the account still has the hash it was checked against. From here to the answer
   // nothing waits.
   if (changingPassword && passwordHashOf(db, user.id) !== before) fail(409, PASSWORD_CHANGED)
+  let fresh = null
   inTransaction(db, () => {
     updateProfile(db, user.id, body)
     if (hash) {
       setPasswordHash(db, user.id, hash)
       endAllSessions(db, user.id, token)
+      fresh = replaceToken(db, token)
     }
   })
   forgive?.()
-  send(res, 200, { user: findUser(db, user.id) })
+  send(res, 200, { user: findUser(db, user.id) }, fresh ? { 'Set-Cookie': signInCookie(req, fresh) } : {})
 }
 
 /**
@@ -612,7 +628,8 @@ async function deleteOwnAccount(req, res, user) {
  * Takes Google sign-in off the signed-in account. It needs the current password (see proveCurrentPassword), so that a stolen
  * sign-in can't cut the owner off from signing in with Google, and the account has to have a password first, or the person
  * could no longer sign in. The account's other devices are signed out, as by a new password, since one of them may have come
- * in through a link that isn't the person's (the device that asked stays signed in, `token` being its cookie).
+ * in through a link that isn't the person's. The device that asked stays signed in with a new cookie in place of `token`,
+ * also as with a new password.
  */
 async function unlinkGoogle(req, res, token, user) {
   refuseDeclined(user)
@@ -621,12 +638,14 @@ async function unlinkGoogle(req, res, token, user) {
   if (before === null) fail(400, 'Set a password first, so you can still sign in.')
   const forgive = await proveCurrentPassword(req, user, before, currentPassword)
   if (passwordHashOf(db, user.id) !== before) fail(409, PASSWORD_CHANGED)
+  let fresh = null
   inTransaction(db, () => {
     unlinkIdentities(db, user.id, 'google')
     endAllSessions(db, user.id, token)
+    fresh = replaceToken(db, token)
   })
   forgive()
-  send(res, 200, { user: findUser(db, user.id) })
+  send(res, 200, { user: findUser(db, user.id) }, fresh ? { 'Set-Cookie': signInCookie(req, fresh) } : {})
 }
 
 /* ---------- The admin's API ---------- */

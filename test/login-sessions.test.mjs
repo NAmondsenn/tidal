@@ -6,8 +6,8 @@ import os from 'node:os'
 import path from 'node:path'
 import { openDatabase } from '../server/db.mjs'
 import { createUser, findUser, setStatus, deleteUser } from '../server/accounts.mjs'
-import { SESSION_DAYS, RECENT_MS, startSession, sessionUser, signedInRecently, endSession, endAllSessions } from '../server/login-sessions.mjs'
-import { createLockout, createRateLimit, lockoutMessage } from '../server/limits.mjs'
+import { SESSION_DAYS, RECENT_MS, startSession, sessionUser, signedInRecently, replaceToken, endSession, endAllSessions } from '../server/login-sessions.mjs'
+import { createLockout, createRateLimit, lockoutMessage, addressKey } from '../server/limits.mjs'
 
 // Each test gets a database of its own, in a folder of its own that is removed when the test ends, and an account to sign in as.
 let folder, db, user
@@ -208,6 +208,22 @@ test('deleting an account ends its sessions', () => {
   assert.equal(sessionUser(db, token, 1), null)
 })
 
+test('a session given a new token is the same sign-in: how and when it began, when it was last used and when it ends are kept', () => {
+  const token = startSession(db, user.id, 5, 'google'), other = startSession(db, user.id, 6, 'password')
+  sessionUser(db, token, 2 * HOUR)   // moved on, so its times differ from when it began
+  const before = { ...sessionRow(token) }
+  const fresh = replaceToken(db, token)
+  assert.match(fresh, /^[A-Za-z0-9_-]{43}$/); assert.notEqual(fresh, token)
+  assert.equal(sessionUser(db, token, 3 * HOUR), null, 'the old token no longer signs in')
+  assert.equal(sessionUser(db, fresh, 2 * HOUR).id, user.id)
+  assert.deepEqual({ ...sessionRow(fresh), token_hash: null }, { ...before, token_hash: null })
+  assert.ok(signedInRecently(db, fresh, 5 + RECENT_MS - 1, 'google'), 'recent for as long as the sign-in it was')
+  assert.equal(signedInRecently(db, fresh, 5 + RECENT_MS), false)
+  assert.equal(sessionCount(), 2); assert.ok(sessionUser(db, other, 2 * HOUR), 'another session is not touched')
+  for (const notOne of ['', 'nope', token, undefined, null]) assert.equal(replaceToken(db, notOne), null, String(notOne))
+  assert.equal(sessionCount(), 2)
+})
+
 /* ---------- Ending sessions ---------- */
 
 test('ending one session or all of them', () => {
@@ -331,6 +347,27 @@ test('a sign-in that has to wait is told the longer of the two waits, in whole m
   assert.equal(lockoutMessage(4 * MINUTE, MINUTE), 'Too many wrong attempts. Try again in 4 min.')
   assert.equal(lockoutMessage(0, 1), 'Too many wrong attempts. Try again in 1 min.')
   assert.equal(lockoutMessage(MINUTE + 1, 0), 'Too many wrong attempts. Try again in 2 min.')
+})
+
+/* ---------- The key an address is limited by ---------- */
+
+test('an IPv6 address counts by its /64, written out in full, an IPv4-mapped one as its IPv4 address, and an IPv4 one as it is', () => {
+  const key = addressKey('2001:db8:1:2::1')
+  assert.equal(key, '2001:db8:1:2::/64')
+  for (const same of ['2001:db8:1:2:ffff:ffff:ffff:ffff', '2001:DB8:1:2::9', '2001:0db8:0001:0002:0:0:0:1']) assert.equal(addressKey(same), key, same)
+  for (const other of ['2001:db8:1:3::1', '2001:db8::1', '2001:db9:1:2::1']) assert.notEqual(addressKey(other), key, other)
+  assert.equal(addressKey('2001:db8::1'), '2001:db8:0:0::/64'); assert.equal(addressKey('::1'), '0:0:0:0::/64'); assert.equal(addressKey('::'), '0:0:0:0::/64')
+  for (const mapped of ['::ffff:198.51.100.7', '::FFFF:198.51.100.7', '::ffff:c633:6407', '0:0:0:0:0:ffff:198.51.100.7']) {
+    assert.equal(addressKey(mapped), '198.51.100.7', mapped)
+  }
+  assert.equal(addressKey('198.51.100.7'), '198.51.100.7')
+  assert.equal(addressKey('64:ff9b::198.51.100.7'), '64:ff9b:0:0::/64', 'an IPv4 address at the end of an IPv6 one that is not mapped')
+})
+
+test('an address that is not one is its own key, and none throws', () => {
+  for (const odd of ['', 'unknown', 'not an address', '198.51.100', '[2001:db8::1]', ':::', '1::2::3']) assert.equal(addressKey(odd), odd, odd)
+  // A zone id names this machine's network card, and is left off.
+  assert.equal(addressKey('fe80::1%eth0'), 'fe80:0:0:0::/64'); assert.equal(addressKey('fe80::2%25eth1'), 'fe80:0:0:0::/64')
 })
 
 /* ---------- Rate limits ---------- */

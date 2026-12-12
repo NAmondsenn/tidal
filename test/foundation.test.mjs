@@ -124,8 +124,16 @@ test('the tables refuse bad rows, and a person\'s rows go with the person', () =
   // Rows that belong to a person need that person to exist.
   assert.throws(() => db.prepare("INSERT INTO user_state (user_id, rev, json) VALUES ('nobody', 0, '{}')").run(), /FOREIGN KEY constraint failed/)
 
+  // A sign-in says how it began, password or Google, and nothing else.
+  const addSignIn = db.prepare('INSERT INTO login_sessions (token_hash, user_id, method, created_at, last_seen_at, expires_at) VALUES (?, ?, ?, 1, 1, 9)')
+  assert.throws(() => addSignIn.run('h0', 'u1', 'magic'), /CHECK constraint failed/)
+  assert.throws(() => addSignIn.run('h0', 'u1', null), /NOT NULL constraint failed: login_sessions.method/)
+  assert.throws(() => db.prepare("INSERT INTO login_sessions (token_hash, user_id, created_at, last_seen_at, expires_at) VALUES ('h0', 'u1', 1, 1, 9)").run(),
+    /NOT NULL constraint failed: login_sessions.method/)
+
   db.prepare("INSERT INTO identities (provider, subject, user_id, created_at) VALUES ('google', 'g1', 'u1', 1)").run()
-  db.prepare("INSERT INTO login_sessions (token_hash, user_id, created_at, last_seen_at, expires_at) VALUES ('h1', 'u1', 1, 1, 9)").run()
+  addSignIn.run('h1', 'u1', 'password')
+  addSignIn.run('h2', 'u1', 'google')
   db.prepare("INSERT INTO user_state (user_id, rev, json) VALUES ('u1', 0, '{}')").run()
   db.prepare("DELETE FROM users WHERE id = 'u1'").run()
   for (const table of ['identities', 'login_sessions', 'user_state']) {

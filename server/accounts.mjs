@@ -236,18 +236,25 @@ export function findUserByIdentity(db, provider, subject) {
   return toUser(db.prepare(`${SELECT_USER} WHERE users.id = (SELECT user_id FROM identities WHERE provider = ? AND subject = ?)`).get(provider, subject))
 }
 
-/** Links an outside account to an account. One that is already linked to a different account is refused; linking it again to the same one changes nothing. */
+/**
+ * Links an outside account to an account. One that is already linked to a different account is refused, and so is one for an
+ * account that already has another at the same provider (an account holds one Google account at most); linking it again to
+ * the same one changes nothing.
+ */
 export function linkIdentity(db, userId, provider, subject, email, now) {
   const owner = db.prepare('SELECT user_id FROM identities WHERE provider = ? AND subject = ?').get(provider, subject)
   if (owner) {
     if (owner.user_id !== userId) fail(409, 'That Google account is already linked to another account.')
     return
   }
+  if (db.prepare('SELECT 1 FROM identities WHERE user_id = ? AND provider = ?').get(userId, provider)) {
+    fail(409, 'This account already has a Google account linked.')
+  }
   db.prepare('INSERT INTO identities (provider, subject, user_id, email, created_at) VALUES (?, ?, ?, ?, ?)')
     .run(provider, subject, userId, email ?? null, now)
 }
 
-/** Removes every link between an account and the accounts it has at `provider` (it may have more than one). None to remove is no fault. */
+/** Removes the link between an account and its account at `provider`. None to remove is no fault. */
 export function unlinkIdentities(db, userId, provider) {
   db.prepare('DELETE FROM identities WHERE user_id = ? AND provider = ?').run(userId, provider)
 }

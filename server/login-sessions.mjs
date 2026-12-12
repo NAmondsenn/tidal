@@ -1,5 +1,7 @@
 /**
  * Sign-in sessions: what the `tidal` cookie stands for. Each row of `login_sessions` is one device signed in to one account.
+ * A session also keeps how the sign-in began, with a password or through Google, and when: signedInRecently() tells what
+ * only someone who has just signed in may do, and it is never the use of a session that makes it recent.
  *
  * The cookie holds a random token, handed out once by startSession(). Only a SHA-256 hash of it is stored, so a copy of
  * the database cannot be used to sign in. A session lasts SESSION_DAYS from when it was last used. Whether the account is
@@ -12,6 +14,8 @@ import { findUser } from './accounts.mjs'
 
 /** How long a session lasts after it was last used. */
 export const SESSION_DAYS = 90
+/** How long after it began a sign-in still counts as recent. */
+export const RECENT_MS = 10 * 60 * 1000
 
 const DAY = 24 * 60 * 60 * 1000
 // Using a session moves its end on, but only when it was last moved on over an hour ago, so a busy page is not a write on every request.
@@ -26,6 +30,11 @@ function requireTime(now) {
   if (!Number.isFinite(now)) throw new TypeError(`Expected a time in milliseconds, but got ${String(now)}.`)
 }
 
+// A sign-in that did not say how it began could not be told from one made with a password, so it is refused.
+function requireMethod(method) {
+  if (method !== 'password' && method !== 'google') throw new TypeError(`Expected a sign-in method of 'password' or 'google', but got ${String(method)}.`)
+}
+
 // Marks an account as last used at `now`, the time the admin's list shows.
 function markSeen(db, userId, now) {
   db.prepare('UPDATE users SET last_seen_at = ? WHERE id = ?').run(now, userId)
@@ -33,16 +42,17 @@ function markSeen(db, userId, now) {
 
 /**
  * Signs an account in on a new device: makes a session that lasts SESSION_DAYS from `now`, marks the account as last used
- * at `now`, and gives the token, the only time it exists in full. An account keeps its newest 50 sessions, so starting
- * one more ends the oldest.
+ * at `now`, and gives the token, the only time it exists in full. `method` is how the sign-in began, 'password' or 'google',
+ * and `now` is when. An account keeps its newest 50 sessions, so starting one more ends the oldest.
  * @returns {string}
  */
-export function startSession(db, userId, now) {
+export function startSession(db, userId, now, method) {
   requireTime(now)
+  requireMethod(method)
   const token = crypto.randomBytes(32).toString('base64url')
   db.prepare(`
-    INSERT INTO login_sessions (token_hash, user_id, created_at, last_seen_at, expires_at) VALUES (?, ?, ?, ?, ?)
-  `).run(hashOf(token), userId, now, now, now + SESSION_DAYS * DAY)
+    INSERT INTO login_sessions (token_hash, user_id, method, created_at, last_seen_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)
+  `).run(hashOf(token), userId, method, now, now, now + SESSION_DAYS * DAY)
   markSeen(db, userId, now)
   // The newest is the one started last; sessions started in the same millisecond rank in the order they were added (rowid).
   db.prepare(`
@@ -75,6 +85,19 @@ export function sessionUser(db, token, now) {
     markSeen(db, session.user_id, now)
   }
   return findUser(db, session.user_id)
+}
+
+/**
+ * Whether the sign-in a token stands for began less than RECENT_MS before `now`, and through `method` when one is named (any
+ * method when not). Using a session moves its end on but never when it began, so a sign-in does not become recent by use.
+ * A token that is not a session is not recent.
+ */
+export function signedInRecently(db, token, now, method = null) {
+  requireTime(now)
+  if (method !== null) requireMethod(method)
+  if (typeof token !== 'string' || token === '') return false
+  const session = db.prepare('SELECT method, created_at FROM login_sessions WHERE token_hash = ?').get(hashOf(token))
+  return Boolean(session) && now - session.created_at < RECENT_MS && (method === null || session.method === method)
 }
 
 /** Signs one device out. A token that is not a session does nothing. */

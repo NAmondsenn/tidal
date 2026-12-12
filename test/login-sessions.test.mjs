@@ -6,7 +6,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { openDatabase } from '../server/db.mjs'
 import { createUser, findUser, setStatus, deleteUser } from '../server/accounts.mjs'
-import { SESSION_DAYS, startSession, sessionUser, endSession, endAllSessions } from '../server/login-sessions.mjs'
+import { SESSION_DAYS, RECENT_MS, startSession, sessionUser, signedInRecently, endSession, endAllSessions } from '../server/login-sessions.mjs'
 import { createLockout, createRateLimit, lockoutMessage } from '../server/limits.mjs'
 
 // Each test gets a database of its own, in a folder of its own that is removed when the test ends, and an account to sign in as.
@@ -25,6 +25,8 @@ const MINUTE = 60000, HOUR = 3600000, DAY = 86400000
 const sha256 = (text) => crypto.createHash('sha256').update(text).digest('hex')
 // What refusing a time that is missing or not a number looks like (any other TypeError, such as a missing function, is not it).
 const BAD_TIME = { name: 'TypeError', message: /^Expected a time in milliseconds, but got / }
+// The same for a sign-in that does not say how it began.
+const BAD_METHOD = { name: 'TypeError', message: /^Expected a sign-in method of 'password' or 'google', but got / }
 // The stored row for a token (or undefined), and how many rows there are, all of them or those matching a condition.
 const sessionRow = (token) => db.prepare('SELECT * FROM login_sessions WHERE token_hash = ?').get(sha256(token))
 const sessionCount = (where = '', ...args) => db.prepare(`SELECT COUNT(*) AS n FROM login_sessions ${where}`).get(...args).n
@@ -32,7 +34,7 @@ const sessionCount = (where = '', ...args) => db.prepare(`SELECT COUNT(*) AS n F
 /* ---------- Starting a session ---------- */
 
 test('a session lasts 90 days from its last use', () => {
-  const token = startSession(db, user.id, 0)
+  const token = startSession(db, user.id, 0, 'password')
   assert.equal(sessionUser(db, token, 89 * DAY).id, user.id)    // used: now lasts to day 179
   assert.equal(sessionUser(db, token, 178 * DAY).id, user.id)   // used: now lasts to day 268
   assert.equal(sessionUser(db, token, 269 * DAY), null)
@@ -41,10 +43,10 @@ test('a session lasts 90 days from its last use', () => {
 
 test('a token is 32 random bytes in base64url, and only its SHA-256 hash is stored', () => {
   assert.equal(SESSION_DAYS, 90)
-  const token = startSession(db, user.id, 5)
+  const token = startSession(db, user.id, 5, 'password')
   assert.match(token, /^[A-Za-z0-9_-]{43}$/)
   assert.equal(Buffer.from(token, 'base64url').length, 32)
-  assert.notEqual(startSession(db, user.id, 5), token)
+  assert.notEqual(startSession(db, user.id, 5, 'password'), token)
   assert.equal(sessionCount(), 2)
   const row = sessionRow(token)
   assert.equal(row.user_id, user.id)
@@ -55,46 +57,85 @@ test('a token is 32 random bytes in base64url, and only its SHA-256 hash is stor
   }
 })
 
+test('a session records how the sign-in began, and when, and keeps both however long it is used', () => {
+  const byPassword = startSession(db, user.id, 5, 'password'), byGoogle = startSession(db, user.id, 6, 'google')
+  assert.deepEqual([sessionRow(byPassword).method, sessionRow(byPassword).created_at], ['password', 5])
+  assert.deepEqual([sessionRow(byGoogle).method, sessionRow(byGoogle).created_at], ['google', 6])
+  // Using it much later moves its end on, never when or how it began.
+  assert.ok(sessionUser(db, byGoogle, 2 * HOUR))
+  const row = sessionRow(byGoogle)
+  assert.deepEqual([row.method, row.created_at, row.last_seen_at, row.expires_at], ['google', 6, 2 * HOUR, 2 * HOUR + SESSION_DAYS * DAY])
+})
+
+test('a sign-in has to say how it began, password or Google, and nothing else', () => {
+  for (const bad of [undefined, null, '', 'Google', 'magic', 5]) assert.throws(() => startSession(db, user.id, 0, bad), BAD_METHOD, String(bad))
+  assert.throws(() => startSession(db, user.id, 0), BAD_METHOD, 'left out')
+  assert.equal(sessionCount(), 0, 'no session was started')
+})
+
+test('a sign-in is recent for less than ten minutes after it began, and only by the method asked for when one is named', () => {
+  assert.equal(RECENT_MS, 10 * MINUTE)
+  const byGoogle = startSession(db, user.id, 1000, 'google'), byPassword = startSession(db, user.id, 1000, 'password')
+  for (const [at, recent] of [[1000, true], [1000 + 10 * MINUTE - 1, true], [1000 + 10 * MINUTE, false], [1000 + 11 * MINUTE, false]]) {
+    assert.equal(signedInRecently(db, byGoogle, at), recent, `any method, at ${at}`)
+    assert.equal(signedInRecently(db, byGoogle, at, 'google'), recent, `google, at ${at}`)
+    assert.equal(signedInRecently(db, byPassword, at, 'password'), recent, `password, at ${at}`)
+    assert.equal(signedInRecently(db, byGoogle, at, 'password'), false, `a Google sign-in is not a password one, at ${at}`)
+    assert.equal(signedInRecently(db, byPassword, at, 'google'), false, `a password sign-in is not a Google one, at ${at}`)
+  }
+  assert.throws(() => signedInRecently(db, byGoogle, 1000, 'Google'), BAD_METHOD, 'a method that is not one is refused, not taken as no match')
+})
+
+test('using a sign-in later does not make it recent, and a token that is not a session never is', () => {
+  const token = startSession(db, user.id, 0, 'google')
+  assert.ok(sessionUser(db, token, 2 * HOUR))
+  assert.equal(signedInRecently(db, token, 2 * HOUR), false)
+  for (const bad of ['', 'not-a-session', undefined, null, 5, {}]) assert.equal(signedInRecently(db, bad, 0), false, String(bad))
+  endSession(db, token)
+  assert.equal(signedInRecently(db, token, 1), false, 'one that has ended')
+  for (const bad of [undefined, null, NaN, Infinity, '5']) assert.throws(() => signedInRecently(db, token, bad), BAD_TIME, String(bad))
+})
+
 test('signing in marks that account as used at that time, and nobody else', () => {
   const other = createUser(db, { username: 'kim', now: 0 })
   assert.equal(findUser(db, user.id).lastSeenAt, null)
-  startSession(db, user.id, 5)
+  startSession(db, user.id, 5, 'password')
   assert.equal(findUser(db, user.id).lastSeenAt, 5); assert.equal(findUser(db, other.id).lastSeenAt, null)
-  startSession(db, other.id, 9)
+  startSession(db, other.id, 9, 'password')
   assert.equal(findUser(db, other.id).lastSeenAt, 9); assert.equal(findUser(db, user.id).lastSeenAt, 5)
-  startSession(db, user.id, 20)
+  startSession(db, user.id, 20, 'password')
   assert.equal(findUser(db, user.id).lastSeenAt, 20, 'every sign-in counts, not only the first')
 })
 
 test('a session cannot be started for an account that is not there', () => {
-  assert.throws(() => startSession(db, 'nobody', 0), /FOREIGN KEY/)
+  assert.throws(() => startSession(db, 'nobody', 0, 'password'), /FOREIGN KEY/)
   assert.equal(sessionCount(), 0)
 })
 
 test('only the newest 50 sessions are kept', () => {
-  const tokens = Array.from({ length: 52 }, (_, i) => startSession(db, user.id, i))
+  const tokens = Array.from({ length: 52 }, (_, i) => startSession(db, user.id, i, 'password'))
   assert.equal(sessionUser(db, tokens[0], 100), null); assert.ok(sessionUser(db, tokens[51], 100))
 })
 
 test('each account keeps its own newest 50, and starting one account\'s session never costs another its sessions', () => {
   const other = createUser(db, { username: 'kim', now: 0 })
-  const theirs = Array.from({ length: 3 }, (_, i) => startSession(db, other.id, i))
-  for (let i = 0; i < 60; i++) startSession(db, user.id, 10 + i)
+  const theirs = Array.from({ length: 3 }, (_, i) => startSession(db, other.id, i, 'password'))
+  for (let i = 0; i < 60; i++) startSession(db, user.id, 10 + i, 'password')
   assert.equal(sessionCount('WHERE user_id = ?', user.id), 50); assert.equal(sessionCount('WHERE user_id = ?', other.id), 3)
   for (const token of theirs) assert.ok(sessionUser(db, token, 100))
 })
 
 test('the oldest session goes first, by when it was started and not by when it was added', () => {
-  const first = startSession(db, user.id, 1000)                                       // added first, but started later than the next 49
-  const rest = Array.from({ length: 49 }, (_, i) => startSession(db, user.id, 1 + i))  // started at 1 to 49
-  const newest = startSession(db, user.id, 2000)                                       // the 51st
+  const first = startSession(db, user.id, 1000, 'password')                                        // added first, but started later than the next 49
+  const rest = Array.from({ length: 49 }, (_, i) => startSession(db, user.id, 1 + i, 'password'))  // started at 1 to 49
+  const newest = startSession(db, user.id, 2000, 'password')                                        // the 51st
   assert.equal(sessionUser(db, rest[0], 3000), null)
   for (const token of [first, rest[1], rest[48], newest]) assert.ok(sessionUser(db, token, 3000))
   assert.equal(sessionCount(), 50)
 })
 
 test('sessions started in the same millisecond go in the order they were added', () => {
-  const tokens = Array.from({ length: 52 }, () => startSession(db, user.id, 7))
+  const tokens = Array.from({ length: 52 }, () => startSession(db, user.id, 7, 'password'))
   for (const token of tokens.slice(0, 2)) assert.equal(sessionUser(db, token, 8), null)
   for (const token of tokens.slice(2)) assert.ok(sessionUser(db, token, 8))
 })
@@ -102,7 +143,7 @@ test('sessions started in the same millisecond go in the order they were added',
 /* ---------- Looking a session up ---------- */
 
 test('using a session within the hour changes nothing; after more than an hour its end moves on and the account is marked as seen', () => {
-  const token = startSession(db, user.id, 0)
+  const token = startSession(db, user.id, 0, 'password')
   assert.equal(sessionUser(db, token, HOUR).lastSeenAt, 0)             // an hour exactly is not over an hour: still the time of sign-in
   assert.equal(sessionRow(token).last_seen_at, 0); assert.equal(sessionRow(token).expires_at, 90 * DAY)
   const seen = sessionUser(db, token, HOUR + 1)
@@ -115,7 +156,7 @@ test('using a session within the hour changes nothing; after more than an hour i
 
 test('moving a session on touches only that session and that account', () => {
   const other = createUser(db, { username: 'kim', now: 0 })
-  const mine = startSession(db, user.id, 0), alsoMine = startSession(db, user.id, 0), theirs = startSession(db, other.id, 0)
+  const mine = startSession(db, user.id, 0, 'password'), alsoMine = startSession(db, user.id, 0, 'password'), theirs = startSession(db, other.id, 0, 'password')
   sessionUser(db, mine, 2 * HOUR)
   assert.equal(sessionRow(mine).last_seen_at, 2 * HOUR); assert.equal(sessionRow(mine).expires_at, 2 * HOUR + 90 * DAY)
   for (const untouched of [alsoMine, theirs]) {
@@ -125,7 +166,7 @@ test('moving a session on touches only that session and that account', () => {
 })
 
 test('the account comes from the database on every call, so a change of status shows with the same token', () => {
-  const token = startSession(db, user.id, 0)          // a person who is waiting for approval is signed in too
+  const token = startSession(db, user.id, 0, 'password')   // a person who is waiting for approval is signed in too
   assert.equal(sessionUser(db, token, 1).status, 'pending')
   setStatus(db, user.id, 'approved', 2)
   assert.equal(sessionUser(db, token, 3).status, 'approved')
@@ -134,7 +175,7 @@ test('the account comes from the database on every call, so a change of status s
 })
 
 test('a token that is not a session gives nobody, however odd it is', () => {
-  startSession(db, user.id, 0)
+  startSession(db, user.id, 0, 'password')
   for (const token of ['', 'nope', 'A'.repeat(43), undefined, null, 12345, {}, ['x']]) {
     assert.equal(sessionUser(db, token, 1), null, String(token))
   }
@@ -142,7 +183,7 @@ test('a token that is not a session gives nobody, however odd it is', () => {
 })
 
 test('an expired session is deleted when it is looked up, and the instant it ends is already too late', () => {
-  const justLeft = startSession(db, user.id, 0), tooLate = startSession(db, user.id, 0), later = startSession(db, user.id, 10 * DAY)
+  const justLeft = startSession(db, user.id, 0, 'password'), tooLate = startSession(db, user.id, 0, 'password'), later = startSession(db, user.id, 10 * DAY, 'password')
   assert.ok(sessionUser(db, justLeft, 90 * DAY - 1))
   assert.equal(sessionUser(db, tooLate, 90 * DAY), null)
   assert.equal(sessionRow(tooLate), undefined)
@@ -151,9 +192,9 @@ test('an expired session is deleted when it is looked up, and the instant it end
 })
 
 test('a time that is missing or not a number is refused, rather than making a session that never ends', () => {
-  const token = startSession(db, user.id, 0)
+  const token = startSession(db, user.id, 0, 'password')
   for (const bad of [undefined, null, NaN, Infinity, '5']) {
-    assert.throws(() => startSession(db, user.id, bad), BAD_TIME, String(bad))
+    assert.throws(() => startSession(db, user.id, bad, 'password'), BAD_TIME, String(bad))
     assert.throws(() => sessionUser(db, token, bad), BAD_TIME, String(bad))
   }
   assert.equal(sessionCount(), 1, 'no session was started')
@@ -162,7 +203,7 @@ test('a time that is missing or not a number is refused, rather than making a se
 })
 
 test('deleting an account ends its sessions', () => {
-  const token = startSession(db, user.id, 0)
+  const token = startSession(db, user.id, 0, 'password')
   deleteUser(db, user.id)
   assert.equal(sessionUser(db, token, 1), null)
 })
@@ -170,15 +211,15 @@ test('deleting an account ends its sessions', () => {
 /* ---------- Ending sessions ---------- */
 
 test('ending one session or all of them', () => {
-  const a = startSession(db, user.id, 0), b = startSession(db, user.id, 0)
+  const a = startSession(db, user.id, 0, 'password'), b = startSession(db, user.id, 0, 'password')
   endSession(db, a); assert.equal(sessionUser(db, a, 1), null); assert.ok(sessionUser(db, b, 1))
-  const c = startSession(db, user.id, 0); endAllSessions(db, user.id, c)
+  const c = startSession(db, user.id, 0, 'password'); endAllSessions(db, user.id, c)
   assert.equal(sessionUser(db, b, 1), null); assert.ok(sessionUser(db, c, 1))
 })
 
 test('ending a session ends only that one, and a token that is not a session does nothing', () => {
   const other = createUser(db, { username: 'kim', now: 0 })
-  const mine = startSession(db, user.id, 0), alsoMine = startSession(db, user.id, 0), theirs = startSession(db, other.id, 0)
+  const mine = startSession(db, user.id, 0, 'password'), alsoMine = startSession(db, user.id, 0, 'password'), theirs = startSession(db, other.id, 0, 'password')
   for (const token of ['', 'nope', undefined, null, 12345]) endSession(db, token)
   assert.equal(sessionCount(), 3)
   endSession(db, mine)
@@ -187,21 +228,21 @@ test('ending a session ends only that one, and a token that is not a session doe
 
 test('ending all sessions ends that account\'s sessions and nobody else\'s', () => {
   const other = createUser(db, { username: 'kim', now: 0 })
-  startSession(db, user.id, 0); startSession(db, user.id, 0)
-  const theirs = startSession(db, other.id, 0)
+  startSession(db, user.id, 0, 'password'); startSession(db, user.id, 0, 'password')
+  const theirs = startSession(db, other.id, 0, 'password')
   endAllSessions(db, user.id)
   assert.equal(sessionCount('WHERE user_id = ?', user.id), 0); assert.ok(sessionUser(db, theirs, 1))
 })
 
 test('ending all sessions but one spares that one only, and a token that is not one of the account\'s spares nothing', () => {
   const other = createUser(db, { username: 'kim', now: 0 })
-  const keep = startSession(db, user.id, 0)
-  startSession(db, user.id, 0); startSession(db, user.id, 0)
-  const theirs = startSession(db, other.id, 0)
+  const keep = startSession(db, user.id, 0, 'password')
+  startSession(db, user.id, 0, 'password'); startSession(db, user.id, 0, 'password')
+  const theirs = startSession(db, other.id, 0, 'password')
   endAllSessions(db, user.id, keep)
   assert.equal(sessionCount('WHERE user_id = ?', user.id), 1); assert.ok(sessionUser(db, keep, 1))
   for (const notTheirs of ['', 'nope', theirs]) {
-    startSession(db, user.id, 0)
+    startSession(db, user.id, 0, 'password')
     endAllSessions(db, user.id, notTheirs)
     assert.equal(sessionCount('WHERE user_id = ?', user.id), 0, String(notTheirs))
   }

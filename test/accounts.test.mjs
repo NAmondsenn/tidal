@@ -259,7 +259,7 @@ test('deleting an account takes its sign-ins, sessions and study data with it, a
   const sam = createUser(db, { username: 'sam', now: 1 }), kim = createUser(db, { username: 'kim', now: 1 })
   for (const person of [sam, kim]) {
     linkIdentity(db, person.id, 'google', `g-${person.username}`, null, 1)
-    db.prepare('INSERT INTO login_sessions (token_hash, user_id, created_at, last_seen_at, expires_at) VALUES (?, ?, 1, 1, 9)').run(`h-${person.username}`, person.id)
+    db.prepare("INSERT INTO login_sessions (token_hash, user_id, method, created_at, last_seen_at, expires_at) VALUES (?, ?, 'password', 1, 1, 9)").run(`h-${person.username}`, person.id)
     db.prepare("INSERT INTO user_state (user_id, rev, json) VALUES (?, 0, '{}')").run(person.id)
   }
   deleteUser(db, sam.id)
@@ -445,15 +445,34 @@ test('a Google account links to one account only, and linking it again to the sa
   assert.equal(db.prepare('SELECT COUNT(*) AS n FROM identities').get().n, 1)
 })
 
-test('unlinkIdentities takes the links an account has to one provider, and nobody else\'s or another provider\'s', () => {
-  const sam = createUser(db, { username: 'sam', now: 1 }), kim = createUser(db, { username: 'kim', now: 1 })
-  linkIdentity(db, sam.id, 'google', 'g-1', null, 2); linkIdentity(db, sam.id, 'google', 'g-2', null, 3); linkIdentity(db, sam.id, 'other-provider', 'o-1', null, 4)
-  linkIdentity(db, kim.id, 'google', 'g-3', null, 5)
+test('an account holds one account at a provider at most: another is refused, the same one again is no harm, and a second provider is allowed', () => {
+  const sam = createUser(db, { username: 'sam', now: 1 })
+  const full = refusal(409, 'This account already has a Google account linked.')
+  linkIdentity(db, sam.id, 'google', 'g-1', 'sam@example.com', 2)
+  assert.throws(() => linkIdentity(db, sam.id, 'google', 'g-2', null, 3), full)
+  assert.equal(findUserByIdentity(db, 'google', 'g-2'), null, 'the second was not linked')
+  assert.equal(findUserByIdentity(db, 'google', 'g-1').id, sam.id, 'and the first stays')
+  linkIdentity(db, sam.id, 'google', 'g-1', 'sam@example.com', 4)   // the same one again: no harm
+  linkIdentity(db, sam.id, 'other-provider', 'o-1', null, 5)       // another provider is another matter
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM identities').get().n, 2)
+  // A Google account that is another account's is refused as before.
+  const kim = createUser(db, { username: 'kim', now: 1 })
+  assert.throws(() => linkIdentity(db, kim.id, 'google', 'g-1', null, 6), refusal(409, 'That Google account is already linked to another account.'))
+  // Once let go, a different one can be linked.
   unlinkIdentities(db, sam.id, 'google')
-  assert.equal(findUser(db, sam.id).hasGoogle, false)
-  assert.equal(findUserByIdentity(db, 'google', 'g-1'), null); assert.equal(findUserByIdentity(db, 'google', 'g-2'), null)
+  linkIdentity(db, sam.id, 'google', 'g-2', null, 7)
+  assert.equal(findUserByIdentity(db, 'google', 'g-2').id, sam.id)
+})
+
+test('unlinkIdentities takes an account\'s links to one provider, and nobody else\'s or another provider\'s', () => {
+  const sam = createUser(db, { username: 'sam', now: 1 }), kim = createUser(db, { username: 'kim', now: 1 })
+  linkIdentity(db, sam.id, 'google', 'g-1', null, 2); linkIdentity(db, sam.id, 'other-provider', 'o-1', null, 3)
+  linkIdentity(db, kim.id, 'google', 'g-3', null, 4)
+  unlinkIdentities(db, sam.id, 'google')
+  assert.equal(findUser(db, sam.id).hasGoogle, false); assert.equal(findUserByIdentity(db, 'google', 'g-1'), null)
   assert.equal(findUserByIdentity(db, 'other-provider', 'o-1').id, sam.id); assert.equal(findUserByIdentity(db, 'google', 'g-3').id, kim.id)
   unlinkIdentities(db, sam.id, 'google')   // none left: no harm
-  linkIdentity(db, kim.id, 'google', 'g-1', null, 6)   // the Google account that was let go can be linked again
-  assert.equal(findUserByIdentity(db, 'google', 'g-1').id, kim.id)
+  const lee = createUser(db, { username: 'lee', now: 1 })
+  linkIdentity(db, lee.id, 'google', 'g-1', null, 5)   // the Google account that was let go is free for someone else
+  assert.equal(findUserByIdentity(db, 'google', 'g-1').id, lee.id)
 })

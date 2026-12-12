@@ -14,7 +14,8 @@ const MIGRATIONS = [
   //   users           username_key is the username in lower case, which is what makes names unique whatever their case;
   //                   password_hash is null for someone who signs in with Google only.
   //   identities      one row per outside account linked to a person (provider 'google', subject Google's id for them).
-  //   login_sessions  token_hash is a hash of the sign-in token, never the token itself.
+  //   login_sessions  token_hash is a hash of the sign-in token, never the token itself; method is how the sign-in began
+  //                   ('password' or 'google') and created_at when, which stay as they are however long it is used.
   //   user_state      one JSON document per person holding their study data; rev counts its changes.
   //   config          small text settings, such as account_limit.
   `
@@ -42,6 +43,7 @@ const MIGRATIONS = [
   CREATE TABLE login_sessions (
     token_hash TEXT PRIMARY KEY,
     user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    method TEXT NOT NULL CHECK (method IN ('password','google')),
     created_at INTEGER NOT NULL,
     last_seen_at INTEGER NOT NULL,
     expires_at INTEGER NOT NULL

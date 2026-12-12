@@ -9,7 +9,8 @@ const NOT_YOURS = "That isn't your current password."
 const LOCKED = 'Too many wrong attempts. Try again in 1 min.'
 const CHANGED_MEANWHILE = 'Your password was changed meanwhile. Try again.'
 const SET_A_PASSWORD = 'Set a password first, so you can still sign in.'
-const HOUR = 3600_000
+const SIGN_IN_AGAIN = 'Sign in with Google again to set a password.'
+const MINUTE = 60_000, HOUR = 3600_000, DAY = 24 * HOUR
 
 // How many of `results` came back with each status, as { 200: 5, 429: 3 }.
 const statuses = (results) => results.reduce((count, { status }) => ({ ...count, [status]: (count[status] ?? 0) + 1 }), {})
@@ -46,6 +47,15 @@ describe('your own account', () => {
   const linkGoogle = (id, subject) => inDb((db) => db.prepare(
     "INSERT INTO identities (provider, subject, user_id, email, created_at) VALUES ('google', ?, ?, NULL, 1)").run(subject, id))
   const googleLinks = (id) => inDb((db) => db.prepare("SELECT subject FROM identities WHERE provider = 'google' AND user_id = ?").all(id).map((row) => row.subject))
+  // A sign-in of `id` that began through Google `ageMs` ago, put straight in the file as the Google callback would have made it.
+  // Gives its cookie.
+  function googleSignIn(id, ageMs = 0) {
+    const token = crypto.randomBytes(32).toString('base64url')
+    const began = Date.now() - ageMs
+    inDb((db) => db.prepare("INSERT INTO login_sessions (token_hash, user_id, method, created_at, last_seen_at, expires_at) VALUES (?, ?, 'google', ?, ?, ?)")
+      .run(crypto.createHash('sha256').update(token).digest('hex'), id, began, began, began + 90 * DAY))
+    return `tidal=${token}`
+  }
   // How many rows tidal.db holds for an account in the three tables that carry its data.
   const saved = (id) => inDb((db) => {
     const count = (sql) => db.prepare(sql).get(id).n
@@ -302,31 +312,124 @@ describe('your own account', () => {
     assert.equal((await t.post('/api/login', { username: 'nathaniel', password: PASSWORD })).status, 200)
   })
 
-  /* ---------- Removing Google sign-in ---------- */
+  /* ---------- A first password, and taking Google off ---------- */
 
-  test('removing Google sign-in needs a password to be left, signs the other devices out, and takes that account\'s links only', async () => {
+  test('a first password, which has no current one to prove, needs a sign-in that began through Google less than ten minutes ago', async () => {
+    const sam = await t.approved('sam')
+    removePassword(sam.id)   // sam signs in with Google alone (the sign-up with a password was only to have an account here)
+    const tooOld = googleSignIn(sam.id, 11 * MINUTE)
+    for (const [what, cookie] of [['a sign-in that began with a password', sam.cookie], ['a Google sign-in 11 minutes old', tooOld]]) {
+      const res = await t.apiAs(cookie, 'PATCH', '/me', { displayName: 'Sam K', newPassword: 'first-password-1' })
+      assert.equal(res.status, 403, what); assert.equal(res.body.error, SIGN_IN_AGAIN, what)
+      assert.equal(passwordHash(sam.id), null, `${what}: no password was set`)
+      assert.equal((await t.apiAs(cookie, 'GET', '/me')).body.user.displayName, 'sam', `${what}: nor was the name`)
+    }
+    for (const cookie of [sam.cookie, tooOld]) assert.equal((await t.apiAs(cookie, 'GET', '/me')).status, 200, 'a refusal signs nobody out')
+    // One that began 9 minutes ago is recent enough, and the password then signs the others out.
+    const recent = googleSignIn(sam.id, 9 * MINUTE)
+    const res = await t.apiAs(recent, 'PATCH', '/me', { displayName: 'Sam K', newPassword: 'first-password-1' })
+    assert.equal(res.status, 200); assert.deepEqual([res.body.user.displayName, res.body.user.hasPassword], ['Sam K', true])
+    assert.match(passwordHash(sam.id), /^scrypt\$/)
+    for (const cookie of [sam.cookie, tooOld]) assert.equal((await t.apiAs(cookie, 'GET', '/me')).status, 401)
+    assert.equal((await t.apiAs(recent, 'GET', '/me')).status, 200)
+  })
+
+  test('taking Google off needs the current password: none, a wrong one, an empty one and one that is not text are refused, and nothing changes', async () => {
+    const sam = await t.approved('sam'), phone = await signInAgain()
+    linkGoogle(sam.id, 'g-sam')
+    for (const [what, body] of [
+      ['none', {}], ['a wrong one', { currentPassword: 'nope-nope-1' }], ['an empty one', { currentPassword: '' }], ['one that is not text', { currentPassword: 12345678 }],
+    ]) {
+      const res = await t.apiAs(sam.cookie, 'DELETE', '/me/google', body)
+      assert.equal(res.status, 403, what); assert.equal(res.body.error, NOT_YOURS, what)
+      assert.deepEqual(googleLinks(sam.id), ['g-sam'], `${what}: the link stays`)
+      assert.equal((await t.apiAs(phone, 'GET', '/me')).status, 200, `${what}: nobody is signed out`)
+    }
+    const done = await t.apiAs(sam.cookie, 'DELETE', '/me/google', { currentPassword: 'sam-password-1' })
+    assert.equal(done.status, 200); assert.equal(done.body.user.hasGoogle, false); assert.deepEqual(googleLinks(sam.id), [])
+    assert.equal((await t.apiAs(phone, 'GET', '/me')).status, 401, 'the other device is signed out')
+    assert.equal((await t.apiAs(sam.cookie, 'GET', '/me')).status, 200)
+  })
+
+  test('taking Google off needs a password to be left, signs the other devices out, and takes that account\'s links only', async () => {
     const sam = await t.approved('sam'), kim = await t.approved('kim')
     const phone = await signInAgain()
     linkGoogle(sam.id, 'g-sam'); linkGoogle(kim.id, 'g-kim')
     assert.equal((await t.apiAs(sam.cookie, 'GET', '/me')).body.user.hasGoogle, true)
     removePassword(sam.id)   // sam signs in with Google alone
-    const refused = await t.apiAs(sam.cookie, 'DELETE', '/me/google')
+    const viaGoogle = googleSignIn(sam.id)
+    const refused = await t.apiAs(viaGoogle, 'DELETE', '/me/google', { currentPassword: 'sam-password-1' })
     assert.equal(refused.status, 400); assert.equal(refused.body.error, SET_A_PASSWORD)
     assert.deepEqual(googleLinks(sam.id), ['g-sam'], 'the link stays')
     assert.equal((await t.apiAs(phone, 'GET', '/me')).status, 200, 'a refusal signs nobody out')
-    // A Google-only account sets its first password without a current one (which signs its other devices out), and then Google can go.
-    const first = await t.apiAs(sam.cookie, 'PATCH', '/me', { newPassword: 'first-password-1' })
+    // A Google-only account sets its first password on a recent Google sign-in (which signs its other devices out), and then Google can go.
+    const first = await t.apiAs(viaGoogle, 'PATCH', '/me', { newPassword: 'first-password-1' })
     assert.equal(first.status, 200); assert.equal(first.body.user.hasPassword, true)
     assert.equal((await t.apiAs(phone, 'GET', '/me')).status, 401)
     const tablet = await signInAgain('sam', 'first-password-1')
     assert.ok(tablet, 'the first password signs in')
-    const done = await t.apiAs(sam.cookie, 'DELETE', '/me/google')
+    const done = await t.apiAs(viaGoogle, 'DELETE', '/me/google', { currentPassword: 'first-password-1' })
     assert.equal(done.status, 200); assert.deepEqual([done.body.user.username, done.body.user.hasGoogle, done.body.user.hasPassword], ['sam', false, true])
     assert.equal((await t.apiAs(tablet, 'GET', '/me')).status, 401, 'the other device is signed out')
-    assert.equal((await t.apiAs(sam.cookie, 'GET', '/me')).status, 200, 'the device that asked is not')
+    assert.equal((await t.apiAs(viaGoogle, 'GET', '/me')).status, 200, 'the device that asked is not')
     assert.deepEqual(googleLinks(sam.id), []); assert.deepEqual(googleLinks(kim.id), ['g-kim'], "someone else's link is not touched")
     assert.equal((await t.apiAs(kim.cookie, 'GET', '/me')).status, 200, "nor is anyone else's sign-in")
-    assert.equal((await t.apiAs(sam.cookie, 'DELETE', '/me/google')).status, 200, 'with none to remove it is no fault')
+    assert.equal((await t.apiAs(viaGoogle, 'DELETE', '/me/google', { currentPassword: 'first-password-1' })).status, 200, 'with none to remove it is no fault')
+  })
+
+  test('wrong current passwords at taking Google off lock the address and count with those at changing the password and at signing in', async () => {
+    const sam = await t.approved('sam'); linkGoogle(sam.id, 'g-sam')
+    // Three wrong guesses at changing the password and two at taking Google off make the five that lock this address.
+    for (let i = 0; i < 3; i++) assert.equal((await t.apiAs(sam.cookie, 'PATCH', '/me', wrongGuess(i))).status, 403, `guess ${i + 1}`)
+    for (let i = 3; i < 5; i++) assert.equal((await t.apiAs(sam.cookie, 'DELETE', '/me/google', { currentPassword: `wrong-${i}-pass` })).status, 403, `guess ${i + 1}`)
+    const locked = await t.apiAs(sam.cookie, 'DELETE', '/me/google', { currentPassword: 'sam-password-1' })
+    assert.equal(locked.status, 429); assert.equal(locked.body.error, LOCKED)
+    assert.deepEqual(googleLinks(sam.id), ['g-sam'], 'a request that has to wait changes nothing')
+    assert.equal((await t.post('/api/login', { username: 'sam', password: 'sam-password-1' })).status, 429, 'signing in from this address is held up too')
+  })
+
+  test('guesses at taking Google off sent all at once are counted before any is checked', async () => {
+    const sam = await t.approved('sam'); linkGoogle(sam.id, 'g-sam')
+    const burst = await Promise.all(Array.from({ length: 20 }, (_, i) => t.apiAs(sam.cookie, 'DELETE', '/me/google', { currentPassword: `wrong-${i}-pass` })))
+    assert.deepEqual(statuses(burst), { 403: 5, 429: 15 })
+    assert.deepEqual(googleLinks(sam.id), ['g-sam'])
+  })
+
+  test('ten wrong current passwords, at taking Google off and at changing the password together, lock that username from every address', async () => {
+    const sam = await t.approved('sam'); linkGoogle(sam.id, 'g-sam')
+    // Each from an address of its own, so that none has made more than one.
+    for (let i = 0; i < 10; i++) {
+      const res = i % 2 === 0
+        ? await callFrom(`10.0.4.${i}`, 'DELETE', '/me/google', { currentPassword: `wrong-${i}-pass` }, sam.cookie)
+        : await changeFrom(`10.0.4.${i}`, sam.cookie, wrongGuess(i))
+      assert.equal(res.status, 403, `guess ${i + 1}`)
+    }
+    const locked = await callFrom('10.0.4.99', 'DELETE', '/me/google', { currentPassword: 'sam-password-1' }, sam.cookie)
+    assert.equal(locked.status, 429); assert.equal(locked.body.error, LOCKED)
+    assert.deepEqual(googleLinks(sam.id), ['g-sam'])
+    assert.equal((await loginFrom('10.0.4.98', 'sam', 'sam-password-1')).status, 429)
+  })
+
+  test('a right current password at taking Google off takes back only its own attempt from the address: the wrong ones before it stay', async () => {
+    const sam = await t.approved('sam'); linkGoogle(sam.id, 'g-sam')
+    const off = (currentPassword) => t.apiAs(sam.cookie, 'DELETE', '/me/google', { currentPassword })
+    for (let i = 0; i < 4; i++) assert.equal((await off(`wrong-${i}-pass`)).status, 403, `guess ${i + 1}`)
+    assert.equal((await off('sam-password-1')).status, 200)
+    assert.equal((await off('wrong-4-pass')).status, 403, 'the fifth wrong one: four stayed, so the address waits now')
+    const locked = await off('sam-password-1')
+    assert.equal(locked.status, 429); assert.equal(locked.body.error, LOCKED)
+  })
+
+  test('a password that is changed while the current one is being checked stops taking Google off with 409, and the link stays', async () => {
+    const sam = await t.approved('sam'); linkGoogle(sam.id, 'g-sam')
+    storeHash(sam.id, slowHash('sam-password-1'))   // as in the same test for changing the password: the reset lands during the slow check
+    const [off, reset] = await Promise.all([
+      t.apiAs(sam.cookie, 'DELETE', '/me/google', { currentPassword: 'sam-password-1' }),
+      later(20, () => t.api('POST', `/admin/accounts/${sam.id}/reset-password`, {})),
+    ])
+    assert.equal(reset.status, 200)
+    assert.equal(off.status, 409); assert.equal(off.body.error, CHANGED_MEANWHILE)
+    assert.deepEqual(googleLinks(sam.id), ['g-sam'])
   })
 
   /* ---------- Who can reach these routes ---------- */
@@ -343,7 +446,7 @@ describe('your own account', () => {
     linkGoogle(alex.body.user.id, 'g-alex')
     const renamed = await t.apiAs(alex.cookie, 'PATCH', '/me', { displayName: 'New Name' })
     assert.equal(renamed.status, 200); assert.deepEqual([renamed.body.user.displayName, renamed.body.user.status], ['New Name', 'pending'])
-    const off = await t.apiAs(alex.cookie, 'DELETE', '/me/google')
+    const off = await t.apiAs(alex.cookie, 'DELETE', '/me/google', { currentPassword: 'alex-password-1' })
     assert.equal(off.status, 200); assert.equal(off.body.user.hasGoogle, false)
     assert.equal((await t.apiAs(alex.cookie, 'DELETE', '/me', { confirm: 'alex' })).status, 200)
     assert.deepEqual((await t.api('GET', '/admin/accounts')).body.accounts.map((a) => a.username), ['nathaniel'])
@@ -360,7 +463,7 @@ describe('your own account', () => {
     for (const [method, route, body] of [
       ['PATCH', '/me', { displayName: 'New Name', email: 'kim@example.com', currentPassword: 'kim-password-1', newPassword: 'new-password-1' }],
       ['DELETE', '/me', { confirm: 'kim' }],
-      ['DELETE', '/me/google'],
+      ['DELETE', '/me/google', { currentPassword: 'kim-password-1' }],
     ]) {
       const res = await t.apiAs(kim.cookie, method, route, body)
       assert.equal(res.status, 403, `${method} ${route}`); assert.deepEqual(res.body, studyRoutes.body, `${method} ${route}`)

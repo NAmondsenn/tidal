@@ -8,7 +8,9 @@
  * the admin approves them, each new account sending the admin's phone a notification through ntfy (notify.mjs); the
  * admin's own routes (/api/admin) approve and decline them, reset passwords, delete accounts and set the account limit.
  * Each person (a declined one aside) can change their own name, email address and password, take Google off, or delete
- * their account (/api/me).
+ * their account (/api/me). What could take an account over needs more than the sign-in that asks: a first password needs a
+ * Google sign-in that has only just begun, taking Google off needs the current password, and a link to Google needs a recent
+ * sign-in.
  * Wrong passwords lock an address or a username out for a while (a wrong current password when changing a password too),
  * and sign-ups are limited per address (those with Google are not) and stop at the account limit. The first start makes
  * the admin's account and gives it the data the earlier Tidal kept in tidal.json. Visitors who aren't signed in see the
@@ -37,7 +39,7 @@ import {
   checkProfile, updateProfile,
 } from './accounts.mjs'
 import { GoogleError, newPkce, startUrl, exchangeCode, verifyIdToken, signFlow, readFlow } from './google.mjs'
-import { SESSION_DAYS, startSession, sessionUser, endSession, endAllSessions } from './login-sessions.mjs'
+import { SESSION_DAYS, startSession, sessionUser, signedInRecently, endSession, endAllSessions } from './login-sessions.mjs'
 import { createLockout, createRateLimit, lockoutMessage } from './limits.mjs'
 import { notifySignup } from './notify.mjs'
 import { dayKey, previewSummary } from './stats.mjs'
@@ -192,7 +194,7 @@ async function signup(req, res) {
   }
   // The admin's phone is told, but the reply doesn't wait for it: notifySignup never throws.
   notifySignup(config, { displayName: user.displayName, username: user.username, method: 'password' })
-  const token = startSession(db, user.id, now)
+  const token = startSession(db, user.id, now, 'password')
   send(res, 200, { status: user.status, user: findUser(db, user.id) }, { 'Set-Cookie': signInCookie(req, token) })
 }
 
@@ -231,7 +233,7 @@ async function login(req, res) {
   }
   addressLockout.forgiveOne(address, now)
   usernameLockout.clear(key)
-  const token = startSession(db, user.id, Date.now())
+  const token = startSession(db, user.id, Date.now(), 'password')
   send(res, 200, { status: user.status, user: findUser(db, user.id) }, { 'Set-Cookie': signInCookie(req, token) })
 }
 
@@ -256,8 +258,8 @@ function useFlow(state, now) {
   return true
 }
 
-/** Sends the browser on to `location`, setting `cookies`. */
-function redirect(res, location, cookies) {
+/** Sends the browser on to `location`, setting `cookies` if there are any. */
+function redirect(res, location, cookies = []) {
   res.writeHead(302, { Location: location, 'Cache-Control': 'no-store', 'Set-Cookie': cookies, ...SECURITY_HEADERS })
   res.end()
 }
@@ -269,12 +271,16 @@ const displayNameFrom = (name) => name?.trim().slice(0, 60).replace(/[\uD800-\uD
 /**
  * Sends the browser to Google to choose an account. What the callback needs goes in a signed cookie that lasts as long
  * as the flow may: the state, the PKCE verifier, the nonce, and with ?link=1 the account signed in on this browser
- * (?link=1 without a sign-in is a plain sign-in).
+ * (?link=1 without a sign-in is a plain sign-in). A link is for someone who has only just signed in, by either method, and
+ * not for whoever finds a sign-in left behind: from one that began over ten minutes ago the browser goes straight back, to
+ * /?google=stale, without going to Google.
  */
 function googleStart(req, res) {
   const now = Date.now(), { flowMs } = config.google
   const linking = new URL(req.url, 'http://tidal').searchParams.get('link') === '1'
-  const link = linking ? sessionUser(db, cookieValue(req, COOKIE), now)?.id ?? null : null
+  const token = cookieValue(req, COOKIE)
+  const link = linking ? sessionUser(db, token, now)?.id ?? null : null
+  if (link && !signedInRecently(db, token, now)) return redirect(res, '/?google=stale')
   const { verifier, challenge } = newPkce()
   const state = crypto.randomBytes(32).toString('base64url'), nonce = crypto.randomBytes(32).toString('base64url')
   const flow = signFlow(cookieSecret, { state, verifier, nonce, link, exp: now + flowMs })
@@ -298,7 +304,8 @@ function newGoogleAccount({ sub, email, emailVerified, name }, now) {
 
 /**
  * Links a checked Google account to the account that started the link, which has to be the one signed in on this browser
- * now, and not declined. One already linked to another account is refused (by linkIdentity).
+ * now, and not declined. One already linked to another account is refused (by linkIdentity), and so is any but the one
+ * the account has, if it has one.
  */
 function linkGoogle(req, linkId, { sub, email, emailVerified }, now) {
   const user = sessionUser(db, cookieValue(req, COOKIE), now)
@@ -347,7 +354,7 @@ async function googleCallback(req, res) {
     const user = known ?? newGoogleAccount(googleAccount, now)
     // Only a new account is announced, and, as with a password sign-up, nothing waits for the admin's phone to be told.
     if (!known) notifySignup(config, { displayName: user.displayName, username: user.username, method: 'google' })
-    redirect(res, '/', [...cookies, signInCookie(req, startSession(db, user.id, now))])
+    redirect(res, '/', [...cookies, signInCookie(req, startSession(db, user.id, now, 'google'))])
   } catch (err) {
     const what = linking ? 'Linking Google' : 'Google sign-in'
     // A refusal's words give the reason and nothing from the request or from Google; anything else is a fault in Tidal.
@@ -412,7 +419,7 @@ async function api(req, res, route) {
   // declined one (refuseDeclined).
   if (route === '/me' && method === 'PATCH') return changeOwnAccount(req, res, token, user)
   if (route === '/me' && method === 'DELETE') return deleteOwnAccount(req, res, user)
-  if (route === '/me/google' && method === 'DELETE') return unlinkGoogle(res, token, user)
+  if (route === '/me/google' && method === 'DELETE') return unlinkGoogle(req, res, token, user)
   if (route === '/logout' && method === 'POST') {
     endSession(db, token)
     return send(res, 200, { ok: true }, { 'Set-Cookie': setCookie(req, COOKIE, '', 0) })
@@ -482,6 +489,8 @@ async function api(req, res, route) {
 
 /* ---------- Your own account ---------- */
 
+const PASSWORD_CHANGED = 'Your password was changed meanwhile. Try again.'
+
 /**
  * Turns a declined account away from these routes, with the answer the study routes give it. Were it let delete itself, its
  * username and its Google link would be free for a new sign-up; it asks the admin, who can still delete it.
@@ -491,10 +500,39 @@ function refuseDeclined(user) {
 }
 
 /**
+ * The check of the current password for a change to how the account is signed in to: a new password, or taking Google off.
+ * `hash` is the account's password hash, read in the same step; none (null) means nothing to prove, and then nothing is
+ * counted. The check counts against the address's and the username's lockouts just as a sign-in does (see login), so a stolen
+ * sign-in can't guess the password here: the waits are checked (429) and this attempt is counted, both before the password
+ * is, so that attempts sent all at once can't all get past the check before any of them is counted. A wrong or missing
+ * password is 403. It does not pad its answer, since the account is already known.
+ *
+ * Gives the function to call, in the same step as the change is saved, that takes this attempt back from the address and clears
+ * the username's wrong guesses. Before that the caller reads the hash again: the password counts only while the account still
+ * has the hash it was checked against.
+ */
+async function proveCurrentPassword(req, user, hash, currentPassword) {
+  const key = normaliseUsername(user.username).key
+  if (hash === null) return () => usernameLockout.clear(key)
+  const address = addressOf(req), now = Date.now()
+  const lockedOut = lockoutMessage(addressLockout.wait(address, now), usernameLockout.wait(key, now))
+  if (lockedOut) fail(429, lockedOut)
+  addressLockout.fail(address, now)
+  usernameLockout.fail(key, now)
+  if (!(await verifyPassword(currentPassword, hash))) {
+    console.log(`Wrong current password from ${address}`)
+    fail(403, "That isn't your current password.")
+  }
+  return () => {
+    addressLockout.forgiveOne(address, now)
+    usernameLockout.clear(key)
+  }
+}
+
+/**
  * Changes the signed-in account's display name, email address and/or password, whichever the body has. A new password needs
- * the current one, unless the account has no password yet (it signs in with Google alone). That check counts against the
- * address's and the username's lockouts just as a sign-in does (see login), so a stolen sign-in can't guess the password here;
- * it does not pad its answer, since the account is already known.
+ * the current one (see proveCurrentPassword). An account with no password yet, which signs in with Google alone, has none to
+ * give, so its first password needs a sign-in that began through Google less than ten minutes ago.
  *
  * A request that is refused changes nothing. What can be checked without a password's hash is checked first, so a refusal
  * costs no hashing and counts no guess. Then come the awaits (the current password checked, the new one hashed), and once
@@ -512,27 +550,20 @@ async function changeOwnAccount(req, res, token, user) {
     if (problem) fail(400, problem)
   }
 
-  // An account with no password has nothing to prove. For one that has, nothing waits from the check of the lockouts to the
-  // count of this guess, so guesses sent all at once can't all get past the check before any of them is counted.
+  // A first password is given with no proof of the old one, so whoever held a stolen sign-in could give the account a password
+  // of their own, which its owner would not know and could not change. It has to come from a sign-in that has only just begun
+  // through Google instead.
   const before = passwordHashOf(db, user.id)
-  const address = addressOf(req), key = normaliseUsername(user.username).key, now = Date.now()
-  const proving = changingPassword && before !== null
-  if (proving) {
-    const lockedOut = lockoutMessage(addressLockout.wait(address, now), usernameLockout.wait(key, now))
-    if (lockedOut) fail(429, lockedOut)
-    addressLockout.fail(address, now)
-    usernameLockout.fail(key, now)
-    if (!(await verifyPassword(currentPassword, before))) {
-      console.log(`Wrong current password when changing a password, from ${address}`)
-      fail(403, "That isn't your current password.")
-    }
+  if (changingPassword && before === null && !signedInRecently(db, token, Date.now(), 'google')) {
+    fail(403, 'Sign in with Google again to set a password.')
   }
+  const forgive = changingPassword ? await proveCurrentPassword(req, user, before, currentPassword) : null
   const hash = changingPassword ? await hashPassword(newPassword) : null
 
   // Those took a while, and meanwhile the admin may have reset the password, or another request may have changed it. The
   // current password counts only while the account still has the hash it was checked against. From here to the answer
   // nothing waits.
-  if (changingPassword && passwordHashOf(db, user.id) !== before) fail(409, 'Your password was changed meanwhile. Try again.')
+  if (changingPassword && passwordHashOf(db, user.id) !== before) fail(409, PASSWORD_CHANGED)
   inTransaction(db, () => {
     updateProfile(db, user.id, body)
     if (hash) {
@@ -540,8 +571,7 @@ async function changeOwnAccount(req, res, token, user) {
       endAllSessions(db, user.id, token)
     }
   })
-  if (proving) addressLockout.forgiveOne(address, now)
-  if (changingPassword) usernameLockout.clear(key)
+  forgive?.()
   send(res, 200, { user: findUser(db, user.id) })
 }
 
@@ -560,18 +590,23 @@ async function deleteOwnAccount(req, res, user) {
 }
 
 /**
- * Takes Google sign-in off the signed-in account, and signs its other devices out as a new password does, since one of them
- * may have come in through a link that isn't the person's (the device that asked stays signed in, `token` being its cookie).
- * The account has to have a password first, or the person could no longer sign in. Nothing waits between reading the account
- * and removing the links, so that is still so when they go.
+ * Takes Google sign-in off the signed-in account. It needs the current password (see proveCurrentPassword), so that a stolen
+ * sign-in can't cut the owner off from signing in with Google, and the account has to have a password first, or the person
+ * could no longer sign in. The account's other devices are signed out, as by a new password, since one of them may have come
+ * in through a link that isn't the person's (the device that asked stays signed in, `token` being its cookie).
  */
-function unlinkGoogle(res, token, user) {
+async function unlinkGoogle(req, res, token, user) {
   refuseDeclined(user)
-  if (!user.hasPassword) fail(400, 'Set a password first, so you can still sign in.')
+  const { currentPassword } = (await readJson(req, 10_000)) ?? {}
+  const before = passwordHashOf(db, user.id)
+  if (before === null) fail(400, 'Set a password first, so you can still sign in.')
+  const forgive = await proveCurrentPassword(req, user, before, currentPassword)
+  if (passwordHashOf(db, user.id) !== before) fail(409, PASSWORD_CHANGED)
   inTransaction(db, () => {
     unlinkIdentities(db, user.id, 'google')
     endAllSessions(db, user.id, token)
   })
+  forgive()
   send(res, 200, { user: findUser(db, user.id) })
 }
 

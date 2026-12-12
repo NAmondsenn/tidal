@@ -4,7 +4,7 @@ import crypto from 'node:crypto'
 import http from 'node:http'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
-import { startServer, startFakeNtfy } from './helpers.mjs'
+import { startServer, startFakeNtfy, PASSWORD } from './helpers.mjs'
 import { newPkce, startUrl, verifyIdToken, signFlow, readFlow } from '../server/google.mjs'
 
 const CLIENT_ID = 'tidal-test.apps.googleusercontent.com'
@@ -112,6 +112,16 @@ function readDb(t, sql) {
   const db = new DatabaseSync(path.join(t.dir, 'tidal.db'), { readOnly: true })
   try {
     return db.prepare(sql).all().map((row) => ({ ...row }))
+  } finally {
+    db.close()
+  }
+}
+// Makes the sign-in that `cookie` (as `tidal=...`) stands for older, as though it had begun `ms` earlier, straight in the file.
+function backdateSignIn(t, cookie, ms) {
+  const db = new DatabaseSync(path.join(t.dir, 'tidal.db'))
+  try {
+    const tokenHash = crypto.createHash('sha256').update(cookie.slice('tidal='.length)).digest('hex')
+    assert.equal(db.prepare('UPDATE login_sessions SET created_at = created_at - ? WHERE token_hash = ?').run(ms, tokenHash).changes, 1, 'the sign-in was found')
   } finally {
     db.close()
   }
@@ -458,6 +468,69 @@ describe('signing in with Google', () => {
     assert.equal(admin.status, 200, 'the admin is still signed in'); assert.equal(admin.body.user.hasGoogle, false)
     assert.equal((await t.apiAs(sam.cookie, 'GET', '/me')).body.user.hasGoogle, false)
     assert.equal(identities(t).length, 0); assert.equal(await accountCount(), 2, 'no account was made for g-l')
+  })
+
+  /* ---------- How a sign-in began, and what only a recent one may do ---------- */
+
+  test('each sign-in records how it began: with a password for a sign-up and a sign-in, with Google for the callback', async () => {
+    await t.signup('lee', 'lee-password-1')
+    await googleFlow({ sub: 'g-m', email: 'mia@example.com' })
+    const methods = readDb(t, `SELECT users.username AS who, login_sessions.method AS method
+      FROM login_sessions JOIN users ON users.id = login_sessions.user_id ORDER BY login_sessions.rowid`)
+    assert.deepEqual(methods, [{ who: 'nathaniel', method: 'password' }, { who: 'lee', method: 'password' }, { who: 'mia', method: 'google' }])
+  })
+
+  test('a first password needs a Google sign-in less than ten minutes old: an older one has to sign in with Google again', async () => {
+    const first = await googleFlow({ sub: 'g-pw', email: 'pat@example.com' })   // a new account, which has no password
+    assert.equal((await t.apiAs(first.cookie, 'GET', '/me')).body.user.hasPassword, false)
+    backdateSignIn(t, first.cookie, 11 * 60_000)
+    const refused = await t.apiAs(first.cookie, 'PATCH', '/me', { newPassword: 'first-password-1' })
+    assert.equal(refused.status, 403); assert.equal(refused.body.error, 'Sign in with Google again to set a password.')
+    assert.equal((await t.apiAs(first.cookie, 'GET', '/me')).body.user.hasPassword, false, 'no password was set')
+    const again = await googleFlow({ sub: 'g-pw' })
+    const set = await t.apiAs(again.cookie, 'PATCH', '/me', { newPassword: 'first-password-1' })
+    assert.equal(set.status, 200); assert.equal(set.body.user.hasPassword, true)
+    assert.equal((await t.apiAs(first.cookie, 'GET', '/me')).status, 401, 'the older sign-in is ended by the new password')
+    assert.equal((await t.apiAs(again.cookie, 'GET', '/me')).status, 200)
+    assert.equal((await t.post('/api/login', { username: 'pat', password: 'first-password-1' })).status, 200)
+  })
+
+  test('a link starts only from a sign-in less than ten minutes old, by either method; an older one is sent back without going to Google', async () => {
+    const start = (cookie) => fetch(`${t.base}/auth/google/start?link=1`, { redirect: 'manual', headers: { Cookie: cookie } })
+    const sentBack = async (cookie, what) => {
+      const res = await start(cookie)
+      assert.equal(res.status, 302, what); assert.equal(res.headers.get('location'), '/?google=stale', what)
+      assert.deepEqual(res.headers.getSetCookie(), [], `${what}: no flow was started`)
+    }
+    // A password sign-in (the admin's) and a Google one, each 11 minutes old.
+    backdateSignIn(t, t.cookie, 11 * 60_000)
+    await sentBack(t.cookie, 'a password sign-in')
+    const viaGoogle = await googleFlow({ sub: 'g-st' })
+    backdateSignIn(t, viaGoogle.cookie, 11 * 60_000)
+    await sentBack(viaGoogle.cookie, 'a Google sign-in')
+    assert.equal((await t.api('GET', '/me')).status, 200, 'both are still signed in'); assert.equal((await t.apiAs(viaGoogle.cookie, 'GET', '/me')).status, 200)
+    // One that began 9 minutes ago goes to Google, as a new one does, and a cookie that is no sign-in is a plain sign-in, as before.
+    const recent = (await t.post('/api/login', { username: 'nathaniel', password: PASSWORD })).cookie
+    backdateSignIn(t, recent, 9 * 60_000)
+    for (const cookie of [recent, 'tidal=not-a-session']) {
+      const res = await start(cookie)
+      assert.equal(res.status, 302); assert.ok(res.headers.get('location').startsWith(`${fake.base}/auth?`), res.headers.get('location'))
+      assert.match(res.headers.getSetCookie()[0], /^tidal_g=/)
+    }
+    assert.equal((await t.api('GET', '/me')).body.user.hasGoogle, false, 'nothing was linked to the admin')
+  })
+
+  test('an account holds one Google account at most: a different one is not linked and the first stays, and the same one again is no harm', async () => {
+    assert.equal((await googleFlow({ sub: 'g-one', email: 'one@example.com' }, { linkWith: t.cookie })).location, '/?google=linked')
+    const second = await googleFlow({ sub: 'g-two', email: 'two@example.com' }, { linkWith: t.cookie })
+    assert.equal(second.location, '/?google=failed'); assert.equal(second.cookie, null)
+    const admin = await t.api('GET', '/me')
+    assert.equal(admin.status, 200, 'still signed in'); assert.equal(admin.body.user.hasGoogle, true)
+    assert.deepEqual(identities(t), [{ subject: 'g-one', userId: admin.body.user.id, email: 'one@example.com' }])
+    assert.equal((await googleFlow({ sub: 'g-one' }, { linkWith: t.cookie })).location, '/?google=linked', 'the same one again is no harm')
+    // The one that was refused belongs to nobody, and signs in as a new account of its own.
+    const own = await googleFlow({ sub: 'g-two', email: 'two@example.com' })
+    assert.equal(own.location, '/'); assert.notEqual((await t.apiAs(own.cookie, 'GET', '/me')).body.user.id, admin.body.user.id)
   })
 
   /* ---------- Telling the admin's phone ---------- */

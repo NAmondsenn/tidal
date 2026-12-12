@@ -74,7 +74,7 @@ store.forEach((userId, s) => {
  */
 async function firstStart() {
   if (checkPassword(config.bootstrapPassword)) {
-    console.error('Set TIDAL_PASSWORD to the admin password (8+ characters) for the first start.')
+    console.error('Set TIDAL_PASSWORD to the admin password (8 to 200 characters) for the first start.')
     process.exit(1)
   }
   const passwordHash = await hashPassword(config.bootstrapPassword)

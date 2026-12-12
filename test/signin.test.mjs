@@ -45,7 +45,7 @@ test('a restart carries on from tidal.db: data and sign-ins are kept, and tidal.
 test('the first start needs TIDAL_PASSWORD to be a password of 8 to 200 characters', async () => {
   for (const password of ['', 'seven-7', 'x'.repeat(201)]) {
     await assert.rejects(startServer({ env: { TIDAL_PASSWORD: password } }),
-      /Set TIDAL_PASSWORD to the admin password \(8\+ characters\) for the first start\./, `${password.length} characters`)
+      /Set TIDAL_PASSWORD to the admin password \(8 to 200 characters\) for the first start\./, `${password.length} characters`)
   }
 })
 

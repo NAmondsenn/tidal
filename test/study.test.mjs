@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import {
   emptyState, normaliseState, addSubject, updateSubject, deleteSubject, reconcile, reconcileExams, createExam, updateExam, deleteExam,
-  addManualSession, timerAction, noteActivity, pauseIfIdle, appTimerState, appTimerAction, updateSettings, publicState,
+  addManualSession, deleteSession, timerAction, noteActivity, pauseIfIdle, appTimerState, appTimerAction, updateSettings, publicState,
 } from '../server/study.mjs'
 
 test('start then stop records the elapsed time', () => {
@@ -33,6 +33,7 @@ const NOW = 1_700_000_000_000   // a clock reading to work from (14 November 202
 // What a refused request looks like: an HttpError with the status and the words the person sees.
 const refuse = (status, message) => ({ name: 'HttpError', status, message })
 const noActions = () => ({ create: [], update: [], remove: [] })
+const LENGTH = 'The length must be a whole number of minutes from 1 to 1440.'
 const SUBJECT_FIRST = 'Pick a subject first.'
 
 // A new state with one subject in it, made at time 0.
@@ -275,6 +276,22 @@ test('reconcile copes with a body that is not what it should be', () => {
 
 /* ---------- Exams and coursework ---------- */
 
+test('createExam refuses what is wrong with an exam, in these words, and adds nothing', () => {
+  const s = emptyState(0); const at = NOW + DAY
+  const refused = [
+    [{}, 'Give it a name.'], [{ name: '   ', at }, 'Give it a name.'], [{ name: 5, at }, 'The name must be text.'],
+    [{ name: 'x'.repeat(201), at }, 'The name can be at most 200 characters.'],
+    ...[0, -5, 'soon', null, undefined, Infinity, NaN].map((badAt) => [{ name: 'x', at: badAt }, 'Give it a date and time.']),
+    [{ name: 'x', at, kind: 'quiz' }, 'Kind must be exam or coursework.'],
+    [{ name: 'x', at, location: 'l'.repeat(201) }, 'The location can be at most 200 characters.'], [{ name: 'x', at, location: 5 }, 'The location must be text.'],
+    [{ name: 'x', at, notes: 'n'.repeat(2001) }, 'The notes can be at most 2000 characters.'],
+    ...[-1, 1441, 1.5, '90'].map((durationMin) => [{ name: 'x', at, durationMin }, 'The length must be a whole number of minutes from 0 to 1440.']),
+    [{ name: 'x', at, subjectId: 'no-such-subject' }, 'Unknown subject.'],
+  ]
+  for (const [body, message] of refused) assert.throws(() => createExam(s, body, 1), refuse(400, message), JSON.stringify(body).slice(0, 80))
+  assert.equal(s.exams.length, 0)
+})
+
 test('updateExam changes the fields given and keeps the rest, and its time only ever moves forward', () => {
   const s = emptyState(0); createExam(s, { name: 'Physics', at: NOW + DAY, notes: 'old' }, 1000)
   const exam = s.exams[0]
@@ -323,6 +340,15 @@ test('reconcileExams forgets tombstones after 90 days, counted from the time it 
 
 /* ---------- Sessions ---------- */
 
+test('addManualSession needs a subject that is there, a start time and a length in whole minutes', () => {
+  const { s, subject } = withSubject(); const ok = { subjectId: subject.id, startTime: NOW - HOUR, durationMins: 30 }
+  const gone = addSubject(s, 'Gone', null, 0); deleteSubject(s, gone.id, 1)
+  for (const subjectId of [undefined, null, 'nope', 5, gone.id]) assert.throws(() => addManualSession(s, { ...ok, subjectId }, NOW), refuse(400, SUBJECT_FIRST), String(subjectId))
+  for (const startTime of [0, -5, 'now', null, undefined, NaN, Infinity]) assert.throws(() => addManualSession(s, { ...ok, startTime }, NOW), refuse(400, 'Give it a start time.'), String(startTime))
+  for (const durationMins of [0, 1.5, '30', null, undefined, -3, 1441]) assert.throws(() => addManualSession(s, { ...ok, durationMins }, NOW), refuse(400, LENGTH), String(durationMins))
+  assert.equal(s.sessions.length, 0)
+})
+
 test('a session may end up to a minute after the clock it is given, and not later', () => {
   for (const [late, allowed] of [[0, true], [1, false]]) {
     const { s, subject } = withSubject()
@@ -331,6 +357,17 @@ test('a session may end up to a minute after the clock it is given, and not late
     else assert.throws(() => hand(s, subject, start, 30), refuse(400, 'That session ends in the future.'))
     assert.equal(s.sessions.length, allowed ? 1 : 0)
   }
+})
+
+test('only a session added by hand can be deleted', () => {
+  const { s, subject } = withSubject()
+  hand(s, subject, NOW - 3 * HOUR, 30)
+  s.sessions.push({ id: 'timer-1', subjectId: subject.id, startTime: NOW - HOUR, endTime: NOW - 30 * MIN, duration: 1800, source: null, detail: null })
+  assert.throws(() => deleteSession(s, 'timer-1'), refuse(403, 'Only sessions you added by hand can be deleted.'))
+  assert.throws(() => deleteSession(s, 'nope'), refuse(404, 'Session not found.'))
+  assert.equal(s.sessions.length, 2)
+  deleteSession(s, s.sessions[0].id)
+  assert.deepEqual(s.sessions.map((x) => x.id), ['timer-1'])
 })
 
 /* ---------- The timer ---------- */

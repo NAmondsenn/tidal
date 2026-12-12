@@ -13,11 +13,11 @@
  * sign-in.
  * Wrong passwords lock an address or a username out for a while (a wrong current password when changing a password too),
  * sign-ups are limited per address (those with Google are not) and stop at the account limit, and starts of a sign-in with
- * Google are limited per address too. The first start makes
- * the admin's account and gives it the data the earlier Tidal kept in tidal.json. Visitors who aren't signed in see the
- * admin's numbers (today, this week, the streak and the total, nothing private) from /api/preview (worked out in
- * stats.mjs). Notes (notebooks) and GetFlashed (top-level decks) keep their own lists in step with the admin's subjects
- * through /internal/reconcile; GetFlashed does the same for exams through /internal/exams/flashcards.
+ * Google are limited per address too. The first start makes the admin's account and gives it the data the earlier Tidal
+ * kept in tidal.json. Visitors who aren't signed in see the admin's numbers (today, this week, the streak and the total,
+ * nothing private) from /api/preview (worked out in stats.mjs). Notes (notebooks) and GetFlashed (top-level decks) keep
+ * their own lists in step with the admin's subjects through /internal/reconcile; GetFlashed does the same for exams through
+ * /internal/exams/flashcards.
  *
  * No dependencies beyond Node 22.13+. The settings are environment variables, listed in config.mjs. The data is one
  * SQLite file, tidal.db, in TIDAL_DATA; tidal.json is read on the first start and never written, and auth.json is left
@@ -116,11 +116,11 @@ async function firstStart() {
 function warnIfTidalJsonChanged() {
   const changed = fs.statSync(path.join(config.dataDir, 'tidal.json'), { throwIfNoEntry: false })?.mtimeMs
   if (changed === undefined) return
-  const { importedAt } = store.get(adminId)
+  const importedAt = store.get(adminId)?.importedAt
   const at = (ms) => new Date(ms).toISOString()
   if (importedAt == null) {
-    const firstStart = findUser(db, adminId).createdAt
-    console.warn(`tidal.json was never imported, since the first start found none (first start ${at(firstStart)}, changed ${at(changed)}); it is not imported now.`)
+    const firstStartAt = findUser(db, adminId).createdAt
+    console.warn(`tidal.json was never imported, since the first start found none (first start ${at(firstStartAt)}, changed ${at(changed)}); it is not imported now.`)
   } else if (changed > importedAt) {
     console.warn(`tidal.json changed after it was imported (imported ${at(importedAt)}, changed ${at(changed)}); it is not imported again.`)
   }

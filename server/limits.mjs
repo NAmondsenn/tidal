@@ -1,6 +1,6 @@
 /**
- * Limits on how often something may be tried: the lockout after wrong passwords, and the caps on sign-ups and on Google
- * sign-ins from one address, with the key that an address is counted by (addressKey).
+ * Limits on how often something may be tried: the lockout after wrong passwords, and the caps on sign-ups and on starts of
+ * a Google sign-in from one address, with the key that an address is counted by (addressKey).
  *
  * The limits count in memory only, so a restart starts them again from nothing. Times are milliseconds since 1970, passed in
  * as `now`: nothing here reads the clock. A time counts while it is less than `windowMs` old.

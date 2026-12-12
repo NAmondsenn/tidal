@@ -48,7 +48,8 @@ function main() {
   if (state === null) return refuse('tidal.db holds no study data for the admin.')
   const owner = fs.statSync(dbFile)
 
-  if (fs.existsSync(jsonFile)) {
+  const kept = fs.existsSync(jsonFile)
+  if (kept) {
     fs.copyFileSync(jsonFile, `${jsonFile}.before-export`)
     giveTo(`${jsonFile}.before-export`, owner)
   }
@@ -67,7 +68,7 @@ function main() {
     fs.rmSync(temporary, { force: true })
     throw err
   }
-  console.log(`Wrote the admin's data to ${jsonFile}.`)
+  console.log(`Wrote the admin's data to ${jsonFile}.${kept ? ' The tidal.json that was there is kept as tidal.json.before-export.' : ''}`)
 }
 
 try {

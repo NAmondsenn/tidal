@@ -4,11 +4,13 @@
  *
  * Serves the app and keeps each account's study data: subjects, exams and coursework, study sessions, the timer and the
  * settings (the logic is in study.mjs, each account's data in store.mjs). People sign up with a username and a password,
- * and wait until the admin approves them; the admin's own routes (/api/admin) approve and decline them, reset passwords,
- * delete accounts and set the account limit. Wrong passwords lock an address or a username out for a while, and sign-ups
- * are limited per address and stop at the account limit. The first start makes the admin's account and gives it the data
- * the earlier Tidal kept in tidal.json. Notes (notebooks) and GetFlashed (top-level decks) keep their own lists in step
- * with the admin's subjects through /internal/reconcile; GetFlashed does the same for exams through /internal/exams/flashcards.
+ * or with Google (/auth/google, which also links Google to an account; the checks are in google.mjs), and wait until
+ * the admin approves them; the admin's own routes (/api/admin) approve and decline them, reset passwords, delete
+ * accounts and set the account limit. Wrong passwords lock an address or a username out for a while, and sign-ups are
+ * limited per address (those with Google are not) and stop at the account limit. The first start makes the admin's
+ * account and gives it the data the earlier Tidal kept in tidal.json. Notes (notebooks) and GetFlashed (top-level decks)
+ * keep their own lists in step with the admin's subjects through /internal/reconcile; GetFlashed does the same for exams
+ * through /internal/exams/flashcards.
  *
  * No dependencies beyond Node 22.13+. The settings are environment variables, listed in config.mjs. The data is one
  * SQLite file, tidal.db, in TIDAL_DATA; tidal.json is read on the first start and never written, and auth.json is left
@@ -22,13 +24,14 @@ import crypto from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 import { loadConfig } from './config.mjs'
 import { openDatabase, inTransaction, getSetting, setSetting } from './db.mjs'
-import { fail } from './errors.mjs'
+import { fail, HttpError } from './errors.mjs'
 import { send, readJson, cookieValue, setCookie, addressOf, SECURITY_HEADERS, CONTENT_SECURITY_POLICY } from './http.mjs'
 import { checkPassword, hashPassword, verifyPassword, DUMMY_HASH } from './passwords.mjs'
 import {
   normaliseUsername, checkNewUser, createUser, findUser, findUserByUsername, passwordHashOf, listUsers, setStatus, deleteUser, setPasswordHash,
-  countActiveAccounts, accountLimit, setAccountLimit,
+  countActiveAccounts, accountLimit, setAccountLimit, findUserByIdentity, linkIdentity, usernameFromEmail,
 } from './accounts.mjs'
+import { GoogleError, newPkce, startUrl, exchangeCode, verifyIdToken, signFlow, readFlow } from './google.mjs'
 import { SESSION_DAYS, startSession, sessionUser, endSession, endAllSessions } from './login-sessions.mjs'
 import { createLockout, createRateLimit, lockoutMessage } from './limits.mjs'
 import { createStore } from './store.mjs'
@@ -220,6 +223,135 @@ async function login(req, res) {
   usernameLockout.clear(key)
   const token = startSession(db, user.id, Date.now())
   send(res, 200, { status: user.status, user: findUser(db, user.id) }, { 'Set-Cookie': signInCookie(req, token) })
+}
+
+/* ---------- Signing in with Google ---------- */
+
+const FLOW_COOKIE = 'tidal_g'
+// What signs the flow cookie: the secret the first start made.
+const cookieSecret = getSetting(db, 'cookie_secret')
+const redirectUri = `${config.publicUrl}/auth/google/callback`
+// The state of each flow that has come back, with when it came back, oldest first. Each is kept for as long as its
+// cookie could still be read, so that a flow counts once.
+const usedFlows = new Map()
+
+/** Marks a flow's state as used, and forgets those whose cookies have expired. Gives false when it was used before. */
+function useFlow(state, now) {
+  for (const [old, at] of usedFlows) {
+    if (at > now - config.google.flowMs) break   // the rest came back later
+    usedFlows.delete(old)
+  }
+  if (usedFlows.has(state)) return false
+  usedFlows.set(state, now)
+  return true
+}
+
+/** Sends the browser on to `location`, setting `cookies`. */
+function redirect(res, location, cookies) {
+  res.writeHead(302, { Location: location, 'Cache-Control': 'no-store', 'Set-Cookie': cookies, ...SECURITY_HEADERS })
+  res.end()
+}
+
+// Google's name as a display name, which is 1 to 60 characters: trimmed and cut to 60, never through the middle of a
+// character (half an emoji would be saved as �). A missing or blank one is left out, so the display name is the username.
+const displayNameFrom = (name) => name?.trim().slice(0, 60).replace(/[\uD800-\uDBFF]$/, '') || undefined
+
+/**
+ * Sends the browser to Google to choose an account. What the callback needs goes in a signed cookie that lasts as long
+ * as the flow may: the state, the PKCE verifier, the nonce, and with ?link=1 the account signed in on this browser
+ * (?link=1 without a sign-in is a plain sign-in).
+ */
+function googleStart(req, res) {
+  const now = Date.now(), { flowMs } = config.google
+  const linking = new URL(req.url, 'http://tidal').searchParams.get('link') === '1'
+  const link = linking ? sessionUser(db, cookieValue(req, COOKIE), now)?.id ?? null : null
+  const { verifier, challenge } = newPkce()
+  const state = crypto.randomBytes(32).toString('base64url'), nonce = crypto.randomBytes(32).toString('base64url')
+  const flow = signFlow(cookieSecret, { state, verifier, nonce, link, exp: now + flowMs })
+  redirect(res, startUrl(config.google, { redirectUri, state, challenge, nonce }), [setCookie(req, FLOW_COOKIE, flow, Math.ceil(flowMs / 1000))])
+}
+
+/**
+ * Makes a waiting account for a Google account Tidal hasn't seen, linked to it. An unknown Google account always gets an
+ * account of its own: none is ever found by its email. Google's email is kept only once Google has checked it, but it
+ * suggests the username either way.
+ */
+function newGoogleAccount({ sub, email, emailVerified, name }, now) {
+  const checkedEmail = emailVerified ? email : null
+  let user
+  inTransaction(db, () => {
+    user = createUser(db, { username: usernameFromEmail(db, email), displayName: displayNameFrom(name), email: checkedEmail, now })
+    linkIdentity(db, user.id, 'google', sub, checkedEmail, now)
+  })
+  return user
+}
+
+/**
+ * Links a checked Google account to the account that started the link, which has to be the one signed in on this browser
+ * now, and not declined. One already linked to another account is refused (by linkIdentity).
+ */
+function linkGoogle(req, linkId, { sub, email, emailVerified }, now) {
+  const user = sessionUser(db, cookieValue(req, COOKIE), now)
+  if (user?.id !== linkId) throw new GoogleError('this browser is not signed in to the account that started the link')
+  if (user.status === 'declined') throw new GoogleError('the account that started the link was declined')
+  linkIdentity(db, user.id, 'google', sub, emailVerified ? email : null, now)
+}
+
+/**
+ * Where Google sends the browser back. The flow cookie has to be this server's, unexpired and for this state, and a flow
+ * counts once. Google's code is then swapped for an ID token, which is checked. A flow started with ?link=1 links that
+ * Google account to the account signed in here (to /?google=linked); any other signs in, as the account the Google
+ * account is linked to or as a new waiting one (to /). The answer is always a redirect, and it clears the flow cookie.
+ * Anything wrong goes to /?signin=failed, or to /?google=failed once the cookie has shown a link, with the reason logged.
+ */
+async function googleCallback(req, res) {
+  const address = addressOf(req)
+  const params = new URL(req.url, 'http://tidal').searchParams
+  const cookies = [setCookie(req, FLOW_COOKIE, '', 0)]
+  let linking = false
+  try {
+    const value = cookieValue(req, FLOW_COOKIE)
+    const flow = readFlow(cookieSecret, value, Date.now())
+    if (!flow) throw new GoogleError(value ? 'the flow cookie is not ours or has expired' : 'there is no flow cookie')
+    linking = Boolean(flow.link)
+    if (params.get('state') !== flow.state) throw new GoogleError("the state is not the flow cookie's")
+    // Used up before Google is asked anything, so that a copy sent meanwhile is refused too.
+    if (!useFlow(flow.state, Date.now())) throw new GoogleError('the flow was used before')
+    const code = params.get('code')
+    if (!code) throw new GoogleError('Google sent no code')
+    const idToken = await exchangeCode(config.google, { code, verifier: flow.verifier, redirectUri })
+    const googleAccount = await verifyIdToken(config.google, idToken, { nonce: flow.nonce, now: Date.now() })
+
+    // From here to the answer nothing waits, so what is checked is still so when it is acted on.
+    const now = Date.now()
+    if (linking) {
+      linkGoogle(req, flow.link, googleAccount, now)
+      return redirect(res, '/?google=linked', cookies)
+    }
+    const known = findUserByIdentity(db, 'google', googleAccount.sub)
+    if (known?.status === 'declined') {
+      console.log(`Google sign-in failed from ${address}: the account was declined`)
+      return redirect(res, '/?signin=declined', cookies)
+    }
+    if (!known && signUpsClosed()) return redirect(res, '/?signin=closed', cookies)
+    const user = known ?? newGoogleAccount(googleAccount, now)
+    redirect(res, '/', [...cookies, signInCookie(req, startSession(db, user.id, now))])
+  } catch (err) {
+    const what = linking ? 'Linking Google' : 'Google sign-in'
+    // A refusal's words give the reason and nothing from the request or from Google; anything else is a fault in Tidal.
+    if (err instanceof GoogleError || err instanceof HttpError) console.log(`${what} failed from ${address}: ${err.message}`)
+    else console.error(`${what} failed from ${address}:`, err)
+    redirect(res, linking ? '/?google=failed' : '/?signin=failed', cookies)
+  }
+}
+
+/** Google's two routes, which are there only when Google sign-in is set up. */
+function googleRoutes(req, res, route) {
+  if (!config.google) return send(res, 404, { error: 'Not found.' })
+  if (req.method !== 'GET') return send(res, 405, { error: 'Method not allowed.' }, { Allow: 'GET' })
+  if (route === '/start') return googleStart(req, res)
+  if (route === '/callback') return googleCallback(req, res)
+  send(res, 404, { error: 'Not found.' })
 }
 
 /* ---------- The app's API ---------- */
@@ -476,6 +608,7 @@ async function handle(req, res) {
   const { pathname } = new URL(req.url ?? '/', 'http://tidal')
   if (pathname.startsWith('/api/')) return api(req, res, pathname.slice(4))
   if (pathname.startsWith('/internal/')) return internal(req, res, pathname.slice(9))
+  if (pathname.startsWith('/auth/google/')) return googleRoutes(req, res, pathname.slice(12))
   return serveApp(req, res, pathname)
 }
 

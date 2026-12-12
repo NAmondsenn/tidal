@@ -1,13 +1,18 @@
 /**
  * Each account's study state (State in study.mjs), kept as one JSON document per account in the `user_state` table.
  *
- * A state is read from the database once and then kept in memory: every approved account's when the store is made, any
- * other the first time it is asked for. A state is used as it was saved; nothing here fills in or corrects it.
+ * A state is read from the database once and then kept in memory, until the account is forgotten: every approved account's
+ * when the store is made, any other the first time it is asked for. A state is used as it was saved; nothing here fills in
+ * or corrects it.
  *
  * Changes to one account run one at a time, in the order they were asked for, and each is saved before it resolves.
  * Changes to different accounts do not wait for each other. A change that throws leaves the state as it was just before
  * it began, so half of a refused change is never saved later; what had been kept in memory without saving (such as the
  * time of the last activity) stays.
+ *
+ * The callbacks given to change and maybeChange must be synchronous. The store would wait for one that is not, but a
+ * state is also read outside the queue (GET /api/state does) and the server closes the database on shutdown without
+ * waiting, and both count on a change being done, and saved, in one go.
  */
 
 /**
@@ -18,6 +23,7 @@
  *   change<T>(userId: string, fn: (s: object) => T): Promise<T>,
  *   maybeChange<T>(userId: string, fn: (s: object) => { changed: boolean, value?: T }): Promise<T>,
  *   forEach(fn: (userId: string, s: object) => void): void,
+ *   forget(userId: string): void,
  * }}
  */
 export function createStore(db) {
@@ -88,6 +94,16 @@ export function createStore(db) {
     /** Calls fn(userId, s) for every state in memory: every approved account's, and any read or made since. */
     forEach(fn) {
       for (const [userId, s] of states) fn(userId, s)
+    },
+
+    /**
+     * Lets go of an account that has been deleted or declined: its state leaves memory (so forEach no longer visits it)
+     * and so does its queue, since nothing waiting on it matters now. The saved state is not touched; if the account is
+     * still in the database, get reads it again.
+     */
+    forget(userId) {
+      states.delete(userId)
+      queues.delete(userId)
     },
   }
 }

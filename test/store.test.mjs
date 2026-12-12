@@ -84,6 +84,32 @@ test('a change that throws leaves the state as it was before it began, unsaved a
   assert.equal(after.settings.appearance, 'dark'); assert.equal(after.timer.lastActivity, 5000)
 })
 
+test("forget drops an account's state from memory: forEach no longer visits it, and get reads it from the database again", async () => {
+  const db = freshDatabase(); const store = createStore(db)
+  const sam = account(db, store, 'sam'), alex = account(db, store, 'alex')
+  const kept = store.get(sam)
+  store.forget(sam)
+  const seen = []
+  store.forEach((userId) => seen.push(userId))
+  assert.deepEqual(seen, [alex])
+  const again = store.get(sam)
+  assert.notEqual(again, kept, 'read again, not the copy that was kept'); assert.equal(again.rev, 0)
+  await store.change(sam, (s) => { s.settings.dailyGoalMins = 90 })
+  assert.equal(saved(db, sam).state.settings.dailyGoalMins, 90, 'changes carry on after it')
+})
+
+test('forget on an account that has been deleted leaves nothing of it in memory, and an account it does not know is no trouble', () => {
+  const db = freshDatabase(); const store = createStore(db); const id = account(db, store, 'sam')
+  db.prepare('DELETE FROM users WHERE id = ?').run(id) // its saved state goes with it
+  assert.ok(store.get(id), 'the copy in memory outlives the account until it is forgotten')
+  store.forget(id)
+  assert.equal(store.get(id), null)
+  const seen = []
+  store.forEach((userId) => seen.push(userId))
+  assert.deepEqual(seen, [])
+  store.forget('nobody')
+})
+
 test('a new store reads every approved account\'s state for forEach, and any other state only when asked', () => {
   const db = freshDatabase(); const earlier = createStore(db)
   const sam = account(db, earlier, 'sam')

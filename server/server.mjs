@@ -4,7 +4,8 @@
  *
  * Serves the app and keeps each account's study data: subjects, exams and coursework, study sessions, the timer and the
  * settings (the logic is in study.mjs, each account's data in store.mjs). People sign up with a username and a password,
- * and wait until the admin approves them. The first start makes the admin's account and gives it the data the earlier
+ * and wait until the admin approves them; the admin's own routes (/api/admin) approve and decline them, reset passwords,
+ * delete accounts and set the account limit. The first start makes the admin's account and gives it the data the earlier
  * Tidal kept in tidal.json. Notes (notebooks) and GetFlashed (top-level decks) keep their own lists in step with the
  * admin's subjects through /internal/reconcile; GetFlashed does the same for exams through /internal/exams/flashcards.
  *
@@ -19,12 +20,14 @@ import path from 'node:path'
 import crypto from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 import { loadConfig } from './config.mjs'
-import { openDatabase, inTransaction, setSetting } from './db.mjs'
+import { openDatabase, inTransaction, getSetting, setSetting } from './db.mjs'
 import { fail } from './errors.mjs'
 import { send, readJson, cookieValue, setCookie, addressOf, SECURITY_HEADERS, CONTENT_SECURITY_POLICY } from './http.mjs'
 import { checkPassword, hashPassword, verifyPassword } from './passwords.mjs'
-import { createUser, findUser, findUserByUsername, passwordHashOf } from './accounts.mjs'
-import { SESSION_DAYS, startSession, sessionUser, endSession } from './login-sessions.mjs'
+import {
+  createUser, findUser, findUserByUsername, passwordHashOf, listUsers, setStatus, deleteUser, setPasswordHash, accountLimit, setAccountLimit,
+} from './accounts.mjs'
+import { SESSION_DAYS, startSession, sessionUser, endSession, endAllSessions } from './login-sessions.mjs'
 import { createLockout } from './limits.mjs'
 import { createStore } from './store.mjs'
 import {
@@ -101,9 +104,11 @@ function readEarlierData() {
 
 /* ---------- Pausing when idle ---------- */
 
-// Every 20 seconds, any timer from Notes or GetFlashed that has gone idle is paused (see pauseIfIdle in study.mjs).
+// Every 20 seconds, any timer from Notes or GetFlashed that has gone idle is paused (see pauseIfIdle in study.mjs). Only a
+// running timer that was started from one of those apps can go idle, so a change is queued for those accounts alone.
 setInterval(() => {
-  store.forEach((userId) => {
+  store.forEach((userId, { timer }) => {
+    if (!timer.active || timer.paused || !APPS.includes(timer.source)) return
     store.maybeChange(userId, (s) => {
       const paused = pauseIfIdle(s, Date.now())
       return { changed: paused, value: paused ? s.settings.autoPauseMins : 0 }
@@ -184,6 +189,12 @@ async function api(req, res, route) {
     return send(res, 200, { ok: true }, { 'Set-Cookie': setCookie(req, COOKIE, '', 0) })
   }
 
+  // The admin's own routes. Anyone else, of any status, is told so here, before the study data's checks below.
+  if (route.startsWith('/admin/')) {
+    if (user.role !== 'admin') fail(403, 'Only the admin can do that.')
+    return adminRoutes(req, res, route)
+  }
+
   // The rest is the account's own study data, which only an approved account has.
   if (user.status === 'pending') fail(403, 'Waiting for approval.', { status: 'pending' })
   if (user.status !== 'approved') fail(403, 'This account was not approved.', { status: 'declined' })
@@ -233,6 +244,90 @@ async function api(req, res, route) {
   }
   if (route === '/sessions' && method === 'DELETE') {
     return change(req, res, id, (s) => clearSessions(s))
+  }
+  send(res, 404, { error: 'Not found.' })
+}
+
+/* ---------- The admin's API ---------- */
+
+// The one route that approves and the one that declines each set one status; a request never says which to set.
+const STATUS_OF = { approve: 'approved', decline: 'declined' }
+// Whether the admin's hand-added sessions count (text, 'true' unless saved as 'false'); Part 3's island progress reads it.
+const MANUAL_COUNTS = 'admin_manual_counts'
+
+/** Every account, the admin first, each with the seconds it has studied in all, and the account limit. */
+function listAccounts() {
+  // Added up from what is saved, so that listing accounts does not bring a declined account's data back into memory.
+  const totals = new Map(db.prepare(`
+    SELECT user_state.user_id AS id, SUM(json_extract(session.value, '$.duration')) AS secs
+    FROM user_state, json_each(user_state.json, '$.sessions') AS session
+    GROUP BY user_state.user_id
+  `).all().map((row) => [row.id, row.secs]))
+  return { accounts: listUsers(db).map((user) => ({ ...user, totalSecs: totals.get(user.id) ?? 0 })), accountLimit: accountLimit(db) }
+}
+
+/**
+ * Approves or declines an account, never the admin's own. Approving gives an account that has no study data its empty
+ * state, together with the new status. Declining lets go of the account's data in memory; it stays saved.
+ */
+function changeStatus(id, status) {
+  if (findUser(db, id)?.role === 'admin') fail(403, "The admin account can't be changed.")
+  const now = Date.now()
+  inTransaction(db, () => {
+    setStatus(db, id, status, now)
+    if (status === 'approved' && !store.get(id)) store.create(id, emptyState(now))
+  })
+  if (status === 'declined') store.forget(id)
+  return findUser(db, id)
+}
+
+/** Gives an account a temporary password, which only this reply shows, and signs the account out everywhere. */
+async function resetPassword(id) {
+  const temporaryPassword = crypto.randomBytes(12).toString('base64url')
+  const passwordHash = await hashPassword(temporaryPassword)
+  inTransaction(db, () => {
+    setPasswordHash(db, id, passwordHash)
+    endAllSessions(db, id)
+  })
+  return temporaryPassword
+}
+
+/** Deletes an account (never the admin's); its data and sign-ins go with it. */
+function removeAccount(id) {
+  deleteUser(db, id)
+  store.forget(id)
+}
+
+const adminConfig = () => ({ accountLimit: accountLimit(db), adminHandAddedCount: getSetting(db, MANUAL_COUNTS, 'true') !== 'false' })
+
+/** Changes the account limit and/or whether the admin's hand-added sessions count. Both are checked before either is saved. */
+async function changeConfig(req) {
+  const body = (await readJson(req, 10_000)) ?? {}
+  const { accountLimit: limit, adminHandAddedCount: counts } = body
+  if (counts !== undefined && typeof counts !== 'boolean') fail(400, 'Turn counting hand-added sessions on or off.')
+  inTransaction(db, () => {
+    if (limit !== undefined) setAccountLimit(db, limit)
+    if (counts !== undefined) setSetting(db, MANUAL_COUNTS, String(counts))
+  })
+}
+
+/** Routes for the admin, who has been checked by now. */
+async function adminRoutes(req, res, route) {
+  const method = req.method
+  if (route === '/admin/accounts' && method === 'GET') return send(res, 200, listAccounts())
+  const statusRoute = route.match(/^\/admin\/accounts\/([\w-]{1,100})\/(approve|decline)$/)
+  if (statusRoute && method === 'POST') return send(res, 200, { account: changeStatus(statusRoute[1], STATUS_OF[statusRoute[2]]) })
+  const resetRoute = route.match(/^\/admin\/accounts\/([\w-]{1,100})\/reset-password$/)
+  if (resetRoute && method === 'POST') return send(res, 200, { temporaryPassword: await resetPassword(resetRoute[1]) })
+  const accountRoute = route.match(/^\/admin\/accounts\/([\w-]{1,100})$/)
+  if (accountRoute && method === 'DELETE') {
+    removeAccount(accountRoute[1])
+    return send(res, 200, { ok: true })
+  }
+  if (route === '/admin/config' && method === 'GET') return send(res, 200, adminConfig())
+  if (route === '/admin/config' && method === 'PATCH') {
+    await changeConfig(req)
+    return send(res, 200, adminConfig())
   }
   send(res, 404, { error: 'Not found.' })
 }

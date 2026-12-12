@@ -135,5 +135,15 @@ export async function startServer({ seed, env } = {}) {
   /** Signed-in call to /api as the admin; returns { status, body }. */
   const api = (method, route, body) => apiAs(cookie, method, route, body)
 
-  return { base, dir, cookie, post, signup, api, apiAs, internal, exams, readState, readStateText, restart, stop }
+  /** Signs up, has the admin approve the account, and returns { id, cookie } for it. */
+  async function approved(name, password = 'sam-password-1') {
+    const signedUp = await signup(name, password)
+    if (signedUp.status !== 200) throw new Error(`signing up ${name} failed: ${signedUp.status} ${JSON.stringify(signedUp.body)}`)
+    const { id } = signedUp.body.user
+    const approval = await api('POST', `/admin/accounts/${id}/approve`, {})
+    if (approval.status !== 200) throw new Error(`approving ${name} failed: ${approval.status} ${JSON.stringify(approval.body)}`)
+    return { id, cookie: signedUp.cookie }
+  }
+
+  return { base, dir, cookie, post, signup, approved, api, apiAs, internal, exams, readState, readStateText, restart, stop }
 }

@@ -10,7 +10,9 @@ Wants=network-online.target
 User=tidal
 Group=tidal
 WorkingDirectory=/opt/tidal
-# Holds TIDAL_PASSWORD and TIDAL_SYNC_KEY. Keep it readable by root only.
+# The secrets and the addresses that differ from one machine to the next are in /etc/tidal.env, not here: TIDAL_PASSWORD (the
+# admin's password, read on the first start only), TIDAL_SYNC_KEY, TIDAL_GOOGLE_CLIENT_ID, TIDAL_GOOGLE_CLIENT_SECRET,
+# TIDAL_NTFY_URL, TIDAL_NTFY_TOKEN, TIDAL_PUBLIC_URL and FLASHCARDS_PUBLIC_URL. Keep that file readable by root only.
 EnvironmentFile=/etc/tidal.env
 Environment=TIDAL_DATA=/var/lib/tidal
 Environment=PORT=8790

@@ -1,8 +1,8 @@
 # Tidal
 
-A study tracker. It times your study by subject, adds each day and week up against a daily goal, and grows an island for every week you study. It runs in any browser from a small Node server you run yourself, with no build step and no dependencies.
+A study tracker. It times your study by subject, adds each day and week up against a daily goal, and grows an island for every week you study. It runs in any browser from a small Node server you run yourself, with no build step and no dependencies. Anyone can sign up for an account, and the admin approves each one.
 
-Tidal is one of three study apps. It holds the master list of subjects and of exams and coursework. Notes (the `notes` repo) and GetFlashed (the `getflashed` repo) keep their folders and decks in step with it, can run its timer, and read its daily goal and Studying? settings.
+Tidal is one of three study apps. It holds the master list of subjects and of exams and coursework. Notes (the `notes` repo) and GetFlashed (the `getflashed` repo) keep their folders and decks in step with it, can run its timer, and read its daily goal and Studying? settings. They work on the admin's account.
 
 ## What it does
 
@@ -18,17 +18,80 @@ Tidal is one of three study apps. It holds the master list of subjects and of ex
 - **The Studying? question**: with the timer off, steady work in Notes or GetFlashed makes a small card there offer to start it. Tidal keeps the settings (on or off, and after 1, 2, 3, 5 or 10 minutes; 2 to begin with). *Not now*, in any of them, stops all of them asking for 30 minutes.
 - **Subjects stay in step**: each subject is a top-level folder in Notes and a top-level deck in GetFlashed. Add, rename or recolour one in any of the three and the others follow on their next sync. A subject deleted in Tidal is removed from the others too, though an app may keep a folder or deck that still has content.
 
-One password protects everything. Every device signs in once, and changing the password signs all of them out.
+Every account has its own subjects, sessions, exams, settings and timer. A device signs in once and stays signed in until it has gone unused for 90 days.
+
+## Accounts
+
+People sign up with a username and a password, or with Google (see "Google sign-in"), and every new account waits until the admin approves it. The page so far has the sign-in form (username and password) and a waiting message. The rest of this section is in the server already, through the routes named here, and the page does not show it yet.
+
+### Signing up and signing in
+
+- **Usernames and passwords**: a username is 3 to 24 letters, digits, `.`, `_` or `-`, and `Sam` and `sam` are the same one. A password is 8 to 200 characters and is kept only as a scrypt hash. A display name (1 to 60 characters) can be given too. Without one it is the username.
+- **Waiting for approval**: signing up (`POST /api/signup`) signs the new account in, but its study data stays closed (`Waiting for approval.`) until the admin approves it. The very next request after that gets the data, with no sign-out.
+- **Declined**: a declined account can't sign in or use its data (`This account was not approved.`). It is kept, so the same username or Google account can't sign up again, and only the admin can delete it.
+- **The account limit**: 100 accounts that are waiting or approved, the admin's included. The admin can change it, from 1 to 1000. At the limit, sign-ups answer `Sign-ups are closed for now.`
+- **Staying signed in**: signing in (`POST /api/login`) sets the cookie `tidal`, which scripts can't read (`HttpOnly`, `SameSite=Lax`, and `Secure` behind HTTPS). It lasts 90 days from the last use.
+- **Wrong passwords**: from the fifth wrong one in 15 minutes from one address, or the tenth in a day for one username, a sign-in has to wait a minute, and each wrong one after that doubles the wait, up to an hour. Checking the current password, when you change your password or take Google off, counts the same way. The waits are kept in memory, so a restart ends them. Sign-ups are limited to five an hour from one address (those with Google are not).
+
+### The admin
+
+The admin is the account the first start makes (see "First start"). The admin panel is the routes under `/api/admin/`, for the admin only:
+
+- the list of accounts, the admin first: each one's status, how it signs in (password, Google or both), when it was made and last used, and how long it has studied
+- approve or decline an account (a declined one can be approved later)
+- reset a password: it gives a temporary password, shown once in the reply, and signs that account out everywhere. The person can sign in with it straight away.
+- delete an account, with its data and its sign-ins
+- the account limit, and a switch for whether the admin's hand-added sessions count towards island progress (on to begin with; it is saved, and nothing uses it yet)
+
+The admin's own account can't be approved, declined, reset or deleted there. Its password is changed through its own account (`PATCH /api/me`), or with `tidal-set-password` if it is forgotten.
+
+### The public preview
+
+`GET /api/preview` needs no sign-in. It shows the admin's numbers and nothing else: today's study, this week day by day (Monday to Sunday) with how many of those days met the goal, the streak, the weeks active, the total, and the daily goal. It never sends subjects, exams, sessions, the timer or any setting but the goal. A session counts on the day it started, days run by `TIDAL_TIME_ZONE`, and a timer that is running counts once it stops.
+
+### Your own account
+
+Anyone signed in, waiting or approved, can look after their own account (`/api/me`):
+
+- change the display name, and the email address (up to 200 characters; blank removes it)
+- change the password, with the current one. That signs the account's other devices out; this one stays signed in.
+- delete the account, by typing its username to confirm. Its data and sign-ins go with it. The admin's account can't be deleted.
+- link a Google account (`/auth/google/start?link=1`), or take it off (`DELETE /api/me/google`)
+
+So that a stolen sign-in can't take an account over:
+
+- a first password, for an account that signs in with Google alone, needs a Google sign-in from the last 10 minutes
+- linking Google needs a sign-in (by password or by Google) from the last 10 minutes, and an account holds one Google account only
+- taking Google off needs the current password, so the account has to have a password first. It signs the other devices out too.
+- a declined account can't change or delete itself. The admin can still delete it.
+
+### Google sign-in
+
+It is off until it is set up. In the Google Cloud console, make an OAuth client of the type *Web application* and register `<TIDAL_PUBLIC_URL>/auth/google/callback` as its authorised redirect URI. Then set `TIDAL_GOOGLE_CLIENT_ID`, `TIDAL_GOOGLE_CLIENT_SECRET` and `TIDAL_PUBLIC_URL` (Google needs the public address) and restart Tidal. Setting the id or the secret means setting all three, or Tidal stops and says so. Tidal asks Google for the `openid email profile` scopes and no more.
+
+- `GET /auth/google/start` sends the browser to Google to choose an account. Google sends it back to `/auth/google/callback`, and the browser goes on to `/`. When something is wrong it goes to `/?signin=failed` instead (`/?signin=declined` for a declined account, `/?signin=closed` when sign-ups are closed), and `journalctl -u tidal` has the reason. Linking ends at `/?google=linked` or `/?google=failed`, or at `/?google=stale` straight away, without going to Google, when the sign-in is more than 10 minutes old.
+- A Google account Tidal hasn't seen always gets a new waiting account, never an existing one matched by email address. Its username comes from the start of its email address (with digits added if that is taken) and its display name from its Google name. Its email address is kept only when Google says it has checked it.
+- A sign-in with Google has to be finished within 10 minutes (`TIDAL_GOOGLE_FLOW_MS`).
+
+### Sign-up notifications
+
+Set `TIDAL_NTFY_URL` to an ntfy topic address and every new sign-up, by password or by Google, sends a notification there: *New Tidal sign-up*, with who it is and how they signed up. With `TIDAL_PUBLIC_URL` set, tapping it opens `/#admin`. If that ntfy server needs a token, set `TIDAL_NTFY_TOKEN`. A sign-up never waits for ntfy, and Tidal gives up on it after 5 seconds. When a notification fails, the log says `Could not send the sign-up notification` and why, never the address or the token.
+
+### First start
+
+The first time Tidal starts with no admin account, it makes one, with the username `TIDAL_ADMIN_USERNAME` (`nathaniel`) and the password `TIDAL_PASSWORD`. The password has to be set (8 to 200 characters), or Tidal stops and says so. If `tidal.json` is in the data folder, it is imported into the admin account (its subjects, sessions, exams, settings and timer), and the log says `Imported tidal.json into the admin account.` Tidal never writes or deletes `tidal.json` or `auth.json`, so they stay as the backup from before. The old sign-ins in `auth.json` are not carried over: every device signs in again, now with the username too.
+
+After that first start `TIDAL_PASSWORD` is not read, so changing it changes nothing. A password is changed through the account's own routes, by the admin's reset, or, for a forgotten admin password, with `tidal-set-password` (see "Looking after it").
 
 ## Run it on this computer
 
-You need Node 18 or newer (`package.json` says so under `engines`). There is nothing to install.
+You need Node 22.13 or newer (`package.json` says so under `engines`; Tidal keeps its data in the SQLite that Node has built in from that version). There is nothing to install.
 
 ```bash
 TIDAL_PASSWORD="a test password" npm start
 ```
 
-Then open http://127.0.0.1:8790. Data goes to `data/` in this folder, which git ignores. To try syncing with Notes or GetFlashed, also set `TIDAL_SYNC_KEY` (32 or more characters); without it, syncing is off.
+Then open http://127.0.0.1:8790 and sign in as `nathaniel` with that password. Only the first start reads the password. Data goes to `data/` in this folder, which git ignores (the database is `data/tidal.db`). To try syncing with Notes or GetFlashed, also set `TIDAL_SYNC_KEY` (32 or more characters); without it, syncing is off.
 
 ## Tests
 
@@ -36,19 +99,26 @@ Then open http://127.0.0.1:8790. Data goes to `data/` in this folder, which git 
 npm test
 ```
 
-runs `test/*.test.mjs` with Node's own test runner. The tests start the real server on a free port with temporary data. GitHub runs the same on every push, from `.github/workflows/checks.yml`.
+runs `test/*.test.mjs` with Node's own test runner, one file at a time. The tests start the real server on a free port with temporary data. On Node 22 each test process prints one warning that SQLite is experimental, which is expected. GitHub runs the same on every push, from `.github/workflows/checks.yml`.
 
 ## Settings
 
-The server reads these environment variables:
+The server reads these environment variables. An empty one counts as not set, and an address loses any `/` at its end.
 
 | Setting | Default | What it is |
 | --- | --- | --- |
-| `TIDAL_PASSWORD` | none | **Required.** The sign-in password, 8 or more characters. |
+| `TIDAL_PASSWORD` | none | **Needed on the first start only.** The admin's password, 8 to 200 characters, for the admin account that start makes (see "First start"). Later starts ignore it, so you can delete it once Tidal has started. |
+| `TIDAL_ADMIN_USERNAME` | `nathaniel` | The admin's username (3 to 24 letters, digits, `.`, `_` or `-`), used on that first start. |
 | `TIDAL_SYNC_KEY` | none | The key Notes and GetFlashed use to talk to Tidal, 32 or more characters. Without it syncing is off. |
-| `TIDAL_PUBLIC_URL` | none | Tidal's public address, for the *Open Tidal* links in the other apps. |
+| `TIDAL_PUBLIC_URL` | none | Tidal's public address, for the *Open Tidal* links in the other apps, Google's redirect address and the link in the sign-up notification. |
 | `FLASHCARDS_PUBLIC_URL` | none | GetFlashed's public address, so Notes can link a subject to its deck. |
-| `TIDAL_DATA` | `data/` here | Where data is kept. |
+| `TIDAL_TIME_ZONE` | `Europe/London` | The time zone that decides where a day starts and ends in the public preview, as a name such as `Europe/London`. |
+| `TIDAL_GOOGLE_CLIENT_ID` and `TIDAL_GOOGLE_CLIENT_SECRET` | none | They turn on Google sign-in (see "Google sign-in"). Set both, and `TIDAL_PUBLIC_URL` too, or Tidal won't start. |
+| `TIDAL_GOOGLE_FLOW_MS` | `600000` | How long a sign-in with Google may take, in milliseconds (10 minutes). |
+| `TIDAL_GOOGLE_AUTH_URL`, `TIDAL_GOOGLE_TOKEN_URL` and `TIDAL_GOOGLE_CERTS_URL` | Google's own | Where Tidal talks to Google. Only the tests change them, to point at a stand-in. |
+| `TIDAL_NTFY_URL` | none | An ntfy topic address. Each new sign-up sends a notification there. |
+| `TIDAL_NTFY_TOKEN` | none | The access token, if that ntfy server asks for one. It does nothing without `TIDAL_NTFY_URL`. |
+| `TIDAL_DATA` | `data/` here | Where data is kept: `tidal.db` is there. |
 | `PORT` | `8790` | The port to listen on. |
 | `HOST` | `127.0.0.1` | The address to listen on. |
 
@@ -58,7 +128,7 @@ These steps make Tidal a systemd service in the `websites` container, as root th
 
 ### 1. Node 24 in `/opt/node24`
 
-Tidal runs on Node 18 or newer, but the unit (`deploy/tidal.service`) starts `/opt/node24/bin/node`, so put Node 24 there. These commands install 24.22.0, the version running now; for another 24.x change the version in each name.
+Tidal needs Node 22.13 or newer, and the unit (`deploy/tidal.service`) starts `/opt/node24/bin/node`, so put Node 24 there. These commands install 24.22.0, the version running now; for another 24.x change the version in each name.
 
 ```bash
 apt update && apt install -y curl xz-utils
@@ -89,14 +159,20 @@ tar -czf - index.html icon.svg server deploy package.json | ssh websites 'mkdir 
 install -m 600 /dev/null /etc/tidal.env && printf 'TIDAL_SYNC_KEY=%s\n' "$(openssl rand -hex 24)" >> /etc/tidal.env
 ```
 
-Then, if you want the *Open Tidal* links and the Flashcards row in Notes, add Tidal's and GetFlashed's public addresses with an editor, one per line:
+Then add the admin's password for the first start, with an editor. Put it in double quotes, and leave `"` and `\` out of it:
+
+```
+TIDAL_PASSWORD="<the admin's password, 8 to 200 characters>"
+```
+
+If you want the *Open Tidal* links and the Flashcards row in Notes, add Tidal's and GetFlashed's public addresses the same way, one per line:
 
 ```
 TIDAL_PUBLIC_URL=https://<Tidal's public address>
 FLASHCARDS_PUBLIC_URL=https://<GetFlashed's public address>
 ```
 
-The password goes in next, by the script.
+Google sign-in and the sign-up notifications are set in the same file (see "Accounts").
 
 ### 4. The unit and the password script
 
@@ -109,10 +185,12 @@ install -m 755 /opt/tidal/deploy/tidal-set-password /usr/local/bin/
 ```
 
 ```bash
-tidal-set-password
+systemctl enable --now tidal
 ```
 
-The script asks for the password twice (without showing it), keeps the other lines of `/etc/tidal.env`, starts Tidal and makes it start on boot. It can be run again whenever you want a new password: that restarts Tidal and signs every device out. `systemctl status tidal` should then show it running, and `journalctl -u tidal` should say `Tidal is running on http://127.0.0.1:8790`.
+That starts Tidal now and on every boot. The first start makes the admin account (see "First start"). `systemctl status tidal` should show it running, and `journalctl -u tidal` should say `Tidal is running on http://127.0.0.1:8790`. Then delete the `TIDAL_PASSWORD` line from `/etc/tidal.env`: Tidal does not read it again.
+
+`tidal-set-password` is for later: it gives an account a new password, which is the way back when the admin forgets theirs (see "Looking after it").
 
 ### 5. The tunnel
 
@@ -124,13 +202,15 @@ Give both the same key, and Tidal's address as they reach it: `TIDAL_URL=http://
 
 ### Looking after it
 
-- **Back up** `/var/lib/tidal`. `tidal.json` is everything you have recorded (subjects, sessions, exams, settings and the timer); `auth.json` is the sign-in state, and without it every device simply signs in again.
+- **Back up** `/var/lib/tidal`. `tidal.db` is everything you have recorded: the accounts, their sign-ins, and each account's subjects, sessions, exams, settings and timer. While Tidal runs, its newest changes sit in `tidal.db-wal` beside it, so for a copy by hand stop Tidal first (`tidal.db` is then whole). `tidal.json` and `auth.json` are what the earlier Tidal kept. Tidal never writes or deletes them, so they stay as the copy from before the first start.
 - **Update**: on the home server, `./deploy.sh tidal` in the private `study-bench` repo backs up `/opt/tidal`, copies `index.html`, `icon.svg`, `server`, `deploy` and `package.json` across, checks the server file, and prints the restart and rollback commands. It never restarts Tidal, so finish with `systemctl restart tidal`. `./deploy.sh tidal --dry-run` lists what it would copy and changes nothing. The page is read from disk on every request, so a new `index.html` is live as soon as it is copied, before the restart. Neither a hand copy nor `deploy.sh` installs the unit or `tidal-set-password` for you: if either changed, repeat its install line from step 4 (and run `systemctl daemon-reload` after the unit).
+- **From the single-password Tidal**: update as above and restart. The first start makes the admin account (`nathaniel`, with the `TIDAL_PASSWORD` already in `/etc/tidal.env`) and imports `tidal.json`; see "First start". Every device signs in again, now with the username. Then delete the `TIDAL_PASSWORD` line.
+- **A forgotten password**: run `tidal-set-password` as root, in a terminal on the server. It asks for the username and the new password twice (without showing it), changes the password in `tidal.db`, signs that account out on every device, and restarts Tidal, which also ends any lockout for wrong passwords. Then it says whether Tidal came back. It works for any account, so it is the way back when the admin forgets their own password: the admin panel can't reset that one.
 - **Logs**: `journalctl -u tidal`.
 
 ## How the other apps talk to Tidal
 
-Notes and GetFlashed call `/internal/*` with `Authorization: Bearer <TIDAL_SYNC_KEY>`. Without a key set on the server these answer 503, and with the wrong key, 401.
+Notes and GetFlashed call `/internal/*` with `Authorization: Bearer <TIDAL_SYNC_KEY>`. Without a key set on the server these answer 503, and with the wrong key, 401. They work on the admin's account.
 
 | Route | What it does |
 | --- | --- |
@@ -139,7 +219,7 @@ Notes and GetFlashed call `/internal/*` with `Authorization: Bearer <TIDAL_SYNC_
 | `POST /internal/reconcile/notes` and `/internal/reconcile/flashcards` | Bring the app's folders or decks in step with the subjects. The reply lists what the app must create, update and remove. |
 | `POST /internal/exams/flashcards` | Brings GetFlashed's exams and coursework in step with Tidal's list, newest change winning. Deleted entries are remembered for 90 days so a sync cannot bring them back. |
 
-The page itself uses `/api/*`, which needs the sign-in cookie.
+The page itself uses `/api/*`, which needs the sign-in cookie, apart from signing up (`POST /api/signup`), signing in (`POST /api/login`) and the public `GET /api/preview`.
 
 ## Project layout
 
@@ -147,8 +227,10 @@ The page itself uses `/api/*`, which needs the sign-in cookie.
 | --- | --- |
 | `index.html` | The whole app: page, styles and script in one file |
 | `icon.svg` | The icon |
-| `server/server.mjs` | The server: sign-in, the API, the sync routes, and the page |
+| `server/server.mjs` | The server: the routes, the first start, the sync routes, and the page |
+| `server/*.mjs` | Its parts: the settings, the database, accounts, passwords, sign-ins, the limits, Google sign-in, the sign-up notification, the preview's sums, each account's saved data and the study logic |
 | `test/` | The tests |
 | `deploy/tidal.service` | systemd unit |
-| `deploy/tidal-set-password` | Sets or changes the sign-in password and restarts Tidal |
+| `deploy/tidal-set-password` | Gives an account a new password (the way back when the admin forgets theirs) and restarts Tidal |
+| `deploy/set-password.mjs` | What that script runs: it changes the password in `tidal.db` and signs the account out everywhere |
 | `.github/workflows/checks.yml` | The checks GitHub runs on every push |

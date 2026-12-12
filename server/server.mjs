@@ -9,8 +9,10 @@
  * admin's own routes (/api/admin) approve and decline them, reset passwords, delete accounts and set the account limit.
  * Wrong passwords lock an address or a username out for a while, and sign-ups are limited per address (those with Google
  * are not) and stop at the account limit. The first start makes the admin's account and gives it the data the earlier
- * Tidal kept in tidal.json. Notes (notebooks) and GetFlashed (top-level decks) keep their own lists in step with the
- * admin's subjects through /internal/reconcile; GetFlashed does the same for exams through /internal/exams/flashcards.
+ * Tidal kept in tidal.json. Visitors who aren't signed in see the admin's numbers (today, this week, the streak and the
+ * total, nothing private) from /api/preview (worked out in stats.mjs). Notes (notebooks) and GetFlashed (top-level decks)
+ * keep their own lists in step with the admin's subjects through /internal/reconcile; GetFlashed does the same for exams
+ * through /internal/exams/flashcards.
  *
  * No dependencies beyond Node 22.13+. The settings are environment variables, listed in config.mjs. The data is one
  * SQLite file, tidal.db, in TIDAL_DATA; tidal.json is read on the first start and never written, and auth.json is left
@@ -35,6 +37,7 @@ import { GoogleError, newPkce, startUrl, exchangeCode, verifyIdToken, signFlow, 
 import { SESSION_DAYS, startSession, sessionUser, endSession, endAllSessions } from './login-sessions.mjs'
 import { createLockout, createRateLimit, lockoutMessage } from './limits.mjs'
 import { notifySignup } from './notify.mjs'
+import { previewSummary } from './stats.mjs'
 import { createStore } from './store.mjs'
 import {
   emptyState, normaliseState, addSubject, updateSubject, deleteSubject, reconcile, reconcileExams, createExam, updateExam, deleteExam,
@@ -368,6 +371,13 @@ async function change(req, res, userId, fn) {
   send(res, 200, publicState(store.get(userId), Date.now()))
 }
 
+/** The preview for visitors who aren't signed in: the admin's numbers, with nothing private in them (see stats.mjs). */
+function preview(req, res) {
+  if (req.method !== 'GET') return send(res, 405, { error: 'Method not allowed.' }, { Allow: 'GET' })
+  const now = Date.now()
+  send(res, 200, { preview: previewSummary(store.get(adminId), now, config.timeZone), generatedAt: now })
+}
+
 async function api(req, res, route) {
   const method = req.method
   if (method !== 'GET' && !String(req.headers['content-type'] ?? '').startsWith('application/json')) {
@@ -375,6 +385,7 @@ async function api(req, res, route) {
   }
   if (route === '/signup' && method === 'POST') return signup(req, res)
   if (route === '/login' && method === 'POST') return login(req, res)
+  if (route === '/preview') return preview(req, res)
 
   // Who is signed in is read from the database on every request, so a change of status counts at once.
   const token = cookieValue(req, COOKIE)

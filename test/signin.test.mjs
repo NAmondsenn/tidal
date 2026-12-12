@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { startServer, PASSWORD } from './helpers.mjs'
 
 // The sign-in cookie lasts 90 days, in seconds.
@@ -87,6 +88,17 @@ describe('with the admin signed in', () => {
   test('with no tidal.json the admin starts with nothing', async () => {
     const state = t.readState()
     assert.equal(state.importedAt, null); assert.equal(state.subjects.length, 0); assert.equal(state.sessions.length, 0)
+  })
+
+  test('the first start makes the admin account, and a secret for signing cookies', async () => {
+    const { user } = (await t.api('GET', '/me')).body
+    assert.deepEqual([user.username, user.role, user.status, user.hasPassword], ['nathaniel', 'admin', 'approved', true])
+    const db = new DatabaseSync(path.join(t.dir, 'tidal.db'), { readOnly: true })
+    try {
+      assert.match(db.prepare("SELECT value FROM config WHERE key = 'cookie_secret'").get().value, /^[0-9a-f]{64}$/)
+    } finally {
+      db.close()
+    }
   })
 
   test('a sign-up is told what is wrong, and its words are the waiting message', async () => {

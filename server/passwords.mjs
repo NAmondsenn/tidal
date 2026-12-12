@@ -16,6 +16,9 @@ const COST = { N: 16384, r: 8, p: 1 }
 // These settings use about 16 MB. A stored hash is checked with the settings it carries, so this is the ceiling for any of
 // them: scrypt refuses a hash that asks for more, instead of using up the server's memory on it.
 const MAX_MEMORY = 64 * 1024 * 1024
+// The most work a stored hash may ask for, as N * r * p: four times what the settings above take (4 * 16384 * 8). A hash
+// that asks for more matches nothing, without scrypt being started, so a bad stored hash can't keep the server busy.
+const MAX_WORK = 4 * COST.N * COST.r * COST.p
 
 // scrypt$N$r$p$salt$key: the three settings are whole numbers, the salt and the key are base64url (letters, digits, - and _).
 const STORED_HASH = /^scrypt\$([1-9]\d*)\$([1-9]\d*)\$([1-9]\d*)\$([\w-]+)\$([\w-]+)$/
@@ -40,7 +43,8 @@ export async function hashPassword(password) {
 
 /**
  * Whether `password` is the one `stored` was made from. `stored` is null for an account with no password, which no
- * password matches. Anything that is not a hash made here, or that scrypt cannot run, matches nothing rather than throwing.
+ * password matches. Anything that is not a hash made here (a key that is not 32 bytes, or settings that ask for more than
+ * four times today's work), or that scrypt cannot run, matches nothing rather than throwing.
  * @param {unknown} password
  * @param {string | null} stored
  * @returns {Promise<boolean>}
@@ -51,12 +55,13 @@ export async function verifyPassword(password, stored) {
   if (!parts) return false
   const [, N, r, p, salt, hash] = parts
   const expected = Buffer.from(hash, 'base64url')
-  // A key that decodes to nothing would be matched by every password: scrypt makes an empty key for any of them.
-  if (expected.length === 0) return false
+  // Only a 32-byte key is one made here. A shorter one would be easy to match: one byte is matched by one guess in 256,
+  // and no bytes by every password.
+  if (expected.length !== KEY_BYTES) return false
+  if (Number(N) * Number(r) * Number(p) > MAX_WORK) return false
   let actual
   try {
-    // The key is made as long as the stored one, which is also what timingSafeEqual needs.
-    actual = await scrypt(password, Buffer.from(salt, 'base64url'), expected.length, { N: Number(N), r: Number(r), p: Number(p), maxmem: MAX_MEMORY })
+    actual = await scrypt(password, Buffer.from(salt, 'base64url'), KEY_BYTES, { N: Number(N), r: Number(r), p: Number(p), maxmem: MAX_MEMORY })
   } catch {
     return false // settings scrypt will not run, such as an N that is not a power of two
   }

@@ -458,6 +458,9 @@ export function clearSessions(s) {
  * `source` is the app that started the session ('notes', 'flashcards'; null for Tidal), `detail` what was open there.
  */
 export function timerAction(s, action, subjectId, { source = null, detail = null } = {}, now) {
+  // A missing time (as when the options are left out and the time takes their place) would start a session at no time at
+  // all, or end one with a length of NaN, so it is refused before anything changes.
+  if (!Number.isFinite(now)) throw new TypeError(`Expected a time in milliseconds, but got ${String(now)}.`)
   const t = s.timer
   if (action === 'start') {
     if (t.active) fail(409, 'A session is already running.')

@@ -148,6 +148,17 @@ test('an expired session is deleted when it is looked up, and the instant it end
   assert.ok(sessionUser(db, later, 90 * DAY))
 })
 
+test('a time that is missing or not a number is refused, rather than making a session that never ends', () => {
+  const token = startSession(db, user.id, 0)
+  for (const bad of [undefined, null, NaN, Infinity, '5']) {
+    assert.throws(() => startSession(db, user.id, bad), TypeError, String(bad))
+    assert.throws(() => sessionUser(db, token, bad), TypeError, String(bad))
+  }
+  assert.equal(sessionCount(), 1, 'no session was started')
+  assert.equal(sessionRow(token).expires_at, 90 * DAY, 'and the one there was not moved on')
+  assert.equal(sessionUser(db, token, 90 * DAY), null)
+})
+
 test('deleting an account ends its sessions', () => {
   const token = startSession(db, user.id, 0)
   deleteUser(db, user.id)
@@ -289,6 +300,19 @@ test('housekeeping for keys that have gone quiet never forgets one that is still
   limit.take('first', 0); limit.take('busy', 900)
   limit.take('later', 1000)
   assert.equal(limit.take('busy', 1000), false)
+})
+
+test('a time that is missing or not a number is refused, rather than quietly switching a limit off', () => {
+  const lock = createLockout(), limit = createRateLimit({ windowMs: 1000, max: 1 })
+  for (let i = 0; i < 5; i++) lock.fail('k', 0)
+  limit.take('k', 0)
+  for (const bad of [undefined, null, NaN, Infinity, '0']) {
+    assert.throws(() => lock.fail('k', bad), TypeError, String(bad))
+    assert.throws(() => lock.wait('k', bad), TypeError, String(bad))
+    assert.throws(() => limit.take('k', bad), TypeError, String(bad))
+  }
+  assert.equal(lock.wait('k', 0), 60000, 'the failures counted before are all still there')
+  assert.equal(limit.take('k', 0), false, 'and so is the go')
 })
 
 test('a limiter with a missing or nonsense setting is refused, rather than quietly never limiting', () => {

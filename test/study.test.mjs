@@ -411,6 +411,19 @@ test('a timer starts only on a live subject, and only when none is running', () 
   assert.equal(s.timer.startedAt, 3)
 })
 
+test('a timer action with a time that is missing or not a number is refused, and changes nothing', () => {
+  const { s, subject } = withSubject()
+  for (const bad of [undefined, null, NaN, Infinity, '5']) assert.throws(() => timerAction(s, 'start', subject.id, {}, bad), TypeError, String(bad))
+  assert.equal(s.timer.active, false)
+  timerAction(s, 'start', subject.id, {}, 0)
+  for (const action of ['pause', 'resume', 'stop']) {
+    for (const bad of [undefined, NaN]) assert.throws(() => timerAction(s, action, null, {}, bad), TypeError, `${action} ${bad}`)
+  }
+  // Leaving out the options puts the time where they go, so the time itself is missing.
+  assert.throws(() => timerAction(s, 'stop', null, MIN), TypeError)
+  assert.deepEqual([s.timer.active, s.timer.paused, s.timer.startedAt, s.sessions.length], [true, false, 0, 0])
+})
+
 test('an unknown timer action is refused', () => {
   const s = emptyState(0)
   for (const action of ['dance', undefined, null, '']) assert.throws(() => timerAction(s, action, null, {}, 0), refuse(400, 'Unknown timer action.'))

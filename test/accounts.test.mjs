@@ -87,18 +87,24 @@ test('the password rules accept 8 to 200 characters and refuse anything that is 
 })
 
 test('verifyPassword says no, rather than throwing, to anything that is not a hash it can check', async () => {
-  const [, N, r, p, salt] = (await hashPassword('correct horse')).split('$')
+  const [, N, r, p, salt, key] = (await hashPassword('correct horse')).split('$')
   const lead = `scrypt$${N}$${r}$${p}$${salt}`
+  const zeros = Buffer.alloc(32).toString('base64url')   // a key of the right length that 'correct horse' does not make
+  const firstByte = Buffer.from(key, 'base64url').subarray(0, 1).toString('base64url')
+  // The right key for 'correct horse' with this salt and five times the work (p = 5).
+  const costly = crypto.scryptSync('correct horse', Buffer.from(salt, 'base64url'), 32, { N: 16384, r: 8, p: 5 }).toString('base64url')
   for (const stored of [
     undefined, '', 'plain-text', 'bcrypt$10$abc$def',
     lead, `${lead}$`,                           // the key is missing or empty
     `${lead}$A`,                                // a key that decodes to nothing must never match every password
-    `scrypt$1000$${r}$${p}$${salt}$AAAAAAAA`,   // settings scrypt will not run: 1000 is not a power of two
-    `scrypt$4194304$${r}$${p}$${salt}$AAAAAAAA`, // and this one would need 4 GB
-    `scrypt$0$${r}$${p}$${salt}$AAAAAAAA`, `scrypt$abc$${r}$${p}$${salt}$AAAAAAAA`,
+    `${lead}$${firstByte}`,                     // the right key cut to 1 byte, which one guess in 256 would match: only 32 bytes will do
+    `scrypt$16384$8$5$${salt}$${costly}`,       // right, but N * r * p is over 4 * 16384 * 8, so scrypt is never asked
+    `scrypt$1000$${r}$${p}$${salt}$${zeros}`,   // settings scrypt will not run: 1000 is not a power of two
+    `scrypt$4194304$${r}$${p}$${salt}$${zeros}`, // and this one would need 4 GB
+    `scrypt$0$${r}$${p}$${salt}$${zeros}`, `scrypt$abc$${r}$${p}$${salt}$${zeros}`,
   ]) assert.equal(await verifyPassword('correct horse', stored), false, String(stored))
-  assert.equal(await verifyPassword(undefined, `${lead}$AAAAAAAA`), false)
-  assert.equal(await verifyPassword(12345678, `${lead}$AAAAAAAA`), false)
+  assert.equal(await verifyPassword(undefined, `${lead}$${key}`), false)
+  assert.equal(await verifyPassword(12345678, `${lead}$${key}`), false)
 })
 
 test('a hash made with other settings still checks, because the settings are kept in the hash', async () => {

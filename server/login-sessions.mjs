@@ -21,6 +21,11 @@ const SESSIONS_PER_ACCOUNT = 50
 
 const hashOf = (token) => crypto.createHash('sha256').update(token).digest('hex')
 
+// A time that is missing or not a number would make a session that never ends (nothing is ever later than NaN), so it is refused.
+function requireTime(now) {
+  if (!Number.isFinite(now)) throw new TypeError(`Expected a time in milliseconds, but got ${String(now)}.`)
+}
+
 // Marks an account as last used at `now`, the time the admin's list shows.
 function markSeen(db, userId, now) {
   db.prepare('UPDATE users SET last_seen_at = ? WHERE id = ?').run(now, userId)
@@ -33,6 +38,7 @@ function markSeen(db, userId, now) {
  * @returns {string}
  */
 export function startSession(db, userId, now) {
+  requireTime(now)
   const token = crypto.randomBytes(32).toString('base64url')
   db.prepare(`
     INSERT INTO login_sessions (token_hash, user_id, created_at, last_seen_at, expires_at) VALUES (?, ?, ?, ?, ?)
@@ -55,6 +61,7 @@ export function startSession(db, userId, now) {
  * @returns {import('./accounts.mjs').User | null}
  */
 export function sessionUser(db, token, now) {
+  requireTime(now)
   if (typeof token !== 'string' || token === '') return null
   const tokenHash = hashOf(token)
   const session = db.prepare('SELECT user_id, last_seen_at, expires_at FROM login_sessions WHERE token_hash = ?').get(tokenHash)

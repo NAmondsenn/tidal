@@ -13,6 +13,11 @@ function requireWhole(name, n) {
   if (!Number.isInteger(n) || n < 1) throw new TypeError(`${name} must be a whole number of 1 or more.`)
 }
 
+// So would a time that is missing or not a number (no time is ever inside a window that ends at NaN), so it is refused on every call.
+function requireTime(now) {
+  if (!Number.isFinite(now)) throw new TypeError(`Expected a time in milliseconds, but got ${String(now)}.`)
+}
+
 /**
  * The times at which each key did something, kept for as long as they count. Once a window has gone by, adding a time
  * also forgets the keys that have gone quiet, so a key that never comes back does not stay for ever.
@@ -23,6 +28,7 @@ function createRecentTimes(windowMs) {
 
   // The times for `key` that are still inside the window ending at `now`, oldest first. Older ones are dropped.
   function within(key, now) {
+    requireTime(now)
     const times = (byKey.get(key) ?? []).filter((t) => t > now - windowMs)
     if (times.length) byKey.set(key, times)
     else byKey.delete(key)
@@ -39,6 +45,7 @@ function createRecentTimes(windowMs) {
   return {
     within,
     add(key, now) {
+      requireTime(now)
       sweep(now)
       byKey.set(key, [...within(key, now), now])
     },

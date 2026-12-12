@@ -184,16 +184,27 @@ export function setPasswordHash(db, id, hash) {
 }
 
 /**
+ * Checks the display name and/or the email address that are given, as updateProfile does, and saves nothing: so a request
+ * that changes more than the profile can refuse a bad one before it does anything else.
+ * @returns {{ displayName?: string, email?: string | null }}  the fields that were given, as they would be kept (a blank email is null)
+ */
+export function checkProfile({ displayName, email } = {}) {
+  const checked = {}
+  if (displayName !== undefined) checked.displayName = cleanDisplayName(displayName)
+  if (email !== undefined) checked.email = cleanEmail(email)
+  return checked
+}
+
+/**
  * Changes the display name and/or the email address, whichever are given. A blank email removes it.
  * Both are checked before either is saved.
  * @returns {User}
  */
-export function updateProfile(db, id, { displayName, email } = {}) {
+export function updateProfile(db, id, fields = {}) {
   const user = findUser(db, id)
   if (!user) fail(404, NO_SUCH_ACCOUNT)
-  const newName = displayName === undefined ? user.displayName : cleanDisplayName(displayName)
-  const newEmail = email === undefined ? user.email : cleanEmail(email)
-  db.prepare('UPDATE users SET display_name = ?, email = ? WHERE id = ?').run(newName, newEmail, id)
+  const { displayName = user.displayName, email = user.email } = checkProfile(fields)
+  db.prepare('UPDATE users SET display_name = ?, email = ? WHERE id = ?').run(displayName, email, id)
   return findUser(db, id)
 }
 
@@ -234,4 +245,9 @@ export function linkIdentity(db, userId, provider, subject, email, now) {
   }
   db.prepare('INSERT INTO identities (provider, subject, user_id, email, created_at) VALUES (?, ?, ?, ?, ?)')
     .run(provider, subject, userId, email ?? null, now)
+}
+
+/** Removes every link between an account and the accounts it has at `provider` (it may have more than one). None to remove is no fault. */
+export function unlinkIdentities(db, userId, provider) {
+  db.prepare('DELETE FROM identities WHERE user_id = ? AND provider = ?').run(userId, provider)
 }

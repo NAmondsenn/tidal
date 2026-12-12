@@ -2006,7 +2006,7 @@ function viewSettings() {
         title: 'Clear All Sessions?',
         message: 'Every recorded study session will be permanently removed. This can’t be undone.',
         action: 'Clear',
-        onConfirm: () => mutate('DELETE', '/sessions'),
+        onConfirm: () => mutate('DELETE', '/sessions', { confirm: 'clear' }),
       }) }, 'Clear All Session Data')
     ),
     'Your subjects and settings are kept.'

@@ -9,8 +9,8 @@ import { HttpError, fail } from '../server/errors.mjs'
 import { checkPassword, hashPassword, verifyPassword, DUMMY_HASH } from '../server/passwords.mjs'
 import {
   normaliseUsername, checkNewUser, createUser, findUser, findUserByUsername, passwordHashOf, listUsers, setStatus, deleteUser,
-  setPasswordHash, updateProfile, countActiveAccounts, accountLimit, setAccountLimit, usernameFromEmail,
-  findUserByIdentity, linkIdentity,
+  setPasswordHash, checkProfile, updateProfile, countActiveAccounts, accountLimit, setAccountLimit, usernameFromEmail,
+  findUserByIdentity, linkIdentity, unlinkIdentities,
 } from '../server/accounts.mjs'
 
 // Each test gets a database of its own, in a folder of its own that is removed when the test ends.
@@ -385,6 +385,15 @@ test('usernameFromEmail treats a taken name as taken whatever its case, and alwa
   assert.match(name, /^a{20}\d{2,4}$/); assert.ok(normaliseUsername(name))
 })
 
+test('checkProfile gives the fields that were sent as updateProfile would keep them, and refuses what it would refuse', () => {
+  assert.deepEqual(checkProfile({ displayName: '  Sam K ', email: ' sam@example.com ' }), { displayName: 'Sam K', email: 'sam@example.com' })
+  assert.deepEqual(checkProfile({ email: '  ' }), { email: null }, 'a blank email is the removal of it')
+  assert.deepEqual(checkProfile({ displayName: 'Sam' }), { displayName: 'Sam' }, 'what is not sent is not in it')
+  assert.deepEqual(checkProfile({}), {}); assert.deepEqual(checkProfile(), {})
+  assert.throws(() => checkProfile({ displayName: '' }), refusal(400, 'Use a display name of 1 to 60 characters.'))
+  assert.throws(() => checkProfile({ displayName: 'Sam', email: 'nope' }), refusal(400, "That isn't a valid email address."))
+})
+
 test('usernameFromEmail adds more digits as the shorter ones fill up, and fails only when every choice is taken', () => {
   const insert = db.prepare('INSERT INTO users (id, username, username_key, display_name, role, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
   const take = (name) => insert.run(name, name, name, name, 'user', 'pending', 1)
@@ -434,4 +443,17 @@ test('a Google account links to one account only, and linking it again to the sa
   assert.throws(() => linkIdentity(db, kim.id, 'google', 'g-1', null, 7), refusal(409, 'That Google account is already linked to another account.'))
   assert.equal(findUserByIdentity(db, 'google', 'g-1').id, sam.id); assert.equal(findUser(db, kim.id).hasGoogle, false)
   assert.equal(db.prepare('SELECT COUNT(*) AS n FROM identities').get().n, 1)
+})
+
+test('unlinkIdentities takes the links an account has to one provider, and nobody else\'s or another provider\'s', () => {
+  const sam = createUser(db, { username: 'sam', now: 1 }), kim = createUser(db, { username: 'kim', now: 1 })
+  linkIdentity(db, sam.id, 'google', 'g-1', null, 2); linkIdentity(db, sam.id, 'google', 'g-2', null, 3); linkIdentity(db, sam.id, 'other-provider', 'o-1', null, 4)
+  linkIdentity(db, kim.id, 'google', 'g-3', null, 5)
+  unlinkIdentities(db, sam.id, 'google')
+  assert.equal(findUser(db, sam.id).hasGoogle, false)
+  assert.equal(findUserByIdentity(db, 'google', 'g-1'), null); assert.equal(findUserByIdentity(db, 'google', 'g-2'), null)
+  assert.equal(findUserByIdentity(db, 'other-provider', 'o-1').id, sam.id); assert.equal(findUserByIdentity(db, 'google', 'g-3').id, kim.id)
+  unlinkIdentities(db, sam.id, 'google')   // none left: no harm
+  linkIdentity(db, kim.id, 'google', 'g-1', null, 6)   // the Google account that was let go can be linked again
+  assert.equal(findUserByIdentity(db, 'google', 'g-1').id, kim.id)
 })

@@ -7,12 +7,13 @@
  * or with Google (/auth/google, which also links Google to an account; the checks are in google.mjs), and wait until
  * the admin approves them, each new account sending the admin's phone a notification through ntfy (notify.mjs); the
  * admin's own routes (/api/admin) approve and decline them, reset passwords, delete accounts and set the account limit.
- * Wrong passwords lock an address or a username out for a while, and sign-ups are limited per address (those with Google
- * are not) and stop at the account limit. The first start makes the admin's account and gives it the data the earlier
- * Tidal kept in tidal.json. Visitors who aren't signed in see the admin's numbers (today, this week, the streak and the
- * total, nothing private) from /api/preview (worked out in stats.mjs). Notes (notebooks) and GetFlashed (top-level decks)
- * keep their own lists in step with the admin's subjects through /internal/reconcile; GetFlashed does the same for exams
- * through /internal/exams/flashcards.
+ * Each person can change their own name, email address and password, take Google off, or delete their account (/api/me).
+ * Wrong passwords lock an address or a username out for a while (a wrong current password when changing a password too),
+ * and sign-ups are limited per address (those with Google are not) and stop at the account limit. The first start makes
+ * the admin's account and gives it the data the earlier Tidal kept in tidal.json. Visitors who aren't signed in see the
+ * admin's numbers (today, this week, the streak and the total, nothing private) from /api/preview (worked out in
+ * stats.mjs). Notes (notebooks) and GetFlashed (top-level decks) keep their own lists in step with the admin's subjects
+ * through /internal/reconcile; GetFlashed does the same for exams through /internal/exams/flashcards.
  *
  * No dependencies beyond Node 22.13+. The settings are environment variables, listed in config.mjs. The data is one
  * SQLite file, tidal.db, in TIDAL_DATA; tidal.json is read on the first start and never written, and auth.json is left
@@ -31,7 +32,8 @@ import { send, readJson, cookieValue, setCookie, addressOf, SECURITY_HEADERS, CO
 import { checkPassword, hashPassword, verifyPassword, DUMMY_HASH } from './passwords.mjs'
 import {
   normaliseUsername, checkNewUser, createUser, findUser, findUserByUsername, passwordHashOf, listUsers, setStatus, deleteUser, setPasswordHash,
-  countActiveAccounts, accountLimit, setAccountLimit, findUserByIdentity, linkIdentity, usernameFromEmail,
+  countActiveAccounts, accountLimit, setAccountLimit, findUserByIdentity, linkIdentity, unlinkIdentities, usernameFromEmail,
+  checkProfile, updateProfile,
 } from './accounts.mjs'
 import { GoogleError, newPkce, startUrl, exchangeCode, verifyIdToken, signFlow, readFlow } from './google.mjs'
 import { SESSION_DAYS, startSession, sessionUser, endSession, endAllSessions } from './login-sessions.mjs'
@@ -405,6 +407,10 @@ async function api(req, res, route) {
   // Sent with the replies the app polls for, so the cookie lasts as long as the session it stands for.
   const keepSignedIn = { 'Set-Cookie': signInCookie(req, token) }
   if (route === '/me' && method === 'GET') return send(res, 200, { user }, keepSignedIn)
+  // The person's own account: open to every signed-in account, whatever its status, as /me is.
+  if (route === '/me' && method === 'PATCH') return changeOwnAccount(req, res, token, user)
+  if (route === '/me' && method === 'DELETE') return deleteOwnAccount(req, res, user)
+  if (route === '/me/google' && method === 'DELETE') return unlinkGoogle(res, user)
   if (route === '/logout' && method === 'POST') {
     endSession(db, token)
     return send(res, 200, { ok: true }, { 'Set-Cookie': setCookie(req, COOKIE, '', 0) })
@@ -464,9 +470,91 @@ async function api(req, res, route) {
     return change(req, res, id, (s) => deleteSession(s, sessionRoute[1]))
   }
   if (route === '/sessions' && method === 'DELETE') {
-    return change(req, res, id, (s) => clearSessions(s))
+    return change(req, res, id, (s, body) => {
+      if (body.confirm !== 'clear') fail(400, 'Confirm clearing all sessions.')
+      clearSessions(s)
+    })
   }
   send(res, 404, { error: 'Not found.' })
+}
+
+/* ---------- Your own account ---------- */
+
+/**
+ * Changes the signed-in account's display name, email address and/or password, whichever the body has. A new password needs
+ * the current one, unless the account has no password yet (it signs in with Google alone). That check counts against the
+ * address's and the username's lockouts just as a sign-in does (see login), so a stolen sign-in can't guess the password here;
+ * it does not pad its answer, since the account is already known.
+ *
+ * A request that is refused changes nothing. What can be checked without a password's hash is checked first, so a refusal
+ * costs no hashing and counts no guess. Then come the awaits (the current password checked, the new one hashed), and once
+ * the last is over the hash is read again and everything is saved in one step. A new password ends the account's other
+ * sign-ins; the device that asked stays signed in (`token` is its cookie).
+ */
+async function changeOwnAccount(req, res, token, user) {
+  const body = (await readJson(req, 10_000)) ?? {}
+  const { currentPassword, newPassword } = body
+  checkProfile(body)
+  const changingPassword = newPassword !== undefined
+  if (changingPassword) {
+    const problem = checkPassword(newPassword)
+    if (problem) fail(400, problem)
+  }
+
+  // An account with no password has nothing to prove. For one that has, nothing waits from the check of the lockouts to the
+  // count of this guess, so guesses sent all at once can't all get past the check before any of them is counted.
+  const before = passwordHashOf(db, user.id)
+  const address = addressOf(req), key = normaliseUsername(user.username).key, now = Date.now()
+  const proving = changingPassword && before !== null
+  if (proving) {
+    const lockedOut = lockoutMessage(addressLockout.wait(address, now), usernameLockout.wait(key, now))
+    if (lockedOut) fail(429, lockedOut)
+    addressLockout.fail(address, now)
+    usernameLockout.fail(key, now)
+    if (!(await verifyPassword(currentPassword, before))) {
+      console.log(`Wrong current password when changing a password, from ${address}`)
+      fail(403, "That isn't your current password.")
+    }
+  }
+  const hash = changingPassword ? await hashPassword(newPassword) : null
+
+  // Those took a while, and meanwhile the admin may have reset the password, or another request may have changed it. The
+  // current password counts only while the account still has the hash it was checked against. From here to the answer
+  // nothing waits.
+  if (changingPassword && passwordHashOf(db, user.id) !== before) fail(409, 'Your password was changed meanwhile. Try again.')
+  inTransaction(db, () => {
+    updateProfile(db, user.id, body)
+    if (hash) {
+      setPasswordHash(db, user.id, hash)
+      endAllSessions(db, user.id, token)
+    }
+  })
+  if (proving) addressLockout.forgiveOne(address, now)
+  if (changingPassword) usernameLockout.clear(key)
+  send(res, 200, { user: findUser(db, user.id) })
+}
+
+/**
+ * Deletes the signed-in account once its username has been typed to confirm, in any case, as at sign-in. Its data and its
+ * sign-ins go with it, as when the admin deletes it. The admin's account is refused by removeAccount whatever is typed, so
+ * the admin is not asked to type anything first.
+ */
+async function deleteOwnAccount(req, res, user) {
+  const body = (await readJson(req, 10_000)) ?? {}
+  const typed = normaliseUsername(body.confirm)?.key
+  if (user.role !== 'admin' && typed !== normaliseUsername(user.username).key) fail(400, 'Type your username to confirm.')
+  removeAccount(user.id)
+  send(res, 200, { ok: true }, { 'Set-Cookie': setCookie(req, COOKIE, '', 0) })
+}
+
+/**
+ * Takes Google sign-in off the signed-in account. It has to have a password first, or the person could no longer sign in.
+ * Nothing waits between reading the account and removing the links, so that is still so when they go.
+ */
+function unlinkGoogle(res, user) {
+  if (!user.hasPassword) fail(400, 'Set a password first, so you can still sign in.')
+  unlinkIdentities(db, user.id, 'google')
+  send(res, 200, { user: findUser(db, user.id) })
 }
 
 /* ---------- The admin's API ---------- */

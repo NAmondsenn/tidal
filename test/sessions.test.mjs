@@ -248,10 +248,10 @@ test('unknown id 404', async () => {
   assert.equal((await t.api('DELETE', '/sessions/nope')).status, 404)
 })
 
-test('deleting all sessions still works', async () => {
+test('deleting all sessions still works, once it is confirmed', async () => {
   const maths = await addSubject()
   await add(body(maths.id, 30))
-  const res = await t.api('DELETE', '/sessions')
+  const res = await t.api('DELETE', '/sessions', { confirm: 'clear' })
   assert.equal(res.status, 200)
   assert.deepEqual(res.body.sessions, [])
 })

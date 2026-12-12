@@ -266,12 +266,17 @@ function listAccounts() {
   return { accounts: listUsers(db).map((user) => ({ ...user, totalSecs: totals.get(user.id) ?? 0 })), accountLimit: accountLimit(db) }
 }
 
+/** Refuses a change to the admin's own account. His password is changed on his own page, not through these routes. */
+function refuseAdmin(id) {
+  if (findUser(db, id)?.role === 'admin') fail(403, "The admin account can't be changed.")
+}
+
 /**
  * Approves or declines an account, never the admin's own. Approving gives an account that has no study data its empty
  * state, together with the new status. Declining lets go of the account's data in memory; it stays saved.
  */
 function changeStatus(id, status) {
-  if (findUser(db, id)?.role === 'admin') fail(403, "The admin account can't be changed.")
+  refuseAdmin(id)
   const now = Date.now()
   inTransaction(db, () => {
     setStatus(db, id, status, now)
@@ -281,8 +286,12 @@ function changeStatus(id, status) {
   return findUser(db, id)
 }
 
-/** Gives an account a temporary password, which only this reply shows, and signs the account out everywhere. */
+/**
+ * Gives an account, never the admin's own, a temporary password, which only this reply shows, and signs the account out
+ * everywhere.
+ */
 async function resetPassword(id) {
+  refuseAdmin(id)
   const temporaryPassword = crypto.randomBytes(12).toString('base64url')
   const passwordHash = await hashPassword(temporaryPassword)
   inTransaction(db, () => {

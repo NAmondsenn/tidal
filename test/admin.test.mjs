@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import crypto from 'node:crypto'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
-import { startServer } from './helpers.mjs'
+import { startServer, PASSWORD } from './helpers.mjs'
 
 const ADMIN_ONLY = 'Only the admin can do that.'
 const HOUR = 3600_000
@@ -149,6 +149,17 @@ describe('the admin API', () => {
     assert.equal((await t.api('GET', '/state')).status, 200)
     assert.equal((await t.api('GET', '/me')).body.user.status, 'approved')
     assert.equal(saved(t, admin.id).state, 1)
+  })
+
+  test("the admin's own password can't be reset here, and his sign-in still works afterwards", async () => {
+    const admin = (await t.api('GET', '/me')).body.user
+    const hashBefore = saved(t, admin.id).passwordHash
+    const res = await t.api('POST', `/admin/accounts/${admin.id}/reset-password`, {})
+    assert.equal(res.status, 403); assert.equal(res.body.error, "The admin account can't be changed."); assert.equal(res.body.temporaryPassword, undefined)
+    assert.equal((await t.api('GET', '/me')).status, 200, 'his session is not ended')
+    assert.equal((await t.api('GET', '/state')).status, 200)
+    assert.equal(saved(t, admin.id).passwordHash, hashBefore, 'and his password is not changed')
+    assert.equal((await t.post('/api/login', { username: 'nathaniel', password: PASSWORD })).status, 200, 'the password he had still signs in')
   })
 
   test('only the admin reaches the admin routes: a signed-in account of any status is refused, and so is a signed-out visitor', async () => {

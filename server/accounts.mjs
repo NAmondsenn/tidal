@@ -79,7 +79,8 @@ export function usernameFromEmail(db, email) {
       if (isFree(name)) return name
     }
   }
-  throw new Error(`No username is free for ${base}.`)
+  // The Google path logs this, so it names nothing from the email address.
+  throw new Error('No username is free for this email address.')
 }
 
 /* ---------- Profile fields ---------- */

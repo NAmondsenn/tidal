@@ -400,7 +400,8 @@ test('usernameFromEmail adds more digits as the shorter ones fill up, and fails 
   takeAll('bob', 3)
   assert.match(usernameFromEmail(db, 'bob@example.com'), /^bob\d{4}$/)
   takeAll('bob', 4)
-  assert.throws(() => usernameFromEmail(db, 'bob@example.com'), /No username is free for bob/)
+  // The Google path logs this message, so it must not hold any part of the email address.
+  assert.throws(() => usernameFromEmail(db, 'bob@example.com'), { message: 'No username is free for this email address.' })
 })
 
 /* ---------- Google accounts ---------- */

@@ -119,6 +119,7 @@ const activity = (userId) => store.maybeChange(userId, (s) => ({ changed: noteAc
 /* ---------- Signing up and signing in ---------- */
 
 // Wrong passwords from one address: from the fifth within 15 minutes, a wait that doubles from a minute up to an hour.
+// A right password does not wipe them, since anyone can make an account to sign in with; they age out after 15 minutes.
 const lockout = createLockout()
 const signInCookie = (req, token) => setCookie(req, COOKIE, token, COOKIE_SECS)
 
@@ -149,7 +150,6 @@ async function login(req, res) {
     await new Promise((resolve) => setTimeout(resolve, FAILED_SIGN_IN_WAIT_MS))
     return send(res, 401, { error: 'Wrong username or password.' })
   }
-  lockout.clear(address)
   if (user.status === 'declined') fail(403, 'This account was not approved.', { status: 'declined' })
   const token = startSession(db, user.id, Date.now())
   send(res, 200, { status: user.status, user: findUser(db, user.id) }, { 'Set-Cookie': signInCookie(req, token) })

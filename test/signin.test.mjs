@@ -121,6 +121,15 @@ describe('with the admin signed in', () => {
     }
   })
 
+  test('signing in to an account of your own does not clear the wrong guesses from your address', async () => {
+    for (let i = 0; i < 4; i++) assert.equal((await t.post('/api/login', { username: 'nathaniel', password: `wrong-${i}-pass` })).status, 401)
+    await t.signup('sam', 'sam-password-1')
+    assert.equal((await t.post('/api/login', { username: 'sam', password: 'sam-password-1' })).status, 200)
+    assert.equal((await t.post('/api/login', { username: 'nathaniel', password: 'wrong-4-pass' })).status, 401)
+    const locked = await t.post('/api/login', { username: 'nathaniel', password: PASSWORD })
+    assert.equal(locked.status, 429); assert.equal(locked.body.error, 'Too many wrong attempts. Try again in 1 min.'); assert.equal(locked.cookie, null)
+  })
+
   test('/me and /state send the sign-in cookie again for another 90 days', async () => {
     const { rev } = (await t.api('GET', '/state')).body
     for (const route of ['/me', '/state', `/state?rev=${rev}`]) {

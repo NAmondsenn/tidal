@@ -12,11 +12,10 @@ const SERVER = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../se
 export const PASSWORD = 'test-password-1'
 export const SYNC_KEY = 'k'.repeat(40)
 
-// This machine's own environment, without a real ntfy address or token: a server under test that inherited them would send a
-// phone notification for every sign-up. A test that wants notifications passes TIDAL_NTFY_URL in `env`, pointing at startFakeNtfy().
-const INHERITED_ENV = { ...process.env }
-delete INHERITED_ENV.TIDAL_NTFY_URL
-delete INHERITED_ENV.TIDAL_NTFY_TOKEN
+// This machine's own environment, without any of Tidal's settings (every TIDAL_* and FLASHCARDS_* one): a server under test that
+// inherited them would use them, such as a real ntfy address, which would send a phone notification for every sign-up, or another
+// admin's username. A test that wants a setting passes it in `env`; for notifications, TIDAL_NTFY_URL pointing at startFakeNtfy().
+const INHERITED_ENV = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(TIDAL|FLASHCARDS)_/.test(name)))
 
 function freePort() {
   return new Promise((resolve, reject) => {
@@ -40,18 +39,20 @@ export async function startServer({ seed, env } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tidal-test-'))
   if (seed) fs.writeFileSync(path.join(dir, 'tidal.json'), JSON.stringify(seed))
   const port = await freePort()
-  let child
+  // The server, and everything it has printed since it last started.
+  let child, output = ''
 
-  // Starts the server on this folder and port, and waits until it is running.
+  // Starts the server on this folder and port, and waits until it is running. 'close' comes once the server has exited and
+  // all that it printed has been read, so an early exit's error holds the whole of it.
   async function launch(settings) {
+    output = ''
     child = spawn(process.execPath, [SERVER], {
       env: { ...INHERITED_ENV, TIDAL_DATA: dir, TIDAL_PASSWORD: PASSWORD, TIDAL_SYNC_KEY: SYNC_KEY, PORT: String(port), HOST: '127.0.0.1', ...settings },
       stdio: ['ignore', 'pipe', 'pipe'],
     })
-    let output = ''
     child.stderr.on('data', (d) => (output += d))
     await new Promise((resolve, reject) => {
-      child.on('exit', (code) => reject(new Error(`server exited early (${code}): ${output}`)))
+      child.on('close', (code) => reject(new Error(`server exited early (${code}): ${output}`)))
       child.stdout.on('data', (d) => {
         output += d
         if (output.includes('Tidal is running')) resolve()
@@ -59,11 +60,12 @@ export async function startServer({ seed, env } = {}) {
     })
   }
 
+  /** Stops the server and keeps its data folder, as stopping Tidal on a server does. */
   async function halt() {
     if (child.exitCode !== null || child.signalCode !== null) return
-    const exited = new Promise((resolve) => child.once('exit', resolve))
+    const closed = new Promise((resolve) => child.once('close', resolve))
     child.kill('SIGTERM')
-    await exited
+    await closed
   }
 
   try {
@@ -83,14 +85,14 @@ export async function startServer({ seed, env } = {}) {
   /** Signs up through /api/signup; `extra` adds fields such as displayName. Returns { status, body, cookie }. */
   const signup = (username, password, extra = {}) => post('/api/signup', { username, password, ...extra })
 
-  /** A call to /api signed in with `cookie`; returns { status, body }. */
+  /** A call to /api signed in with `cookie`; returns { status, body, cookie }, where `cookie` is the sign-in cookie the reply sets. */
   async function apiAs(cookie, method, route, body) {
     const res = await fetch(`${base}/api${route}`, {
       method,
       headers: { 'Content-Type': 'application/json', Cookie: cookie },
       body: body === undefined ? undefined : JSON.stringify(body),
     })
-    return { status: res.status, body: await res.json() }
+    return { status: res.status, body: await res.json(), cookie: cookieFrom(res) }
   }
 
   /** Call to /internal with the sync key (or another, to test refusal). */
@@ -132,6 +134,9 @@ export async function startServer({ seed, env } = {}) {
     fs.rmSync(dir, { recursive: true, force: true })
   }
 
+  /** Everything the server has printed, to standard output and standard error, since it last started. */
+  const logs = () => output
+
   const signedIn = await post('/api/login', { username: 'nathaniel', password: PASSWORD })
   if (!signedIn.cookie) {
     await stop()
@@ -152,7 +157,7 @@ export async function startServer({ seed, env } = {}) {
     return { id, cookie: signedUp.cookie }
   }
 
-  return { base, dir, cookie, post, signup, approved, api, apiAs, internal, exams, readState, readStateText, restart, stop }
+  return { base, dir, cookie, post, signup, approved, api, apiAs, internal, exams, readState, readStateText, restart, halt, stop, logs }
 }
 
 /* ---------- A stand-in for ntfy ---------- */

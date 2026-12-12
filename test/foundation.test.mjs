@@ -94,6 +94,26 @@ test('loadConfig refuses a port or a Google flow time that is not a whole number
   assert.ok(loadConfig(google).google)
 })
 
+test("a server under test takes none of Tidal's settings from the shell the tests run in", async () => {
+  // As a shell might have them: another admin's username, and Tidal's and GetFlashed's public addresses. They are set before the
+  // helpers are loaded, which is when the helpers read the environment.
+  const shell = { TIDAL_ADMIN_USERNAME: 'someone-else', TIDAL_PUBLIC_URL: 'https://tidal.example.test', FLASHCARDS_PUBLIC_URL: 'https://flashcards.example.test' }
+  Object.assign(process.env, shell)
+  try {
+    const { startServer, SYNC_KEY } = await import('./helpers.mjs')
+    const t = await startServer()   // it signs in as nathaniel, which the shell's admin would not be
+    try {
+      const res = await fetch(`${t.base}/internal/timer?app=notes`, { headers: { Authorization: `Bearer ${SYNC_KEY}` } })
+      const { url, flashcardsUrl } = await res.json()
+      assert.equal(url, null); assert.equal(flashcardsUrl, null)
+    } finally {
+      await t.stop()
+    }
+  } finally {
+    for (const name of Object.keys(shell)) delete process.env[name]
+  }
+})
+
 /* ---------- Database ---------- */
 
 test('openDatabase creates the schema once and keeps data', () => {

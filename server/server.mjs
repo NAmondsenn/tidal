@@ -7,7 +7,8 @@
  * or with Google (/auth/google, which also links Google to an account; the checks are in google.mjs), and wait until
  * the admin approves them, each new account sending the admin's phone a notification through ntfy (notify.mjs); the
  * admin's own routes (/api/admin) approve and decline them, reset passwords, delete accounts and set the account limit.
- * Each person can change their own name, email address and password, take Google off, or delete their account (/api/me).
+ * Each person (a declined one aside) can change their own name, email address and password, take Google off, or delete
+ * their account (/api/me).
  * Wrong passwords lock an address or a username out for a while (a wrong current password when changing a password too),
  * and sign-ups are limited per address (those with Google are not) and stop at the account limit. The first start makes
  * the admin's account and gives it the data the earlier Tidal kept in tidal.json. Visitors who aren't signed in see the
@@ -407,10 +408,11 @@ async function api(req, res, route) {
   // Sent with the replies the app polls for, so the cookie lasts as long as the session it stands for.
   const keepSignedIn = { 'Set-Cookie': signInCookie(req, token) }
   if (route === '/me' && method === 'GET') return send(res, 200, { user }, keepSignedIn)
-  // The person's own account: open to every signed-in account, whatever its status, as /me is.
+  // The person's own account: open to a waiting account as well as an approved one, as /me is, but each of these refuses a
+  // declined one (refuseDeclined).
   if (route === '/me' && method === 'PATCH') return changeOwnAccount(req, res, token, user)
   if (route === '/me' && method === 'DELETE') return deleteOwnAccount(req, res, user)
-  if (route === '/me/google' && method === 'DELETE') return unlinkGoogle(res, user)
+  if (route === '/me/google' && method === 'DELETE') return unlinkGoogle(res, token, user)
   if (route === '/logout' && method === 'POST') {
     endSession(db, token)
     return send(res, 200, { ok: true }, { 'Set-Cookie': setCookie(req, COOKIE, '', 0) })
@@ -481,6 +483,14 @@ async function api(req, res, route) {
 /* ---------- Your own account ---------- */
 
 /**
+ * Turns a declined account away from these routes, with the answer the study routes give it. Were it let delete itself, its
+ * username and its Google link would be free for a new sign-up; it asks the admin, who can still delete it.
+ */
+function refuseDeclined(user) {
+  if (user.status === 'declined') fail(403, 'This account was not approved.', { status: 'declined' })
+}
+
+/**
  * Changes the signed-in account's display name, email address and/or password, whichever the body has. A new password needs
  * the current one, unless the account has no password yet (it signs in with Google alone). That check counts against the
  * address's and the username's lockouts just as a sign-in does (see login), so a stolen sign-in can't guess the password here;
@@ -492,6 +502,7 @@ async function api(req, res, route) {
  * sign-ins; the device that asked stays signed in (`token` is its cookie).
  */
 async function changeOwnAccount(req, res, token, user) {
+  refuseDeclined(user)
   const body = (await readJson(req, 10_000)) ?? {}
   const { currentPassword, newPassword } = body
   checkProfile(body)
@@ -540,6 +551,7 @@ async function changeOwnAccount(req, res, token, user) {
  * the admin is not asked to type anything first.
  */
 async function deleteOwnAccount(req, res, user) {
+  refuseDeclined(user)
   const body = (await readJson(req, 10_000)) ?? {}
   const typed = normaliseUsername(body.confirm)?.key
   if (user.role !== 'admin' && typed !== normaliseUsername(user.username).key) fail(400, 'Type your username to confirm.')
@@ -548,12 +560,18 @@ async function deleteOwnAccount(req, res, user) {
 }
 
 /**
- * Takes Google sign-in off the signed-in account. It has to have a password first, or the person could no longer sign in.
- * Nothing waits between reading the account and removing the links, so that is still so when they go.
+ * Takes Google sign-in off the signed-in account, and signs its other devices out as a new password does, since one of them
+ * may have come in through a link that isn't the person's (the device that asked stays signed in, `token` being its cookie).
+ * The account has to have a password first, or the person could no longer sign in. Nothing waits between reading the account
+ * and removing the links, so that is still so when they go.
  */
-function unlinkGoogle(res, user) {
+function unlinkGoogle(res, token, user) {
+  refuseDeclined(user)
   if (!user.hasPassword) fail(400, 'Set a password first, so you can still sign in.')
-  unlinkIdentities(db, user.id, 'google')
+  inTransaction(db, () => {
+    unlinkIdentities(db, user.id, 'google')
+    endAllSessions(db, user.id, token)
+  })
   send(res, 200, { user: findUser(db, user.id) })
 }
 

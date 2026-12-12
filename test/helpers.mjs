@@ -1,5 +1,6 @@
 // Starts the real server as a child process on a free port with its own data folder, and signs in as the admin.
 import { spawn } from 'node:child_process'
+import http from 'node:http'
 import net from 'node:net'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -10,6 +11,12 @@ import { DatabaseSync } from 'node:sqlite'
 const SERVER = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../server/server.mjs')
 export const PASSWORD = 'test-password-1'
 export const SYNC_KEY = 'k'.repeat(40)
+
+// This machine's own environment, without a real ntfy address or token: a server under test that inherited them would send a
+// phone notification for every sign-up. A test that wants notifications passes TIDAL_NTFY_URL in `env`, pointing at startFakeNtfy().
+const INHERITED_ENV = { ...process.env }
+delete INHERITED_ENV.TIDAL_NTFY_URL
+delete INHERITED_ENV.TIDAL_NTFY_TOKEN
 
 function freePort() {
   return new Promise((resolve, reject) => {
@@ -38,7 +45,7 @@ export async function startServer({ seed, env } = {}) {
   // Starts the server on this folder and port, and waits until it is running.
   async function launch(settings) {
     child = spawn(process.execPath, [SERVER], {
-      env: { ...process.env, TIDAL_DATA: dir, TIDAL_PASSWORD: PASSWORD, TIDAL_SYNC_KEY: SYNC_KEY, PORT: String(port), HOST: '127.0.0.1', ...settings },
+      env: { ...INHERITED_ENV, TIDAL_DATA: dir, TIDAL_PASSWORD: PASSWORD, TIDAL_SYNC_KEY: SYNC_KEY, PORT: String(port), HOST: '127.0.0.1', ...settings },
       stdio: ['ignore', 'pipe', 'pipe'],
     })
     let output = ''
@@ -146,4 +153,69 @@ export async function startServer({ seed, env } = {}) {
   }
 
   return { base, dir, cookie, post, signup, approved, api, apiAs, internal, exams, readState, readStateText, restart, stop }
+}
+
+/* ---------- A stand-in for ntfy ---------- */
+
+const NTFY_TOPIC = 'tidal-signups-7qzk'
+
+/**
+ * A fake ntfy server on a free port, so that no notification ever leaves the machine. `url` is its topic address (and
+ * `topic` the last part of it). Each request it gets is kept as { method, path, headers, body }, with the header names in
+ * lower case as Node gives them: `requests` lists them all, and next() takes the oldest one not taken yet, waiting for it if
+ * it has to and rejecting when none comes within `ms`. It answers 200 until answer(status, headers) says otherwise, and
+ * hold() makes it keep its answers back until the function that hold() gives is called.
+ */
+export async function startFakeNtfy() {
+  const requests = [], untaken = [], waiting = []
+  let status = 200, headers = {}, gate = null
+  const server = http.createServer((req, res) => {
+    const chunks = []
+    req.on('data', (chunk) => chunks.push(chunk))
+    req.on('end', async () => {
+      const request = { method: req.method, path: req.url, headers: req.headers, body: Buffer.concat(chunks).toString('utf8') }
+      requests.push(request)
+      const taker = waiting.shift()
+      if (taker) taker(request)
+      else untaken.push(request)
+      await gate
+      res.writeHead(status, { 'Content-Type': 'application/json', ...headers })
+      res.end('{}')
+    })
+  })
+  server.unref()   // one that is forgotten can't hold the test run open
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
+
+  return {
+    topic: NTFY_TOPIC,
+    url: `http://127.0.0.1:${server.address().port}/${NTFY_TOPIC}`,
+    requests,
+    next(ms = 5000) {
+      if (untaken.length) return Promise.resolve(untaken.shift())
+      return new Promise((resolve, reject) => {
+        const taker = (request) => { clearTimeout(timer); resolve(request) }
+        const timer = setTimeout(() => {
+          waiting.splice(waiting.indexOf(taker), 1)
+          reject(new Error(`no notification came within ${ms} ms`))
+        }, ms)
+        waiting.push(taker)
+      })
+    },
+    answer(newStatus, newHeaders = {}) {
+      status = newStatus
+      headers = newHeaders
+    },
+    hold() {
+      let release
+      gate = new Promise((resolve) => { release = resolve })
+      return () => {
+        gate = null
+        release()
+      }
+    },
+    close: () => new Promise((resolve) => {
+      server.closeAllConnections()
+      server.close(resolve)
+    }),
+  }
 }

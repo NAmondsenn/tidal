@@ -4,7 +4,7 @@ import crypto from 'node:crypto'
 import http from 'node:http'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
-import { startServer } from './helpers.mjs'
+import { startServer, startFakeNtfy } from './helpers.mjs'
 import { newPkce, startUrl, verifyIdToken, signFlow, readFlow } from '../server/google.mjs'
 
 const CLIENT_ID = 'tidal-test.apps.googleusercontent.com'
@@ -218,9 +218,16 @@ test('without the Google settings, both Google addresses are not found', async (
 /* ---------- Signing in with Google ---------- */
 
 describe('signing in with Google', () => {
-  let t
-  beforeEach(async () => { t = await startServer({ env: googleEnv() }) })
-  afterEach(async () => { await t.stop() })
+  // The server sends its sign-up notifications to a fake ntfy, which the tests of them read.
+  let t, ntfy
+  beforeEach(async () => {
+    ntfy = await startFakeNtfy()
+    t = await startServer({ env: { ...googleEnv(), TIDAL_NTFY_URL: ntfy.url } })
+  })
+  afterEach(async () => {
+    await t.stop()
+    await ntfy.close()
+  })
 
   const accountCount = async () => (await t.api('GET', '/admin/accounts')).body.accounts.length
 
@@ -451,5 +458,35 @@ describe('signing in with Google', () => {
     assert.equal(admin.status, 200, 'the admin is still signed in'); assert.equal(admin.body.user.hasGoogle, false)
     assert.equal((await t.apiAs(sam.cookie, 'GET', '/me')).body.user.hasGoogle, false)
     assert.equal(identities(t).length, 0); assert.equal(await accountCount(), 2, 'no account was made for g-l')
+  })
+
+  /* ---------- Telling the admin's phone ---------- */
+
+  test('a new Google account sends one notification, saying it signed up with Google', async () => {
+    await googleFlow({ sub: 'g-p1', email: 'sam.k@example.com', name: 'Sam K' })
+    const got = await ntfy.next()
+    assert.equal(got.headers.title, 'New Tidal sign-up')
+    assert.equal(got.body, 'Sam K (sam.k) signed up with Google and is waiting for approval.')
+    // One, not two: the next to arrive is for the next person.
+    await t.signup('lee', 'lee-password-1')
+    assert.match((await ntfy.next()).body, /^lee \(lee\) signed up with a password/)
+  })
+
+  test('a known Google account signing in again, and linking Google, send no notification', async () => {
+    await googleFlow({ sub: 'g-p2', email: 'kim@example.com' })
+    assert.match((await ntfy.next()).body, /^kim \(kim\) signed up with Google/)
+    assert.equal((await googleFlow({ sub: 'g-p2' })).location, '/', 'signs straight in')
+    assert.equal((await googleFlow({ sub: 'g-p3' }, { linkWith: t.cookie })).location, '/?google=linked')
+    await t.signup('lee', 'lee-password-1')
+    assert.match((await ntfy.next()).body, /^lee \(lee\) signed up/, 'the first to arrive is for the next sign-up')
+  })
+
+  test('a Google sign-in that is refused sends no notification', async () => {
+    assert.equal((await googleFlow({ sub: 'g-p4' }, { tamper: 'wrong-state' })).location, '/?signin=failed')
+    await t.api('PATCH', '/admin/config', { accountLimit: 1 })   // the admin fills it
+    assert.equal((await googleFlow({ sub: 'g-p5', email: 'new@example.com' })).location, '/?signin=closed')
+    await t.api('PATCH', '/admin/config', { accountLimit: 100 })
+    await t.signup('lee', 'lee-password-1')
+    assert.match((await ntfy.next()).body, /^lee \(lee\) signed up/, 'the first to arrive is for the one that was accepted')
   })
 })

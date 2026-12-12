@@ -5,12 +5,12 @@
  * Serves the app and keeps each account's study data: subjects, exams and coursework, study sessions, the timer and the
  * settings (the logic is in study.mjs, each account's data in store.mjs). People sign up with a username and a password,
  * or with Google (/auth/google, which also links Google to an account; the checks are in google.mjs), and wait until
- * the admin approves them; the admin's own routes (/api/admin) approve and decline them, reset passwords, delete
- * accounts and set the account limit. Wrong passwords lock an address or a username out for a while, and sign-ups are
- * limited per address (those with Google are not) and stop at the account limit. The first start makes the admin's
- * account and gives it the data the earlier Tidal kept in tidal.json. Notes (notebooks) and GetFlashed (top-level decks)
- * keep their own lists in step with the admin's subjects through /internal/reconcile; GetFlashed does the same for exams
- * through /internal/exams/flashcards.
+ * the admin approves them, each new account sending the admin's phone a notification through ntfy (notify.mjs); the
+ * admin's own routes (/api/admin) approve and decline them, reset passwords, delete accounts and set the account limit.
+ * Wrong passwords lock an address or a username out for a while, and sign-ups are limited per address (those with Google
+ * are not) and stop at the account limit. The first start makes the admin's account and gives it the data the earlier
+ * Tidal kept in tidal.json. Notes (notebooks) and GetFlashed (top-level decks) keep their own lists in step with the
+ * admin's subjects through /internal/reconcile; GetFlashed does the same for exams through /internal/exams/flashcards.
  *
  * No dependencies beyond Node 22.13+. The settings are environment variables, listed in config.mjs. The data is one
  * SQLite file, tidal.db, in TIDAL_DATA; tidal.json is read on the first start and never written, and auth.json is left
@@ -34,6 +34,7 @@ import {
 import { GoogleError, newPkce, startUrl, exchangeCode, verifyIdToken, signFlow, readFlow } from './google.mjs'
 import { SESSION_DAYS, startSession, sessionUser, endSession, endAllSessions } from './login-sessions.mjs'
 import { createLockout, createRateLimit, lockoutMessage } from './limits.mjs'
+import { notifySignup } from './notify.mjs'
 import { createStore } from './store.mjs'
 import {
   emptyState, normaliseState, addSubject, updateSubject, deleteSubject, reconcile, reconcileExams, createExam, updateExam, deleteExam,
@@ -182,6 +183,8 @@ async function signup(req, res) {
     signupLimit.giveBack(address, takenAt)
     throw err
   }
+  // The admin's phone is told, but the reply doesn't wait for it: notifySignup never throws.
+  notifySignup(config, { displayName: user.displayName, username: user.username, method: 'password' })
   const token = startSession(db, user.id, now)
   send(res, 200, { status: user.status, user: findUser(db, user.id) }, { 'Set-Cookie': signInCookie(req, token) })
 }
@@ -335,6 +338,8 @@ async function googleCallback(req, res) {
     }
     if (!known && signUpsClosed()) return redirect(res, '/?signin=closed', cookies)
     const user = known ?? newGoogleAccount(googleAccount, now)
+    // Only a new account is announced, and, as with a password sign-up, nothing waits for the admin's phone to be told.
+    if (!known) notifySignup(config, { displayName: user.displayName, username: user.username, method: 'google' })
     redirect(res, '/', [...cookies, signInCookie(req, startSession(db, user.id, now))])
   } catch (err) {
     const what = linking ? 'Linking Google' : 'Google sign-in'

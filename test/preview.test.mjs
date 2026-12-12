@@ -191,7 +191,7 @@ test('days follow TIDAL_TIME_ZONE', async () => {
   const res = await fetch(`${t.base}/api/preview`)
   assert.equal(res.status, 200); assert.equal((await res.json()).preview.weeksActive, 2)
 })
-test("a change to the admin's data shows in the very next preview, though the last one is kept", async () => {
+test("a change to the admin's data shows in the very next preview", async () => {
   t = await startServer()
   const read = async () => (await fetch(`${t.base}/api/preview`)).json()
   const first = await read()

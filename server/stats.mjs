@@ -1,8 +1,7 @@
 /**
  * The numbers on Tidal's public front page, worked out from one account's state (State in study.mjs): what was studied today,
- * this week and in all, and the streak. They are the page's own sums: a session counts on the day it started, weeks start on
- * Monday, and a streak counts back from today while each day meets the goal. Only numbers come out, never a subject, exam,
- * session or timer.
+ * this week and in all, and the streak. Each session counts, all of it, on the day it started; weeks start on Monday, and a
+ * streak counts back from today while each day meets the goal. Only numbers come out, never a subject, exam, session or timer.
  *
  * A day is a calendar day in the server's time zone (TIDAL_TIME_ZONE), written YYYY-MM-DD. Days around a clock change last 23
  * or 25 hours, so a step from one day to another is made on the calendar (shiftDay), never by adding or taking away 24 hours.

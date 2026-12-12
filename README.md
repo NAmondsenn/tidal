@@ -18,7 +18,7 @@ Tidal is one of three study apps. It holds the master list of subjects and of ex
 - **The Studying? question**: with the timer off, steady work in Notes or GetFlashed makes a small card there offer to start it. Tidal keeps the settings (on or off, and after 1, 2, 3, 5 or 10 minutes; 2 to begin with). *Not now*, in any of them, stops all of them asking for 30 minutes.
 - **Subjects stay in step**: each subject is a top-level folder in Notes and a top-level deck in GetFlashed. Add, rename or recolour one in any of the three and the others follow on their next sync. A subject deleted in Tidal is removed from the others too, though an app may keep a folder or deck that still has content.
 
-Every account has its own subjects, sessions, exams, settings and timer. A device signs in once and stays signed in until it has gone unused for 90 days.
+Every account has its own subjects, sessions, exams, settings and timer. A device signs in once and stays signed in until it has gone unused for 90 days. An account keeps its newest 50 sign-ins: signing in on one more device signs the oldest out.
 
 ## Accounts
 
@@ -69,7 +69,7 @@ So that a stolen sign-in can't take an account over:
 
 It is off until it is set up. In the Google Cloud console, make an OAuth client of the type *Web application* and register `<TIDAL_PUBLIC_URL>/auth/google/callback` as its authorised redirect URI. Then set `TIDAL_GOOGLE_CLIENT_ID`, `TIDAL_GOOGLE_CLIENT_SECRET` and `TIDAL_PUBLIC_URL` (Google needs the public address) and restart Tidal. Setting the id or the secret means setting all three, or Tidal stops and says so. Tidal asks Google for the `openid email profile` scopes and no more.
 
-- `GET /auth/google/start` sends the browser to Google to choose an account, and Google sends it back to `/auth/google/callback`. The browser then goes on to one of these (`journalctl -u tidal` has the reason for each failure):
+- `GET /auth/google/start` sends the browser to Google to choose an account, and Google sends it back to `/auth/google/callback`. The browser then goes on to one of these (for a `failed`, `declined` or `closed` one, `journalctl -u tidal` says why):
   - `/`: signed in.
   - `/?signin=failed`: something was wrong. A start goes there straight away, without going to Google, once its address has started 30 in 15 minutes.
   - `/?signin=declined`: the Google account belongs to a declined account.

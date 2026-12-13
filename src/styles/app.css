@@ -1609,3 +1609,509 @@ kbd {
     animation: none;
   }
 }
+
+/* ---------- Stats ---------- */
+
+.card-foot {
+  margin: 0;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.round-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--raised);
+  color: var(--text-button);
+  cursor: pointer;
+}
+
+.round-button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+/* Four highlights in one row across the three columns. */
+.stats-highlights {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 20px;
+}
+
+.highlight {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 20px 22px;
+}
+
+.highlight > div {
+  min-width: 0;
+}
+
+.highlight-icon {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 12px;
+  background: var(--chip);
+}
+
+.highlight.blue .highlight-icon {
+  color: var(--accent);
+}
+
+.highlight.green .highlight-icon {
+  color: var(--good);
+}
+
+.highlight.orange .highlight-icon {
+  color: var(--warn);
+}
+
+.highlight.indigo .highlight-icon {
+  color: #8b7cff;
+}
+
+/* The calendar takes two columns and both rows beside Subjects and By weekday. */
+.stats-calendar {
+  grid-row: span 2;
+  padding: 24px;
+}
+
+.stats-subjects,
+.stats-weekday,
+.stats-weeks {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 24px;
+}
+
+.stats-weeks {
+  grid-column: 1 / -1;
+}
+
+.cal-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.cal-head h3 {
+  margin: 0;
+  margin-right: auto;
+  font-size: 20px;
+  font-weight: 700;
+}
+
+.cal-head .link-button {
+  font-size: 14px;
+}
+
+.cal-nav {
+  display: flex;
+  gap: 8px;
+}
+
+.cal-sub {
+  margin: 4px 0 16px;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+.cal-weekdays,
+.cal-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.cal-weekdays {
+  margin-bottom: 6px;
+  text-align: center;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.cal-day {
+  aspect-ratio: 1;
+  width: 100%;
+  max-width: 52px;
+  justify-self: center;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--text);
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.cal-day.studied {
+  background: var(--good-bg);
+  color: var(--good);
+}
+
+.cal-day.met {
+  background: var(--good);
+  color: var(--on-accent);
+  font-weight: 600;
+}
+
+.cal-day.today:not(.studied) {
+  color: var(--accent);
+  font-weight: 700;
+}
+
+.cal-day.future {
+  color: var(--text-off);
+  opacity: 0.5;
+  cursor: default;
+}
+
+.cal-day.selected {
+  box-shadow: 0 0 0 2px var(--card), 0 0 0 4px var(--accent);
+}
+
+.cal-legend {
+  display: flex;
+  justify-content: center;
+  gap: 16px;
+  margin: 14px 0 0;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.cal-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.cal-key {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--track);
+}
+
+.cal-key.studied {
+  background: var(--good-bg);
+  box-shadow: inset 0 0 0 1px var(--good);
+}
+
+.cal-key.met {
+  background: var(--good);
+}
+
+.day-detail {
+  margin-top: 18px;
+  padding-top: 18px;
+  border-top: 1px solid var(--row-border);
+}
+
+.day-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+
+.day-head h4 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.day-total {
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.day-subject {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 0;
+  font-size: 14px;
+}
+
+.day-subject-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.day-subject-time,
+.session-length {
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.day-sessions {
+  margin-top: 14px;
+}
+
+.day-sessions h5 {
+  margin: 0 0 4px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.day-session {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--row-border);
+  font-size: 14px;
+}
+
+.session-time {
+  flex: none;
+  width: 44px;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.session-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.session-name,
+.session-source {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.session-source {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.session-delete,
+.session-delete-space {
+  flex: none;
+  width: 28px;
+  height: 28px;
+}
+
+.session-delete {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.session-delete:hover {
+  background: var(--raised);
+  color: var(--danger);
+}
+
+.add-session {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 14px;
+  font-size: 14px;
+}
+
+.subject-figures {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.subject-share {
+  min-width: 34px;
+  text-align: right;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.weekday-chart,
+.weekday-letters {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.weekday-chart {
+  height: 120px;
+}
+
+.weekday-bar {
+  display: flex;
+  align-items: flex-end;
+  height: 100%;
+  border-radius: 6px;
+  background: var(--track);
+  overflow: hidden;
+}
+
+.weekday-fill {
+  width: 100%;
+  border-radius: 6px;
+  background: var(--accent);
+}
+
+.weekday-letters {
+  text-align: center;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.weekday-letters .top {
+  color: var(--accent);
+  font-weight: 700;
+}
+
+.week-rows {
+  display: flex;
+  flex-direction: column;
+}
+
+.week-row {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  width: 100%;
+  padding: 12px 0;
+  border: 0;
+  border-bottom: 1px solid var(--row-border);
+  background: none;
+  color: var(--text);
+  font-size: 14px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.week-row:last-child {
+  border-bottom: 0;
+}
+
+.week-row-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.week-row-title {
+  font-weight: 600;
+}
+
+.week-row-sub {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.week-row-strip {
+  display: grid;
+  flex: none;
+  grid-template-columns: repeat(7, 14px);
+  gap: 4px;
+}
+
+.week-row-strip i {
+  height: 14px;
+  border-radius: 4px;
+  background: var(--track);
+}
+
+.week-row-strip i.studied {
+  background: var(--good-bg);
+  box-shadow: inset 0 0 0 1px var(--good);
+}
+
+.week-row-strip i.met {
+  background: var(--good);
+}
+
+.week-row-total {
+  flex: none;
+  min-width: 52px;
+  text-align: right;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.week-row-chevron {
+  flex: none;
+  color: var(--text-muted);
+}
+
+@media (max-width: 880px) {
+  .stats-highlights {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px;
+  }
+
+  .stats-calendar {
+    grid-row: auto;
+  }
+}
+
+@media (max-width: 640px) {
+  .highlight {
+    gap: 10px;
+    padding: 16px;
+  }
+
+  .highlight-icon {
+    width: 32px;
+    height: 32px;
+  }
+
+  .stats-calendar,
+  .stats-subjects,
+  .stats-weekday,
+  .stats-weeks {
+    padding: 18px;
+  }
+
+  .cal-grid,
+  .cal-weekdays {
+    gap: 3px;
+  }
+
+  .week-row {
+    gap: 10px;
+  }
+
+  .week-row-strip {
+    grid-template-columns: repeat(7, 10px);
+    gap: 3px;
+  }
+
+  .week-row-strip i {
+    height: 10px;
+  }
+}

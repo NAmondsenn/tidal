@@ -7,6 +7,7 @@ import { applyAppearance } from '../lib/theme'
 import type { AdminAccountsReply, StudyState } from '../lib/types'
 import { Header } from './Header'
 import { PageHead, ShellContext } from './PageHead'
+import { Stats } from '../pages/Stats'
 import { Summary } from '../pages/Summary'
 import { TabBar } from './TabBar'
 import { usePhone } from './usePhone'
@@ -112,7 +113,7 @@ export function Shell() {
       <div className={phone ? 'shell is-phone' : 'shell'}>
         <DocumentTitle />
         {!phone && <Header user={user} waiting={waiting} />}
-        <main className="page">{shown === '/' ? <Summary /> : <PageHead title={TITLES[shown]} />}</main>
+        <main className="page">{shown === '/' ? <Summary /> : shown === '/stats' ? <Stats /> : <PageHead title={TITLES[shown]} />}</main>
         {phone && <TabBar />}
       </div>
     </ShellContext.Provider>

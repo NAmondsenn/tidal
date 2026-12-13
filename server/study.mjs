@@ -55,7 +55,8 @@ const idleTimer = () => ({
  * @returns {State}
  */
 export function emptyState(now) {
-  const settings = { dailyGoalMins: 120, appearance: 'light', autoPauseMins: 10, promptEnabled: true, promptAfterMins: 2 }
+  // A new account follows the device (light or dark) until the person picks one.
+  const settings = { dailyGoalMins: 120, appearance: 'auto', autoPauseMins: 10, promptEnabled: true, promptAfterMins: 2 }
   return {
     rev: 0,
     subjects: [],
@@ -84,7 +85,8 @@ export function emptyState(now) {
 export function normaliseState(saved, now) {
   if (!saved) return emptyState(now)
   const base = emptyState(now)
-  const s = { ...base, ...saved, settings: { ...base.settings, ...saved.settings } }
+  // Data saved before there was an appearance setting showed light, so it stays light; only a new account starts on auto.
+  const s = { ...base, ...saved, settings: { ...base.settings, appearance: 'light', ...saved.settings } }
   s.exams ??= []
   for (const app of APPS) {
     s.links[app] ??= {}

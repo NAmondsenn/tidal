@@ -51,12 +51,12 @@ const startFromNotes = (s, subject, at) => timerAction(s, 'start', subject.id, {
 
 /* ---------- State ---------- */
 
-test('emptyState is the defaults of today, plus a goal history and the import time', () => {
+test('emptyState is the defaults of today, plus a goal history and the import time; a new account follows the device (appearance auto)', () => {
   const s = emptyState(7)
   assert.equal(s.rev, 0); assert.equal(s.promptSnoozedUntil, 0); assert.equal(s.importedAt, null)
   assert.deepEqual([s.subjects, s.exams, s.sessions], [[], [], []])
   assert.deepEqual(s.links, { notes: {}, flashcards: {} }); assert.deepEqual(s.removing, { notes: [], flashcards: [] }); assert.deepEqual(s.ignored, { notes: [], flashcards: [] })
-  assert.deepEqual(s.settings, { dailyGoalMins: 120, appearance: 'light', autoPauseMins: 10, promptEnabled: true, promptAfterMins: 2 })
+  assert.deepEqual(s.settings, { dailyGoalMins: 120, appearance: 'auto', autoPauseMins: 10, promptEnabled: true, promptAfterMins: 2 })
   assert.deepEqual(s.timer, { active: false, paused: false, subjectId: null, startedAt: null, runningSince: null, accumulated: 0, source: null, detail: null, lastActivity: null, idle: false })
   assert.deepEqual(s.goalHistory, [{ at: 7, mins: 120 }])
 })
@@ -67,7 +67,7 @@ test('two empty states share nothing, so one account never sees what another cha
   a.settings.appearance = 'dark'; a.timer.active = true; a.goalHistory.push({ at: 1, mins: 1 })
   assert.deepEqual([b.subjects, b.exams, b.sessions], [[], [], []]); assert.deepEqual(b.links, { notes: {}, flashcards: {} })
   assert.deepEqual(b.removing, { notes: [], flashcards: [] }); assert.deepEqual(b.ignored, { notes: [], flashcards: [] })
-  assert.equal(b.settings.appearance, 'light'); assert.equal(b.timer.active, false); assert.equal(b.goalHistory.length, 1)
+  assert.equal(b.settings.appearance, 'auto'); assert.equal(b.timer.active, false); assert.equal(b.goalHistory.length, 1)
 })
 
 test('normaliseState fills in what an old data file lacks and keeps what it has, starting the goal history with the goal it had', () => {
@@ -78,6 +78,14 @@ test('normaliseState fills in what an old data file lacks and keeps what it has,
   assert.deepEqual(s.exams, []); assert.equal(s.promptSnoozedUntil, 0); assert.deepEqual(s.sessions, []); assert.equal(s.importedAt, null)
   assert.deepEqual(s.links, { notes: {}, flashcards: {} })
   assert.deepEqual(s.goalHistory, [{ at: 50, mins: 90 }])
+})
+
+test('an existing account keeps its appearance, and one saved before there was a setting stays light, as the old page showed it', () => {
+  for (const appearance of ['light', 'dark', 'auto']) {
+    assert.equal(normaliseState({ rev: 1, subjects: [], settings: { dailyGoalMins: 60, appearance } }, 1).settings.appearance, appearance)
+  }
+  assert.equal(normaliseState({ rev: 1, subjects: [], settings: { dailyGoalMins: 60 } }, 1).settings.appearance, 'light')
+  assert.equal(normaliseState({ rev: 1, subjects: [] }, 1).settings.appearance, 'light')
 })
 
 test('normaliseState adds the apps that saved links, removals or ignored items lack, and keeps the rest of what it was given', () => {
@@ -652,7 +660,7 @@ test('updateSettings accepts each setting in its range and changes only what it 
   for (const autoPauseMins of [0, 5, 10, 15, 20, 30, 45, 60]) { updateSettings(s, { autoPauseMins }, 1); assert.equal(s.settings.autoPauseMins, autoPauseMins) }
   for (const promptAfterMins of [1, 2, 3, 5, 10]) { updateSettings(s, { promptAfterMins }, 1); assert.equal(s.settings.promptAfterMins, promptAfterMins) }
   for (const promptEnabled of [false, true]) { updateSettings(s, { promptEnabled }, 1); assert.equal(s.settings.promptEnabled, promptEnabled) }
-  updateSettings(s, { dailyGoalMins: 120, appearance: 'light', autoPauseMins: 10, promptAfterMins: 2 }, 1)
+  updateSettings(s, { dailyGoalMins: 120, appearance: 'auto', autoPauseMins: 10, promptAfterMins: 2 }, 1)
   assert.deepEqual(s.settings, defaults)
   updateSettings(s, {}, 2)
   assert.deepEqual(s.settings, defaults)

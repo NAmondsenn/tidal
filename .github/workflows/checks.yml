@@ -1,5 +1,5 @@
-# Runs on every push and pull request: the server's tests. The server has no dependencies, so there is
-# nothing to install.
+# Runs on every push and pull request: the server's tests (the server has no dependencies, so nothing is installed), and
+# the page's build and tests.
 name: Checks
 
 on:
@@ -11,14 +11,28 @@ permissions:
   contents: read
 
 jobs:
-  tests:
+  server:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
           node-version: 22
-          # No npm cache: Tidal has no dependencies to install.
+          # No npm cache: the server has no dependencies to install.
           package-manager-cache: false
-      - name: Tests
+      - name: Server tests
         run: npm run test:server
+
+  page:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: Install
+        run: npm ci
+      - name: Build
+        run: npm run build
+      - name: Page tests
+        run: npm test

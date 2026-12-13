@@ -44,8 +44,10 @@ function fileFor(distDir, pathname) {
 export async function serveStatic(req, res, distDir) {
   const { pathname } = new URL(req.url ?? '/', 'http://tidal')
   const isPage = APP_PATHS.has(pathname)
-  const file = isPage ? path.join(distDir, 'index.html') : fileFor(distDir, pathname)
-  if (!file) return false
+  const indexFile = path.join(distDir, 'index.html')
+  const file = isPage ? indexFile : fileFor(distDir, pathname)
+  // index.html is the page only at the app's own paths: an encoded spelling of it (/%69ndex.html) is not another way in.
+  if (!file || (!isPage && file === indexFile)) return false
 
   let body
   try {
@@ -59,12 +61,10 @@ export async function serveStatic(req, res, distDir) {
 
   const type = MIME[path.extname(file)] ?? 'application/octet-stream'
   const headers = { 'Content-Type': type, 'Content-Length': body.length, ...SECURITY_HEADERS }
-  if (isPage) {
-    headers['Cache-Control'] = 'no-cache'
-    headers['Content-Security-Policy'] = CONTENT_SECURITY_POLICY
-  } else {
-    headers['Cache-Control'] = pathname.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : 'public, max-age=86400'
-  }
+  // Any HTML at all, whatever path it came by, carries the policy.
+  if (type === MIME['.html']) headers['Content-Security-Policy'] = CONTENT_SECURITY_POLICY
+  if (isPage) headers['Cache-Control'] = 'no-cache'
+  else headers['Cache-Control'] = pathname.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : 'public, max-age=86400'
   res.writeHead(200, headers)
   res.end(req.method === 'HEAD' ? undefined : body)
   return true

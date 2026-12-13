@@ -14,6 +14,7 @@ before(async () => {
   fs.mkdirSync(path.join(built, 'assets'))
   fs.writeFileSync(path.join(built, 'index.html'), '<!doctype html><title>Tidal</title><div id="app"></div>')
   fs.writeFileSync(path.join(built, 'assets', 'app-abc123.js'), 'console.log("hi")')
+  fs.writeFileSync(path.join(built, 'other.html'), '<!doctype html><title>Other</title>')
   fs.writeFileSync(path.join(built, 'icon.svg'), '<svg xmlns="http://www.w3.org/2000/svg"/>')
   t = await startServer({ env: { TIDAL_DIST: built } })
   t2 = await startServer({ env: { TIDAL_DIST: empty } })
@@ -66,12 +67,17 @@ test('nothing outside dist can be read', async () => {
     assert.equal((await fetch(t.base + p)).status, 404, `fetch ${p}`)
     assert.equal(await rawGet(t.base, p), 404, `raw ${p}`)
   }
+  // Encoded slashes get past the URL tidying and reach the check that a file is inside dist, so these are what test it.
+  for (const p of ['/%2e%2e%2fpackage.json', '/assets/..%2f..%2fREADME.md', '/..%2fserver%2fserver.mjs']) {
+    assert.equal(await rawGet(t.base, p), 404, `raw ${p}`)
+  }
   // A sibling folder whose name starts like dist's is outside it too.
   const sibling = `${built}-secret`
   fs.mkdirSync(sibling)
   fs.writeFileSync(path.join(sibling, 'x.txt'), 'secret')
   try {
     assert.equal(await rawGet(t.base, `/../${path.basename(sibling)}/x.txt`), 404)
+    assert.equal(await rawGet(t.base, `/..%2f${path.basename(sibling)}%2fx.txt`), 404)
   } finally {
     fs.rmSync(sibling, { recursive: true, force: true })
   }
@@ -91,4 +97,15 @@ test('the page is allowed no inline script or style', async () => {
   assert.match(csp, /style-src 'self'/)
   assert.doesNotMatch(csp, /unsafe-inline/)
   assert.match(csp, /frame-ancestors 'none'/)
+})
+
+test('any other HTML file carries the policy too', async () => {
+  const csp = (await fetch(t.base + '/other.html')).headers.get('content-security-policy')
+  assert.match(csp, /script-src 'self'/)
+})
+
+test('index.html reached by another spelling is not the page and is not served', async () => {
+  for (const p of ['/%69ndex.html', '/assets/..%2findex.html']) {
+    assert.equal(await rawGet(t.base, p), 404, p)
+  }
 })

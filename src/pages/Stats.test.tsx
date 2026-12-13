@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { createRoot, type Root } from 'react-dom/client'
 import { act } from 'react'
 import { App } from '../App'
+import appCss from '../styles/app.css?raw'
 import { resetStoreForTests } from '../lib/store'
 import type { Session, StudyState, Subject, Timer, User } from '../lib/types'
 
@@ -190,6 +191,24 @@ test('with no sessions at all both arrows are off, the first month being this on
   expect(prev().disabled).toBe(true)
   expect(next().disabled).toBe(true)
   expect(text('.cal-sub')).toBe('No study logged this month')
+})
+
+test('a chosen day does not outlive its month: when this month rolls over, the new month and its first day are shown', async () => {
+  vi.setSystemTime(new Date(2026, 11, 31, 23, 59, 30).getTime())
+  await open()
+  await click(cell('Sunday 20 December'))
+  expect(text('.day-head h4')).toBe('Sunday 20 December')
+  await act(async () => { await vi.advanceTimersByTimeAsync(60_000) })
+  expect(text('.stats-calendar h3')).toBe('January 2027')
+  expect(button('Today')).toBeUndefined()
+  expect(text('.day-head h4')).toBe('Friday 1 January')
+  expect(cell('Friday 1 January').classList.contains('selected')).toBe(true)
+  expect(qa('.cal-day.selected')).toHaveLength(1)
+})
+
+test('the highlights keep each value on one line, and on a phone stack the icon above it', () => {
+  expect(appCss).toMatch(/\.highlight \.big-number,\s*\.highlight \.small-label\s*{[^}]*white-space:\s*nowrap/)
+  expect(appCss).toMatch(/@media \(max-width: 640px\)\s*{\s*[^{}]*\n\s*\.highlight\s*{[^}]*flex-direction:\s*column/)
 })
 
 /* ---------- A day's detail ---------- */

@@ -83,7 +83,9 @@ export function Stats() {
   const first = new Date(shown)
   const daysInMonth = new Date(first.getFullYear(), first.getMonth() + 1, 0).getDate()
   const today = dayKey(now)
-  const selected = picked ?? (view === null ? today : null)
+  // A chosen day only counts while its month is the one shown: when this month rolls over the day goes, and today is chosen again.
+  const pickedHere = picked !== null && monthStart(parseDayKey(picked)) === shown ? picked : null
+  const selected = pickedHere ?? (view === null ? today : null)
 
   /* ---- The chosen day ---- */
   const dayStart = selected ? parseDayKey(selected) : 0

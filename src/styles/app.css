@@ -1656,6 +1656,12 @@ kbd {
   min-width: 0;
 }
 
+/* A value never breaks over two lines ("29h / 15m"). */
+.highlight .big-number,
+.highlight .small-label {
+  white-space: nowrap;
+}
+
 .highlight-icon {
   display: inline-flex;
   flex: none;
@@ -2080,7 +2086,10 @@ kbd {
 }
 
 @media (max-width: 640px) {
+  /* The icon sits above the value, so the value and its label have the card's whole width. */
   .highlight {
+    flex-direction: column;
+    align-items: flex-start;
     gap: 10px;
     padding: 16px;
   }

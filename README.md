@@ -126,6 +126,7 @@ The server reads these environment variables. An empty one counts as not set, an
 | `TIDAL_NTFY_URL` | none | An ntfy topic address. Each new sign-up sends a notification there. |
 | `TIDAL_NTFY_TOKEN` | none | The access token, if that ntfy server asks for one. It does nothing without `TIDAL_NTFY_URL`. |
 | `TIDAL_DATA` | `data/` here | Where data is kept: `tidal.db` is there. |
+| `TIDAL_DIST` | `dist/` here | Where the built page is (made by `npm run build`). |
 | `PORT` | `8790` | The port to listen on. |
 | `HOST` | `127.0.0.1` | The address to listen on. |
 

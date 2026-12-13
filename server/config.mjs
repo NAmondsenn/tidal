@@ -9,6 +9,7 @@
  *   TIDAL_SYNC_KEY          shared with the Notes and GetFlashed servers (32+ characters); syncing is off without it
  *   TIDAL_PUBLIC_URL        Tidal's public address: "Open Tidal" links, Google's redirect and the sign-up push (optional)
  *   FLASHCARDS_PUBLIC_URL   the flashcards app's public address, so Notes can link a subject to its deck (optional)
+ *   TIDAL_DIST              where the built page is (default: ../dist)
  *   TIDAL_TIME_ZONE         the time zone for day boundaries (default: Europe/London)
  *   TIDAL_GOOGLE_CLIENT_ID, TIDAL_GOOGLE_CLIENT_SECRET
  *                           turn on Google sign-in; setting either needs both, and TIDAL_PUBLIC_URL too
@@ -51,6 +52,7 @@ function isTimeZone(name) {
  * @property {string} syncKey            '' when syncing is off
  * @property {string} publicUrl          '' when not set
  * @property {string} flashcardsUrl      '' when not set
+ * @property {string} distDir            absolute path of the folder that holds the built page (index.html)
  * @property {string} timeZone
  * @property {null | { clientId: string, clientSecret: string, authUrl: string, tokenUrl: string, certsUrl: string, flowMs: number }} google
  *   null when Google sign-in is off
@@ -122,6 +124,7 @@ export function loadConfig(env) {
     syncKey,
     publicUrl,
     flashcardsUrl: address('FLASHCARDS_PUBLIC_URL'),
+    distDir: path.resolve(text('TIDAL_DIST') || path.join(ROOT, 'dist')),
     timeZone,
     google,
     ntfy,

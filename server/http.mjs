@@ -8,15 +8,17 @@ export const SECURITY_HEADERS = {
   'X-Frame-Options': 'DENY',
 }
 
+// The page is one script and one style sheet from this server, so nothing inline is allowed.
 export const CONTENT_SECURITY_POLICY = [
   "default-src 'self'",
-  "script-src 'self' 'unsafe-inline'",
-  "style-src 'self' 'unsafe-inline'",
+  "script-src 'self'",
+  "style-src 'self'",
   "img-src 'self' data:",
+  "font-src 'self'",
   "connect-src 'self'",
-  "frame-ancestors 'none'",
-  "base-uri 'self'",
+  "base-uri 'none'",
   "form-action 'self'",
+  "frame-ancestors 'none'",
 ].join('; ')
 
 /** Answers with `body` as JSON (a string is sent as it is), never cached. */

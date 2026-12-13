@@ -1,0 +1,74 @@
+/* Colours and sizes. Dark is the design; light keeps the same roles. data-theme is "light", "dark" or "auto" (follows the device). */
+:root {
+  --radius-card: 22px;
+  --font: 'Inter Variable', Inter, system-ui, sans-serif;
+  color-scheme: dark;
+}
+
+:root,
+:root[data-theme='dark'] {
+  --bg: #0e1014;
+  --card: #161a21;
+  --card-border: #232933;
+  --nav-border: #1d2128;
+  --raised: #1f2530;
+  --chip: #1c2129;
+  --chip-border: #2a303a;
+  --track: #262c36;
+  --text: #f2f4f7;
+  --text-strong: #ffffff;
+  --text-2: #cfd6de;
+  --text-3: #aab3bd;
+  --text-muted: #8b95a1;
+  --accent: #4ea3ff;
+  --accent-hover: #8cc4ff;
+  --on-accent: #06131f;
+  --good: #34c759;
+  --good-bg: #16261b;
+}
+
+:root[data-theme='light'] {
+  color-scheme: light;
+  --bg: #f5f5f7;
+  --card: #ffffff;
+  --card-border: #e3e5ea;
+  --nav-border: #e3e5ea;
+  --raised: #ececf0;
+  --chip: #f2f2f5;
+  --chip-border: #dcdfe5;
+  --track: #e5e5ea;
+  --text: #1d1d1f;
+  --text-strong: #000000;
+  --text-2: #3a3a3c;
+  --text-3: #515154;
+  --text-muted: #6e6e73;
+  --accent: #007aff;
+  --accent-hover: #0a64d0;
+  --on-accent: #ffffff;
+  --good: #248a3d;
+  --good-bg: #e6f5ea;
+}
+
+@media (prefers-color-scheme: light) {
+  :root[data-theme='auto'] {
+    color-scheme: light;
+    --bg: #f5f5f7;
+    --card: #ffffff;
+    --card-border: #e3e5ea;
+    --nav-border: #e3e5ea;
+    --raised: #ececf0;
+    --chip: #f2f2f5;
+    --chip-border: #dcdfe5;
+    --track: #e5e5ea;
+    --text: #1d1d1f;
+    --text-strong: #000000;
+    --text-2: #3a3a3c;
+    --text-3: #515154;
+    --text-muted: #6e6e73;
+    --accent: #007aff;
+    --accent-hover: #0a64d0;
+    --on-accent: #ffffff;
+    --good: #248a3d;
+    --good-bg: #e6f5ea;
+  }
+}

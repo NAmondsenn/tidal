@@ -28,11 +28,11 @@ import fs from 'node:fs'
 import fsp from 'node:fs/promises'
 import path from 'node:path'
 import crypto from 'node:crypto'
-import { fileURLToPath } from 'node:url'
 import { loadConfig } from './config.mjs'
 import { openDatabase, inTransaction, getSetting, setSetting } from './db.mjs'
 import { fail, HttpError } from './errors.mjs'
-import { send, readJson, cookieValue, setCookie, addressOf, SECURITY_HEADERS, CONTENT_SECURITY_POLICY } from './http.mjs'
+import { serveStatic } from './static.mjs'
+import { send, readJson, cookieValue, setCookie, addressOf, SECURITY_HEADERS } from './http.mjs'
 import { checkPassword, hashPassword, verifyPassword, DUMMY_HASH } from './passwords.mjs'
 import {
   normaliseUsername, checkNewUser, createUser, findUser, findUserByUsername, passwordHashOf, listUsers, setStatus, deleteUser, setPasswordHash,
@@ -50,7 +50,6 @@ import {
   addManualSession, deleteSession, clearSessions, timerAction, noteActivity, canIdlePause, pauseIfIdle, appTimerState, appTimerAction, updateSettings, publicState,
 } from './study.mjs'
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const APPS = ['notes', 'flashcards']
 const COOKIE = 'tidal'
 const COOKIE_SECS = SESSION_DAYS * 24 * 60 * 60
@@ -800,23 +799,10 @@ async function internal(req, res, route) {
 
 /* ---------- The app itself ---------- */
 
-async function serveApp(req, res, pathname) {
+async function serveApp(req, res) {
   if (req.method !== 'GET' && req.method !== 'HEAD') return send(res, 405, { error: 'Method not allowed.' }, { Allow: 'GET, HEAD' })
-  if (pathname === '/icon.svg' || pathname === '/favicon.svg') {
-    const svg = await fsp.readFile(path.join(ROOT, 'icon.svg'))
-    res.writeHead(200, { 'Content-Type': 'image/svg+xml', 'Content-Length': svg.length, 'Cache-Control': 'public, max-age=86400', ...SECURITY_HEADERS })
-    return res.end(req.method === 'HEAD' ? undefined : svg)
-  }
-  if (pathname !== '/' && pathname !== '/index.html') return send(res, 404, { error: 'Not found.' })
-  const html = await fsp.readFile(path.join(ROOT, 'index.html'))
-  res.writeHead(200, {
-    'Content-Type': 'text/html; charset=utf-8',
-    'Content-Length': html.length,
-    'Cache-Control': 'no-cache',
-    'Content-Security-Policy': CONTENT_SECURITY_POLICY,
-    ...SECURITY_HEADERS,
-  })
-  res.end(req.method === 'HEAD' ? undefined : html)
+  if (await serveStatic(req, res, config.distDir)) return
+  send(res, 404, { error: 'Not found.' })
 }
 
 async function handle(req, res) {
@@ -824,7 +810,7 @@ async function handle(req, res) {
   if (pathname.startsWith('/api/')) return api(req, res, pathname.slice(4))
   if (pathname.startsWith('/internal/')) return internal(req, res, pathname.slice(9))
   if (pathname.startsWith('/auth/google/')) return googleRoutes(req, res, pathname.slice(12))
-  return serveApp(req, res, pathname)
+  return serveApp(req, res)
 }
 
 const server = http.createServer((req, res) => {

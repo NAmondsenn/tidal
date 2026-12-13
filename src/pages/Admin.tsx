@@ -16,7 +16,7 @@ interface AdminConfig {
   adminHandAddedCount: boolean
 }
 
-const LIMIT = { min: 1, max: 1000, step: 5 }
+const LIMIT = { min: 1, max: 1000 }
 const SOMETHING_WRONG = 'Something went wrong.'
 const COPY_FAILED = 'Couldn’t copy. Select the password and copy it yourself.'
 
@@ -35,9 +35,9 @@ const STATUS_WORDS = { pending: 'Waiting', approved: 'Approved', declined: 'Decl
 /** 13 Dec 2026 */
 const fmtCreated = (ms: number) => `${fmtShortDate(ms)} ${new Date(ms).getFullYear()}`
 
-/** The next number up or down that is a multiple of five, kept between 1 and 1000. */
-const raised = (n: number) => Math.min(LIMIT.max, (Math.floor(n / LIMIT.step) + 1) * LIMIT.step)
-const lowered = (n: number) => Math.max(LIMIT.min, (Math.ceil(n / LIMIT.step) - 1) * LIMIT.step)
+/** One more or one fewer, kept between 1 and 1000. */
+const raised = (n: number) => Math.min(LIMIT.max, n + 1)
+const lowered = (n: number) => Math.max(LIMIT.min, n - 1)
 
 /** Shows the server's words for a refusal as a toast; a sign-in that has ended goes to the front page instead. */
 function fail(err: unknown): void {
@@ -49,7 +49,8 @@ function fail(err: unknown): void {
 
 /**
  * The temporary password from a reset, shown once. It lives only in this sheet's props, so closing the sheet drops it. It is never
- * logged or put in the address.
+ * logged or put in the address. It holds the only copy, so only Done closes it: Escape and a click outside do nothing (the sheet
+ * still takes the focus and keeps it).
  */
 function ResetSheet({ name, password, onClose }: { name: string; password: string; onClose: () => void }) {
   const [note, setNote] = useState('')
@@ -69,10 +70,10 @@ function ResetSheet({ name, password, onClose }: { name: string; password: strin
           Done
         </button>
       }
-      onClose={onClose}
+      onClose={() => {}}
     >
       <div className="sheet-form">
-        <p className="sheet-message">{`${name} can sign in with this now. They’re signed out everywhere else.`}</p>
+        <p className="sheet-message">{`${name} can sign in with this now. They’re signed out everywhere.`}</p>
         <code className="temp-password">{password}</code>
         <button type="button" className="btn btn-secondary btn-block" onClick={() => void copy()}>
           Copy
@@ -176,6 +177,7 @@ function AdminPage({ me }: { me: User }) {
   const [counts, setCounts] = useState(true)
   const [loadError, setLoadError] = useState('')
   const [busy, setBusy] = useState<string[]>([])
+  const [asking, setAsking] = useState<AdminAccount | null>(null)
   const [reset, setReset] = useState<{ name: string; password: string } | null>(null)
   const [deleting, setDeleting] = useState<AdminAccount | null>(null)
 
@@ -229,11 +231,15 @@ function AdminPage({ me }: { me: User }) {
       refreshWaiting()
     })
 
-  const startReset = (account: AdminAccount) =>
-    working(account.id, async () => {
+  const confirmReset = () => {
+    const account = asking
+    setAsking(null)
+    if (!account) return
+    void working(account.id, async () => {
       const reply = await api<{ temporaryPassword: string }>('POST', `/admin/accounts/${account.id}/reset-password`)
       setReset({ name: nameOf(account), password: reply.temporaryPassword })
     })
+  }
 
   const confirmDelete = () => {
     const account = deleting
@@ -328,7 +334,7 @@ function AdminPage({ me }: { me: User }) {
                 mine={a.id === me.id}
                 busy={busy.includes(a.id)}
                 onApprove={(acc) => void choose(acc, 'approve')}
-                onReset={(acc) => void startReset(acc)}
+                onReset={setAsking}
                 onDelete={setDeleting}
               />
             ))}
@@ -359,6 +365,15 @@ function AdminPage({ me }: { me: User }) {
           </Row>
         </Section>
       </div>
+      {asking && (
+        <Alert
+          title={`Reset ${nameOf(asking)}’s password?`}
+          message="They’ll be signed out everywhere and need the temporary password to sign in."
+          confirmLabel="Reset"
+          onCancel={() => setAsking(null)}
+          onConfirm={confirmReset}
+        />
+      )}
       {reset && <ResetSheet name={reset.name} password={reset.password} onClose={() => setReset(null)} />}
       {deleting && (
         <Alert

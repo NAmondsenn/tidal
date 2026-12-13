@@ -275,12 +275,17 @@ test('a refused approval shows the server’s words and leaves the queue as it w
 test('Reset password shows the temporary password once, with Copy, and never keeps it', async () => {
   await open()
   await click(button('Reset password', row('Accounts', 'Sam Kerr'))!)
+  expect(sent('/admin/accounts/u1/reset-password')).toEqual([])
+  await click(button('Reset', alertDialog()!)!)
   await settle()
+  expect(alertDialog()).toBeNull()
   expect(sent('/admin/accounts/u1/reset-password')).toEqual([{ method: 'POST', body: {} }])
   const sheet = dialog()!
   expect(sheet.textContent).toContain(TEMPORARY)
   expect(sheet.textContent).toContain('Sam Kerr')
   expect(sheet.textContent).toContain('It won’t be shown again.')
+  expect(sheet.textContent).toContain('They’re signed out everywhere.')
+  expect(sheet.textContent).not.toContain('everywhere else')
   await click(button('Copy', sheet)!)
   expect(writeText).toHaveBeenCalledWith(TEMPORARY)
   expect(sheet.textContent).toContain('Copied')
@@ -293,10 +298,42 @@ test('Reset password shows the temporary password once, with Copy, and never kee
   expect(sent('/admin/accounts/u1/reset-password')).toHaveLength(1)
 })
 
+test('Reset password asks first, naming the account, and Cancel sends nothing', async () => {
+  await open()
+  await click(button('Reset password', row('Accounts', 'Sam Kerr'))!)
+  const ask = alertDialog()!
+  expect(ask.textContent).toContain('Reset Sam Kerr’s password?')
+  expect(ask.textContent).toContain('They’ll be signed out everywhere and need the temporary password to sign in.')
+  await click(button('Cancel', ask)!)
+  expect(alertDialog()).toBeNull()
+  expect(dialog()).toBeNull()
+  expect(sent('/admin/accounts/u1/reset-password')).toEqual([])
+})
+
+test('the password sheet stays open on Escape and on a click outside it; only Done closes it', async () => {
+  await open()
+  await click(button('Reset password', row('Accounts', 'Sam Kerr'))!)
+  await click(button('Reset', alertDialog()!)!)
+  await settle()
+  await act(async () => { dialog()!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })) })
+  await act(async () => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })) })
+  expect(dialog()?.textContent).toContain(TEMPORARY)
+  const scrim = q('.scrim')!
+  await act(async () => {
+    scrim.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
+    scrim.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
+  })
+  expect(dialog()?.textContent).toContain(TEMPORARY)
+  await click(button('Done', dialog()!)!)
+  expect(dialog()).toBeNull()
+  expect(document.body.textContent).not.toContain(TEMPORARY)
+})
+
 test('when the clipboard refuses, the sheet says to copy it by hand and the password stays', async () => {
   writeText.mockRejectedValue(new Error('denied'))
   await open()
   await click(button('Reset password', row('Accounts', 'Sam Kerr'))!)
+  await click(button('Reset', alertDialog()!)!)
   await settle()
   await click(button('Copy', dialog()!)!)
   expect(dialog()!.textContent).toContain('Couldn’t copy. Select the password and copy it yourself.')
@@ -307,6 +344,7 @@ test('a refused reset shows the server’s words and no sheet', async () => {
   refusals['POST /admin/accounts/u1/reset-password'] = { status: 404, error: 'Account not found.' }
   await open()
   await click(button('Reset password', row('Accounts', 'Sam Kerr'))!)
+  await click(button('Reset', alertDialog()!)!)
   await settle()
   expect(dialog()).toBeNull()
   expect(toast()).toBe('Account not found.')
@@ -348,20 +386,20 @@ test('deleting a waiting account brings the header’s waiting count down', asyn
 
 /* ---------- Limits ---------- */
 
-test('the account limit steps by five from 1 to 1000, shows the count in use, and sends PATCH /admin/config', async () => {
+test('the account limit steps by one from 1 to 1000, shows the count in use, and sends PATCH /admin/config', async () => {
   await open()
   const limits = section('Limits')
   // The admin, Sam, Ada and Bob are waiting or approved: Dee is declined.
   expect(limits.textContent).toContain('4 of 100 in use')
   await click(button('Raise the limit', limits)!)
   await settle()
-  expect(sent('/admin/config')).toEqual([{ method: 'PATCH', body: { accountLimit: 105 } }])
-  expect(limits.textContent).toContain('4 of 105 in use')
+  expect(sent('/admin/config')).toEqual([{ method: 'PATCH', body: { accountLimit: 101 } }])
+  expect(limits.textContent).toContain('4 of 101 in use')
   await click(button('Lower the limit', limits)!)
   await click(button('Lower the limit', limits)!)
   await settle()
-  expect(sent('/admin/config').map((s) => s.body)).toEqual([{ accountLimit: 105 }, { accountLimit: 100 }, { accountLimit: 95 }])
-  expect(limits.textContent).toContain('4 of 95 in use')
+  expect(sent('/admin/config').map((s) => s.body)).toEqual([{ accountLimit: 101 }, { accountLimit: 100 }, { accountLimit: 99 }])
+  expect(limits.textContent).toContain('4 of 99 in use')
 })
 
 test('the limit stops at 1 and at 1000', async () => {
@@ -374,8 +412,9 @@ test('the limit stops at 1 and at 1000', async () => {
   limit = 3
   await open()
   await click(button('Lower the limit', section('Limits'))!)
+  await click(button('Lower the limit', section('Limits'))!)
   await settle()
-  expect(sent('/admin/config').map((s) => s.body)).toEqual([{ accountLimit: 1 }])
+  expect(sent('/admin/config').map((s) => s.body)).toEqual([{ accountLimit: 2 }, { accountLimit: 1 }])
   expect(button('Lower the limit', section('Limits'))!.disabled).toBe(true)
 })
 

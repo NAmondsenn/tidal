@@ -1,11 +1,19 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { createRoot, type Root } from 'react-dom/client'
 import { act } from 'react'
+import { renderToString } from 'react-dom/server'
 import { FrontPage } from './FrontPage'
+import { SignInCard } from './SignInCard'
 import { boot, mutate, resetStoreForTests } from '../lib/store'
 import type { Preview, User } from '../lib/types'
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
+
+/** The page's stylesheet as text (Vitest does not load CSS files, and the page's types do not include Node's). */
+function stylesheet(): string {
+  const { process } = globalThis as unknown as { process: { cwd(): string; getBuiltinModule(name: string): { readFileSync(path: string, encoding: string): string } } }
+  return process.getBuiltinModule('node:fs').readFileSync(`${process.cwd()}/src/styles/app.css`, 'utf8')
+}
 
 /* ---------- A pretend server ---------- */
 
@@ -256,5 +264,76 @@ test.each([
   await act(async () => root.unmount())
   root = createRoot(host)
   await mount()
-  expect(host.querySelector('[role="status"]')).toBeNull()
+  expect(host.querySelector('[role="status"]')?.textContent).toBe('')
+  expect(host.querySelector('.card-notice')).toBeNull()
+})
+
+/* ---------- Carried from Task 5's review ---------- */
+
+test('a refused sign-in with 403 clears and focuses the password too', async () => {
+  routes['POST /login'] = { status: 403, body: { error: 'This account was not approved.' } }
+  await mount()
+  type(field('signin-username'), 'nat')
+  type(field('signin-password'), 'nope nope')
+  await submit()
+  expect(field('signin-password').value).toBe('')
+  expect(document.activeElement).toBe(field('signin-password'))
+})
+
+test('a sign-in that could not reach the server keeps the password, and does not move the cursor', async () => {
+  routes['POST /login'] = 'offline'
+  await mount()
+  type(field('signin-username'), 'nat')
+  type(field('signin-password'), 'right password')
+  await submit()
+  expect(host.querySelector('[role="alert"]')?.textContent).toBe('Can’t reach Tidal right now.')
+  expect(field('signin-password').value).toBe('right password')
+  expect(document.activeElement).not.toBe(field('signin-password'))
+})
+
+test('a sign-in refused with 429 (too many tries) keeps the password', async () => {
+  routes['POST /login'] = { status: 429, body: { error: 'Too many attempts. Try again later.' } }
+  await mount()
+  type(field('signin-username'), 'nat')
+  type(field('signin-password'), 'right password')
+  await submit()
+  expect(host.querySelector('[role="alert"]')?.textContent).toBe('Too many attempts. Try again later.')
+  expect(field('signin-password').value).toBe('right password')
+  expect(document.activeElement).not.toBe(field('signin-password'))
+})
+
+test('the alert regions stay in the page but take no space when empty: nothing inside them, and a rule that drops their gap', async () => {
+  await mount()
+  const empty = host.querySelector('.form-error')!
+  expect(empty.getAttribute('role')).toBe('alert')
+  expect(empty.childNodes).toHaveLength(0)
+  const notices = host.querySelector('.notice-region')!
+  expect(notices.getAttribute('role')).toBe('status')
+  expect(notices.childNodes).toHaveLength(0)
+  await click(host.querySelector('.switch-mode button')!)
+  expect(host.querySelector('.form-error')!.childNodes).toHaveLength(0)
+  // The flex gap above an empty region is taken back, so the card is no taller for it.
+  expect(stylesheet()).toMatch(/\.form-error:empty[^{]*\{[^}]*margin-top:\s*-12px/)
+  expect(stylesheet()).toMatch(/\.notice-region:empty[^{]*\{[^}]*margin-top:\s*-12px/)
+})
+
+test('notices are put into the live region after mount, so a screen reader announces them', async () => {
+  const html = renderToString(<SignInCard mode="signin" onMode={() => {}} messages={['You were signed out.']} focusRequest={0} />)
+  expect(html).toContain('role="status"')
+  expect(html).not.toContain('You were signed out.')
+  window.history.replaceState(null, '', '/?signin=failed')
+  await mount()
+  expect(host.querySelector('.notice-region')?.textContent).toBe("Google sign-in didn't work. Try again.")
+})
+
+test('a notice that changes while the card is up replaces the old one in the same region', async () => {
+  const el = document.createElement('div')
+  const r = createRoot(el)
+  await act(async () => r.render(<SignInCard mode="signin" onMode={() => {}} messages={['One.']} focusRequest={0} />))
+  const region = el.querySelector('.notice-region')!
+  expect(region.textContent).toBe('One.')
+  await act(async () => r.render(<SignInCard mode="signin" onMode={() => {}} messages={['One.', 'Two.']} focusRequest={0} />))
+  expect(el.querySelector('.notice-region')).toBe(region)
+  expect([...region.querySelectorAll('p')].map((p) => p.textContent)).toEqual(['One.', 'Two.'])
+  await act(async () => r.unmount())
 })

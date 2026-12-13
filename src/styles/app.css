@@ -315,6 +315,17 @@ button {
   color: var(--text-3);
 }
 
+/* The live region for notices is always on the page; empty, it takes back the gap above it. */
+.notice-region {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.notice-region:empty {
+  margin-top: -12px;
+}
+
 .card-notice {
   margin: 0;
   padding: 10px 12px;
@@ -323,6 +334,85 @@ button {
   font-size: 13px;
   line-height: 18px;
   color: var(--text-2);
+}
+
+/* ---------- The waiting, declined and offline card (in the sign-in card's place) ---------- */
+
+.status-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 14px;
+  padding: 28px 24px;
+}
+
+.status-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  background: var(--warn-bg);
+  color: var(--warn);
+}
+
+.status-card h3 {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 700;
+}
+
+.status-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.status-copy p {
+  margin: 0;
+}
+
+.status-card .status-title {
+  font-size: 20px;
+  line-height: 26px;
+  font-weight: 700;
+}
+
+.status-lead {
+  font-size: 15px;
+  line-height: 22px;
+  color: var(--text-button);
+}
+
+.status-body {
+  font-size: 14px;
+  line-height: 21px;
+  color: var(--text-3);
+}
+
+.status-foot {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--card-border);
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+.status-pill {
+  padding: 7px 12px;
+  border-radius: 999px;
+  background: var(--warn-bg);
+  color: var(--warn-text);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.link-button.status-action {
+  font-size: 13px;
 }
 
 .google-button {
@@ -425,6 +515,11 @@ button {
   font-size: 13px;
   line-height: 18px;
   color: #ff6b6b;
+}
+
+/* Always on the page so a message is announced; empty, it takes back the form's gap above it. */
+.form-error:empty {
+  margin-top: -12px;
 }
 
 :root[data-theme='light'] .form-error {

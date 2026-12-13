@@ -16,8 +16,8 @@ export function App() {
       </header>
     )
   }
-  if (phase === 'signedOut' || phase === 'offline') return <FrontPage />
-  // Waiting, declined and signed-in screens come in the next tasks.
+  if (phase === 'signedOut' || phase === 'offline' || phase === 'pending' || phase === 'declined') return <FrontPage />
+  // The signed-in screens come in the next tasks.
   return (
     <header className="topbar">
       <Brand />

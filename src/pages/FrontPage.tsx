@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { api } from '../lib/api'
 import { addDays, dayKey, parseDayKey } from '../lib/dates'
-import { useApp, useNow } from '../lib/store'
+import { signOut, useApp, useNow } from '../lib/store'
 import type { Preview, PreviewReply } from '../lib/types'
 import { Brand } from '../components/Brand'
 import { IslandSlot } from '../components/IslandSlot'
@@ -9,6 +9,7 @@ import { TodayCard } from '../components/TodayCard'
 import { TotalsCard } from '../components/TotalsCard'
 import { WeekStrip } from '../components/WeekStrip'
 import { SignInCard, type Mode } from './SignInCard'
+import { DeclinedCard, OfflineCard, WaitingCard } from './WaitingCard'
 
 const REFRESH_MS = 30_000
 
@@ -74,9 +75,9 @@ function todayIndex(weekStart: string, now: number): number {
   return now < start ? -1 : 7
 }
 
-/** What a signed-out visitor sees: the live preview of the owner's numbers, and the card to sign in or create an account. */
+/** What a visitor without a session sees: the live preview of the owner's numbers, and in the card's place the sign-in card, the waiting or declined card, or "can't reach Tidal". */
 export function FrontPage() {
-  const { notice } = useApp()
+  const { phase, user, notice } = useApp()
   const now = useNow()
   const { preview, failed } = usePreview()
   const [mode, setMode] = useState<Mode>('signin')
@@ -91,18 +92,33 @@ export function FrontPage() {
     setFocusRequest((n) => n + 1)
   }
 
+  let card
+  if (phase === 'pending' && user) card = <WaitingCard user={user} />
+  else if (phase === 'declined') card = <DeclinedCard />
+  else if (phase === 'offline') card = <OfflineCard />
+  else card = <SignInCard mode={mode} onMode={setMode} messages={messages} focusRequest={focusRequest} />
+
   return (
     <div className="front">
       <header className="topbar">
         <Brand />
-        <div className="top-actions">
-          <button type="button" className="btn btn-secondary" onClick={() => goTo('signin')}>
-            Sign in
-          </button>
-          <button type="button" className="btn btn-primary" onClick={() => goTo('create')}>
-            Create an account
-          </button>
-        </div>
+        {phase === 'pending' || phase === 'declined' ? (
+          <div className="top-actions">
+            {phase === 'pending' && <span className="status-pill">Waiting for approval</span>}
+            <button type="button" className="btn btn-secondary" onClick={() => void signOut()}>
+              Sign out
+            </button>
+          </div>
+        ) : phase !== 'offline' ? (
+          <div className="top-actions">
+            <button type="button" className="btn btn-secondary" onClick={() => goTo('signin')}>
+              Sign in
+            </button>
+            <button type="button" className="btn btn-primary" onClick={() => goTo('create')}>
+              Create an account
+            </button>
+          </div>
+        ) : null}
       </header>
       <main className="front-grid">
         <div className="front-title">
@@ -113,7 +129,7 @@ export function FrontPage() {
           <h1>Tidal</h1>
         </div>
         <IslandSlot />
-        <SignInCard mode={mode} onMode={setMode} messages={messages} focusRequest={focusRequest} />
+        {card}
         {preview ? (
           <>
             <TodayCard todaySecs={preview.todaySecs} goalSecs={preview.goalSecs} />

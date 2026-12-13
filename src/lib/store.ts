@@ -106,6 +106,9 @@ function chooseSubject(study: StudyState, wanted: string | null): string | null 
   return kept.some((s) => s.id === wanted) ? wanted : (kept[0]?.id ?? null)
 }
 
+/** Whether a state reply is at least as new as what the page holds: the server's revisions only grow, so an older one arrived late. */
+const notOlder = (reply: StudyState) => !state.study || reply.rev >= state.study.rev
+
 /** Takes in a state reply: stamps when it arrived (the timer counts on from there) and applies the appearance it holds. */
 function applyStudy(reply: StudyState, extra: Partial<AppState> = {}): void {
   const now = Date.now()
@@ -151,10 +154,13 @@ function regainedContact(): void {
 
 /* ---------- Boot ---------- */
 
-/** Finds out who is signed in and what state the account is in, then loads the study data. Safe to call again (after signing in, or "try again"). */
+/**
+ * Finds out who is signed in and what state the account is in, then loads the study data. Safe to call again (after signing in,
+ * on approval, or "try again"): a second run keeps the screen that is showing until it has an answer, so nothing blanks. Only the
+ * very first boot starts from 'loading'.
+ */
 export async function boot(): Promise<void> {
   const run = ++bootRun
-  set({ phase: 'loading' })
   outage = false
   try {
     const { user } = await api<MeReply>('GET', '/me')
@@ -163,6 +169,8 @@ export async function boot(): Promise<void> {
       set({ phase: user.status, user, study: null, notice: null })
       return
     }
+    // Kept before the study data is asked for: if that answers 403, the waiting card still needs the name.
+    set({ user })
     const reply = await api<unknown>('GET', '/state')
     if (run !== bootRun) return
     if (!isState(reply)) throw new OfflineError()
@@ -170,8 +178,9 @@ export async function boot(): Promise<void> {
   } catch (err) {
     if (run !== bootRun) return
     if (err instanceof SignedOutError) set({ phase: 'signedOut', user: null, study: null })
-    else if (err instanceof ApiError && err.accountStatus) set({ phase: err.accountStatus, study: null, notice: null })
-    else set({ phase: 'offline' })
+    else if (err instanceof ApiError && err.accountStatus) {
+      set({ phase: err.accountStatus, study: null, notice: null, user: state.user && { ...state.user, status: err.accountStatus } })
+    } else set({ phase: 'offline' })
   }
 }
 
@@ -185,7 +194,7 @@ export async function boot(): Promise<void> {
 export async function mutate(method: string, path: string, body?: unknown): Promise<boolean> {
   try {
     const reply = await api<unknown>(method, path, body)
-    if (state.phase === 'ready' && isState(reply)) applyStudy(reply)
+    if (state.phase === 'ready' && isState(reply) && notOlder(reply)) applyStudy(reply)
     return true
   } catch (err) {
     if (sessionEnded(err)) return false
@@ -244,7 +253,7 @@ async function poll(): Promise<void> {
     if (state.phase !== 'ready') return
     regainedContact()
     // A change made here while this was on its way is newer than this reply: the next poll catches up.
-    if (isState(reply) && applied === before) applyStudy(reply)
+    if (isState(reply) && applied === before && notOlder(reply)) applyStudy(reply)
   } catch (err) {
     if (state.phase !== 'ready') return
     if (sessionEnded(err)) return
@@ -266,7 +275,7 @@ async function activity(): Promise<void> {
     const reply = await api<unknown>('POST', '/timer', { action: 'activity' })
     if (state.phase !== 'ready') return
     regainedContact()
-    if (isState(reply)) applyStudy(reply)
+    if (isState(reply) && notOlder(reply)) applyStudy(reply)
   } catch (err) {
     if (state.phase !== 'ready') return
     if (sessionEnded(err)) return

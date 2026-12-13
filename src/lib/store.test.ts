@@ -125,6 +125,50 @@ test('boot: a 403 from /state (status changed since /me) is that phase', async (
   expect(view.app().phase).toBe('pending')
 })
 
+test('boot again keeps the current phase while it runs (no blank screen), and the first boot starts from loading', async () => {
+  expect(view.app().phase).toBe('loading')
+  routes['GET /me'] = 'offline'
+  await act(async () => { await boot() })
+  expect(view.app().phase).toBe('offline')
+  const seen: string[] = []
+  let release!: () => void
+  const gate = new Promise<void>((r) => { release = r })
+  fetchMock.mockImplementationOnce(async () => { seen.push(view.app().phase); await gate; return { ok: true, status: 200, json: async () => ({ user: user() }) } })
+  routes['GET /state'] = ok(study())
+  let running!: Promise<void>
+  act(() => { running = boot() })
+  await advance(0)
+  expect(view.app().phase).toBe('offline') // still the same screen while it asks
+  await act(async () => { release(); await running })
+  expect(view.app().phase).toBe('ready')
+  expect(seen).toEqual(['offline'])
+})
+
+test('boot again from the waiting card never passes through loading', async () => {
+  routes['GET /me'] = ok({ user: user('pending') })
+  await act(async () => { await boot() })
+  const phases: string[] = []
+  function Spy() { phases.push(useApp().phase); return null }
+  const h = document.createElement('div')
+  const r = createRoot(h)
+  act(() => r.render(createElement(Spy)))
+  routes['GET /me'] = ok({ user: user() })
+  routes['GET /state'] = ok(study())
+  await act(async () => { await boot() })
+  expect(phases).not.toContain('loading')
+  expect(phases.at(-1)).toBe('ready')
+  act(() => r.unmount())
+})
+
+test('boot: a 403 from /state still stores the /me user (the waiting card needs the display name)', async () => {
+  routes['GET /me'] = ok({ user: user() })
+  routes['GET /state'] = { status: 403, body: { error: 'Waiting for approval.', status: 'pending' } }
+  await act(async () => { await boot() })
+  expect(view.app().phase).toBe('pending')
+  expect(view.app().user?.displayName).toBe('Nat')
+  expect(view.app().user?.status).toBe('pending')
+})
+
 /* ---------- Polling ---------- */
 
 test('Review Focus 1: a poll that gets 401 goes to signedOut with "You were signed out.", once, with no loop', async () => {
@@ -264,9 +308,46 @@ test('a poll that was on its way when a change was made does not overwrite it', 
   stop()
 })
 
+test('a late reply to a change that is older than the state already held is not applied', async () => {
+  const stop = await ready()
+  let release!: () => void
+  const gate = new Promise<void>((r) => { release = r })
+  fetchMock.mockImplementationOnce(async () => { await gate; return { ok: true, status: 200, json: async () => study(2, { active: false }) } })
+  const sent = mutate('POST', '/subjects', { name: 'Latin', color: '#fff' })
+  routes['GET /state?rev=1'] = ok(study(3, running()))
+  await advance(5000) // a poll brings in rev 3 while the change is still on its way
+  expect(view.app().study?.rev).toBe(3)
+  release()
+  await act(async () => { await sent })
+  expect(view.app().study?.rev).toBe(3)
+  expect(view.app().study?.timer.active).toBe(true)
+  stop()
+})
+
 /* ---------- Activity pings ---------- */
 
 const touch = () => act(async () => { document.dispatchEvent(new Event('keydown')); await vi.advanceTimersByTimeAsync(0) })
+
+test('a late activity-ping reply older than the state already held is not applied, and a newer one is', async () => {
+  routes['GET /me'] = ok({ user: user() })
+  routes['GET /state'] = ok(study(1, running()))
+  await act(async () => { await boot() })
+  const stop = startLiveUpdates()
+  let release!: () => void
+  const gate = new Promise<void>((r) => { release = r })
+  fetchMock.mockImplementationOnce(async () => { await gate; return { ok: true, status: 200, json: async () => study(2, running()) } })
+  await touch() // the ping goes out and waits
+  routes['GET /state?rev=1'] = ok(study(4, running()))
+  await advance(5000)
+  expect(view.app().study?.rev).toBe(4)
+  await act(async () => { release(); await vi.advanceTimersByTimeAsync(0) })
+  expect(view.app().study?.rev).toBe(4)
+  routes['POST /timer'] = ok(study(5, running()))
+  await advance(30_000)
+  await touch()
+  expect(view.app().study?.rev).toBe(5)
+  stop()
+})
 
 test('activity pings go at most once every 30 seconds, while the timer runs', async () => {
   routes['POST /timer'] = ok(study(1, running()))
@@ -300,7 +381,7 @@ test('every one of the six activity events counts', async () => {
 })
 
 test('no activity ping with no timer, or with a timer the person paused; one for a timer paused for being idle', async () => {
-  routes['POST /timer'] = ok(study(1, running({ paused: false, idle: false })))
+  routes['POST /timer'] = ok(study(4, running({ paused: false, idle: false })))
   const stop = await ready(study(1))
   await touch()
   expect(calls('POST /timer')).toHaveLength(0)

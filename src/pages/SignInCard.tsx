@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { api } from '../lib/api'
+import { ApiError, api } from '../lib/api'
 import { boot } from '../lib/store'
 import { PasswordField } from '../components/PasswordField'
+import { useAfterMount } from '../components/useAfterMount'
 import { CreateAccount } from './CreateAccount'
 
 export type Mode = 'signin' | 'create'
@@ -26,7 +27,7 @@ function GoogleMark() {
   )
 }
 
-/** The username and password form. A refused sign-in shows the server's message, clears the password and puts the cursor back in it. */
+/** The username and password form. A refused sign-in shows the server's message, clears the password and puts the cursor back in it; a failure that is not a refusal (no connection, too many tries) keeps the password. */
 function SignInForm() {
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
@@ -43,9 +44,11 @@ function SignInForm() {
       await api('POST', '/login', { username: username.trim(), password })
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Something went wrong.')
-      setPassword('')
       setBusy(false)
-      passwordInput.current?.focus()
+      if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
+        setPassword('')
+        passwordInput.current?.focus()
+      }
       return
     }
     setBusy(false)
@@ -82,6 +85,8 @@ function SignInForm() {
 export function SignInCard({ mode, onMode, messages, focusRequest }: Props) {
   const card = useRef<HTMLElement>(null)
   const [google, setGoogle] = useState(false)
+  // The notices go into the live region after it is on the page, so they are announced.
+  const shown = useAfterMount(messages.join('\n'), '')
 
   useEffect(() => {
     let live = true
@@ -103,11 +108,14 @@ export function SignInCard({ mode, onMode, messages, focusRequest }: Props) {
     <section className="card signin-card" ref={card} aria-labelledby="signin-title">
       <h3 id="signin-title">Track your own study</h3>
       <p className="signin-intro">Time your study and grow your own islands. New accounts are approved by hand.</p>
-      {messages.map((message) => (
-        <p key={message} className="card-notice" role="status">
-          {message}
-        </p>
-      ))}
+      <div className="notice-region" role="status">
+        {shown !== '' &&
+          shown.split('\n').map((message) => (
+            <p key={message} className="card-notice">
+              {message}
+            </p>
+          ))}
+      </div>
       {google && (
         <a className="google-button" href="/auth/google/start">
           <GoogleMark />

@@ -1,7 +1,7 @@
 import { useEffect } from 'react'
 import { Ban, Clock, WifiOff } from 'lucide-react'
-import { SignedOutError, api } from '../lib/api'
-import { boot, signOut } from '../lib/store'
+import { api } from '../lib/api'
+import { boot, sessionEnded, signOut } from '../lib/store'
 import type { MeReply, User } from '../lib/types'
 import { useAfterMount } from '../components/useAfterMount'
 
@@ -23,7 +23,8 @@ function useApprovalChecks(): void {
         const { user } = await api<MeReply>('GET', '/me')
         if (live && user.status !== 'pending') void boot()
       } catch (err) {
-        if (live && err instanceof SignedOutError) void boot()
+        // A 401 means the session is over: to the sign-in card, with the line saying so.
+        if (live) sessionEnded(err)
       } finally {
         checking = false
       }

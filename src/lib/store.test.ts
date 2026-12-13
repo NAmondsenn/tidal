@@ -293,6 +293,15 @@ test('nothing polls before boot has made the page ready, or after the updates ar
   expect(fetchMock.mock.calls.length).toBe(before)
 })
 
+test('a poll whose state has a lower rev than the page holds (a restored database) still applies', async () => {
+  const stop = await ready(study(9))
+  routes['GET /state?rev=9'] = ok(study(3, running()))
+  await advance(5000)
+  expect(view.app().study?.rev).toBe(3)
+  expect(view.app().study?.timer.active).toBe(true)
+  stop()
+})
+
 test('a poll that was on its way when a change was made does not overwrite it', async () => {
   const stop = await ready()
   let release!: () => void

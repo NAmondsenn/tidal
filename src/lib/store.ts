@@ -127,7 +127,7 @@ function goSignedOut(notice: string | null): void {
  * The errors that change where the person is, whatever asked: a 401 means signed out (to the front page, with a line saying so),
  * a 403 from the study data means the account is waiting or was declined. Returns whether it was one of those.
  */
-function sessionEnded(err: unknown): boolean {
+export function sessionEnded(err: unknown): boolean {
   if (err instanceof SignedOutError) {
     goSignedOut('You were signed out.')
     return true
@@ -253,7 +253,7 @@ async function poll(): Promise<void> {
     if (state.phase !== 'ready') return
     regainedContact()
     // A change made here while this was on its way is newer than this reply: the next poll catches up.
-    if (isState(reply) && applied === before && notOlder(reply)) applyStudy(reply)
+    if (isState(reply) && applied === before) applyStudy(reply)
   } catch (err) {
     if (state.phase !== 'ready') return
     if (sessionEnded(err)) return

@@ -210,6 +210,8 @@ test('a check that finds the session over goes back to the sign-in card', async 
   await advance(30_000)
   expect(host.querySelector('.status-card')).toBeNull()
   expect(text()).toContain('Track your own study')
+  expect(host.querySelector('.notice-region')?.textContent).toBe('You were signed out.')
+  expect(calls('GET /me')).toHaveLength(2) // no boot, no loop
 })
 
 test('the checks stop when the page is signed out', async () => {

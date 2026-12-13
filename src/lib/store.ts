@@ -40,6 +40,7 @@ const listeners = new Set<() => void>()
 let outage = false // the server has been unreachable since the last good reply (one toast per outage)
 let polling = false // a poll is in flight: the next one waits
 let applied = 0 // counts the state replies applied: a poll that started before one of them is out of date
+let sent = 0 // counts the changes and activity pings sent: a poll that started before one of them may answer with the state before it
 let lastPing = -Infinity
 let bootRun = 0
 let toastId = 0
@@ -74,6 +75,7 @@ export function resetStoreForTests(): void {
   outage = false
   polling = false
   applied = 0
+  sent = 0
   lastPing = -Infinity
   toastId = 0
   state = initial()
@@ -197,6 +199,7 @@ export async function boot(): Promise<void> {
  * after going to the front page).
  */
 export async function mutate(method: string, path: string, body?: unknown): Promise<boolean> {
+  sent++
   try {
     const reply = await api<unknown>(method, path, body)
     if (state.phase === 'ready' && isState(reply) && notOlder(reply)) applyStudy(reply)
@@ -264,12 +267,14 @@ async function poll(): Promise<void> {
   if (polling || state.phase !== 'ready' || !state.study || !visible()) return
   polling = true
   const before = applied
+  const sentBefore = sent
   try {
     const reply = await api<StateReply>('GET', `/state?rev=${state.study.rev}`)
     if (state.phase !== 'ready') return
     regainedContact()
-    // A change made here while this was on its way is newer than this reply: the next poll catches up.
-    if (isState(reply) && applied === before) applyStudy(reply)
+    // A change sent or applied while this was on its way is newer than this reply, even when its own reply has not come in yet
+    // (applying this would flash the state from before it): the next poll catches up.
+    if (isState(reply) && applied === before && sent === sentBefore) applyStudy(reply)
   } catch (err) {
     if (state.phase !== 'ready') return
     if (sessionEnded(err)) return
@@ -287,6 +292,7 @@ async function activity(): Promise<void> {
   const now = Date.now()
   if (now - lastPing < PING_MS) return
   lastPing = now
+  sent++
   try {
     const reply = await api<unknown>('POST', '/timer', { action: 'activity' })
     if (state.phase !== 'ready') return

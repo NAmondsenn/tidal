@@ -32,6 +32,9 @@ export class OfflineError extends Error {
 // What a proxy or tunnel answers when the server behind it is not there: bad gateway, unavailable, timed out, and Cloudflare's 520-530.
 const PROXY_DOWN = new Set([502, 503, 504, 520, 521, 522, 523, 524, 525, 526, 527, 528, 529, 530])
 
+/** How long a request may take, body and all, before it counts as the server being unreachable. */
+const TIMEOUT_MS = 15_000
+
 // A 401 here means "wrong details", not "signed out".
 const FORMS = new Set(['/login', '/signup'])
 
@@ -42,22 +45,32 @@ export async function api<T>(method: string, path: string, body?: unknown): Prom
     init.headers = { 'Content-Type': 'application/json' }
     init.body = JSON.stringify(body ?? {})
   }
+  // A request with no answer gives up after a while, as one that failed to connect: otherwise a hung poll would stop the polling.
+  // (A plain timer rather than AbortSignal.timeout, which test clocks cannot move.)
+  const controller = new AbortController()
+  const timeout = setTimeout(() => controller.abort(), TIMEOUT_MS)
+  init.signal = controller.signal
   let response: Response
-  try {
-    response = await fetch(`/api${path}`, init)
-  } catch {
-    throw new OfflineError()
-  }
   let data: object = {}
   let isJson = false
   try {
-    const parsed: unknown = await response.json()
-    if (parsed && typeof parsed === 'object') {
-      data = parsed
-      isJson = true
+    try {
+      response = await fetch(`/api${path}`, init)
+    } catch {
+      throw new OfflineError()
     }
-  } catch {
-    // An answer that is not JSON counts as an empty one.
+    try {
+      const parsed: unknown = await response.json()
+      if (parsed && typeof parsed === 'object') {
+        data = parsed
+        isJson = true
+      }
+    } catch {
+      // A body that never finished is no answer; one that is not JSON counts as an empty one.
+      if (controller.signal.aborted) throw new OfflineError()
+    }
+  } finally {
+    clearTimeout(timeout)
   }
   const reply = data as { error?: unknown; status?: unknown }
   if (!response.ok) {

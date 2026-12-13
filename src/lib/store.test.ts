@@ -317,6 +317,56 @@ test('a poll that was on its way when a change was made does not overwrite it', 
   stop()
 })
 
+test('a poll that began before a change was sent is dropped even when it answers before the change does, so nothing flashes back', async () => {
+  const stop = await ready()
+  const gated = (body: StudyState) => {
+    let release!: () => void
+    const gate = new Promise<void>((r) => { release = r })
+    fetchMock.mockImplementationOnce(async () => { await gate; return { ok: true, status: 200, json: async () => body } })
+    return () => release()
+  }
+  // The poll left first, and its answer is the state from before the change (changed meanwhile in Notes, so not {unchanged}).
+  const releasePoll = gated({ ...study(2), settings: { ...study().settings, appearance: 'dark' } })
+  const releaseChange = gated({ ...study(3, running()), settings: { ...study().settings, appearance: 'light' } })
+  await advance(5000) // the poll starts and waits
+  const sent = mutate('PATCH', '/settings', { appearance: 'light' })
+  document.documentElement.dataset.theme = 'light' // as Settings does at once
+  await act(async () => { releasePoll(); await vi.advanceTimersByTimeAsync(0) })
+  expect(view.app().study?.rev).toBe(1)
+  expect(document.documentElement.dataset.theme).toBe('light')
+  releaseChange()
+  await act(async () => { await sent })
+  expect(view.app().study?.rev).toBe(3)
+  expect(view.app().study?.timer.active).toBe(true)
+  // The next poll is not held back.
+  routes['GET /state?rev=3'] = ok(study(4, running()))
+  await advance(5000)
+  expect(view.app().study?.rev).toBe(4)
+  stop()
+})
+
+test('a poll that began before an activity ping was sent is dropped too', async () => {
+  routes['GET /me'] = ok({ user: user() })
+  routes['GET /state'] = ok(study(1, running()))
+  await act(async () => { await boot() })
+  const stop = startLiveUpdates()
+  let releasePoll!: () => void
+  const pollGate = new Promise<void>((r) => { releasePoll = r })
+  fetchMock.mockImplementationOnce(async () => { await pollGate; return { ok: true, status: 200, json: async () => study(2, { active: false }) } })
+  await advance(5000) // the poll starts and waits
+  routes['POST /timer'] = ok(study(3, running()))
+  let releasePing!: () => void
+  const pingGate = new Promise<void>((r) => { releasePing = r })
+  fetchMock.mockImplementationOnce(async () => { await pingGate; return { ok: true, status: 200, json: async () => study(3, running()) } })
+  await act(async () => { document.dispatchEvent(new Event('keydown')) })
+  await act(async () => { releasePoll(); await vi.advanceTimersByTimeAsync(0) })
+  expect(view.app().study?.rev).toBe(1)
+  expect(view.app().study?.timer.active).toBe(true)
+  await act(async () => { releasePing(); await vi.advanceTimersByTimeAsync(0) })
+  expect(view.app().study?.rev).toBe(3)
+  stop()
+})
+
 test('a late reply to a change that is older than the state already held is not applied', async () => {
   const stop = await ready()
   let release!: () => void

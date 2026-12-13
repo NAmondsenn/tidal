@@ -112,3 +112,49 @@ test('a rejected fetch is an OfflineError', async () => {
   expect(err).not.toBeInstanceOf(ApiError)
   expect((err as Error).message).toBe('Can’t reach Tidal right now.')
 })
+
+/** A fetch that never answers, but gives up as a real one does when its signal is aborted. */
+const hangs = (_url: string, init: RequestInit) =>
+  new Promise((_, reject) => init.signal?.addEventListener('abort', () => reject(new DOMException('The operation was aborted.', 'AbortError'))))
+
+test('a request with no answer after 15 seconds gives up as an OfflineError, so polling carries on', async () => {
+  vi.useFakeTimers()
+  try {
+    fetchMock.mockImplementation(hangs)
+    let settled: unknown = 'waiting'
+    const pending = api('GET', '/state?rev=1').then(() => 'answered', (err) => err)
+    void pending.then((v) => (settled = v))
+    await vi.advanceTimersByTimeAsync(14_999)
+    expect(settled).toBe('waiting')
+    await vi.advanceTimersByTimeAsync(1)
+    expect(settled).toBeInstanceOf(OfflineError)
+    expect((settled as Error).message).toBe('Can’t reach Tidal right now.')
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
+test('a reply whose body never finishes gives up after 15 seconds too, rather than counting as empty', async () => {
+  vi.useFakeTimers()
+  try {
+    fetchMock.mockImplementation(async (_url: string, init: RequestInit) => ({
+      ok: true, status: 200, json: () => hangs('', init),
+    }))
+    const pending = api('GET', '/me').then(() => 'answered', (err) => err)
+    await vi.advanceTimersByTimeAsync(15_000)
+    expect(await pending).toBeInstanceOf(OfflineError)
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
+test('a request that answers in time leaves no timer behind', async () => {
+  vi.useFakeTimers()
+  try {
+    fetchMock.mockReturnValue(reply(200, { rev: 3 }))
+    await api('GET', '/state?rev=2')
+    expect(vi.getTimerCount()).toBe(0)
+  } finally {
+    vi.useRealTimers()
+  }
+})

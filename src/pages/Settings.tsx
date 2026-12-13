@@ -320,8 +320,9 @@ function RemoveGoogleAlert({ onDone, onCancel }: { onDone: (user: User) => void;
     }
     setBusy(false)
   }
+  // Enter in the field removes; Enter on Show or Hide only toggles the password.
   const enter = (e: KeyboardEvent) => {
-    if (e.key !== 'Enter') return
+    if (e.key !== 'Enter' || !(e.target instanceof HTMLInputElement)) return
     e.preventDefault()
     void confirm()
   }
@@ -496,19 +497,25 @@ function DeleteAccountSheet({ user, onClose }: { user: User; onClose: () => void
     >
       <form className="sheet-form" onSubmit={submit} noValidate>
         <p className="sheet-message">Your subjects, sessions, exams and settings are deleted with it, and you’re signed out. This can’t be undone.</p>
+        {/* The password comes first and the confirm box carries every manager's "leave me alone" mark: a username box just before a
+            password box is a sign-in form to a password manager, which would fill both and ready the delete as the sheet opens. */}
+        {user.hasPassword && <PasswordField id={`${id}-password`} label="Current password" value={password} onChange={setPassword} autoComplete="current-password" />}
         <div className="field">
           <label htmlFor={`${id}-username`}>{`Type your username, ${user.username}, to confirm`}</label>
           <input
             id={`${id}-username`}
+            name="delete-confirm"
             type="text"
             autoComplete="off"
             autoCapitalize="none"
             spellCheck={false}
+            data-1p-ignore=""
+            data-lpignore="true"
+            data-bwignore=""
             value={typed}
             onChange={(e) => setTyped(e.target.value)}
           />
         </div>
-        {user.hasPassword && <PasswordField id={`${id}-password`} label="Current password" value={password} onChange={setPassword} autoComplete="current-password" />}
         <button type="submit" className="btn btn-danger btn-block" disabled={busy || !ready}>
           Delete account
         </button>

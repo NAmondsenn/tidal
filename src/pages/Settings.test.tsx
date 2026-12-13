@@ -500,6 +500,21 @@ test('Remove Google asks for the current password and sends it; a refusal shows 
   expect(link('Link Google', section('Account')!)).toBeTruthy()
 })
 
+test('Enter on Show or Hide in the Remove Google alert toggles the password, never removing; Enter in the field removes', async () => {
+  await open({}, { hasGoogle: true })
+  await click(button('Remove Google', section('Account')!)!)
+  const box = alertDialog()!
+  await type(field('Current password', box), 'right')
+  const toggle = button('Show password', box)!
+  await act(async () => { toggle.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })) })
+  await settle()
+  expect(sent('/me/google')).toEqual([])
+  expect(alertDialog()).toBeTruthy()
+  await act(async () => { field('Current password', box).dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })) })
+  await settle()
+  expect(sent('/me/google')).toEqual([{ method: 'DELETE', body: { currentPassword: 'right' } }])
+})
+
 test('Remove Google on an account with no password shows the server’s answer', async () => {
   await open({}, { hasGoogle: true, hasPassword: false })
   refusals['DELETE /me/google'] = { status: 400, error: 'Set a password first, so you can still sign in.' }
@@ -584,6 +599,22 @@ test('Delete account needs the username and the current password, sends both, an
   expect(window.location.pathname).toBe('/')
   expect(text('.front-title h1')).toBe('Tidal')
   expect(toast()).toBe('Your account has been deleted.')
+})
+
+test('Delete account asks for the password first and keeps password managers out of the username box', async () => {
+  await open()
+  await click(button('Delete account', section('Delete account')!)!)
+  const box = dialog()!
+  const inputs = qa('input', box)
+  const password = field('Current password', box)
+  const confirm = field('Type your username, sam.k, to confirm', box)
+  expect(inputs.indexOf(password)).toBe(0)
+  expect(inputs.indexOf(confirm)).toBe(1)
+  expect(confirm.getAttribute('name')).toBe('delete-confirm')
+  expect(confirm.getAttribute('autocomplete')).toBe('off')
+  expect(confirm.hasAttribute('data-1p-ignore')).toBe(true)
+  expect(confirm.getAttribute('data-lpignore')).toBe('true')
+  expect(confirm.hasAttribute('data-bwignore')).toBe(true)
 })
 
 test('a Google-only account deletes with the username alone; told to sign in again, it shows the link', async () => {

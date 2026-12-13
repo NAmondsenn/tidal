@@ -490,7 +490,11 @@ export function timerAction(s, action, subjectId, { source = null, detail = null
   }
 }
 
-/** The state as the page is sent it after every change: the lists, the timer as it stands at `now`, and the settings. */
+/**
+ * The state as the page is sent it after every change: the lists, the timer as it stands at `now`, and the settings. The timer
+ * carries `startedAt`, the start time the session it becomes will have (null when it is not running), so the page can count
+ * its seconds on the day they began.
+ */
 export function publicState(s, now) {
   const t = s.timer
   return {
@@ -499,8 +503,8 @@ export function publicState(s, now) {
     exams: s.exams.filter((e) => !e.deletedAt),
     sessions: s.sessions,
     timer: {
-      active: t.active, paused: t.paused, subjectId: t.subjectId, elapsedMs: elapsedMs(t, now),
-      source: t.source ?? null, detail: t.detail ?? null, idle: Boolean(t.idle),
+      active: t.active, paused: t.paused, subjectId: t.subjectId, startedAt: t.active ? (t.startedAt ?? null) : null,
+      elapsedMs: elapsedMs(t, now), source: t.source ?? null, detail: t.detail ?? null, idle: Boolean(t.idle),
     },
     settings: s.settings,
   }

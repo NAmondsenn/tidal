@@ -29,6 +29,9 @@ export class OfflineError extends Error {
   }
 }
 
+// What a proxy or tunnel answers when the server behind it is not there: bad gateway, unavailable, timed out, and Cloudflare's 520-530.
+const PROXY_DOWN = new Set([502, 503, 504, 520, 521, 522, 523, 524, 525, 526, 527, 528, 529, 530])
+
 // A 401 here means "wrong details", not "signed out".
 const FORMS = new Set(['/login', '/signup'])
 
@@ -46,14 +49,20 @@ export async function api<T>(method: string, path: string, body?: unknown): Prom
     throw new OfflineError()
   }
   let data: object = {}
+  let isJson = false
   try {
     const parsed: unknown = await response.json()
-    if (parsed && typeof parsed === 'object') data = parsed
+    if (parsed && typeof parsed === 'object') {
+      data = parsed
+      isJson = true
+    }
   } catch {
     // An answer that is not JSON counts as an empty one.
   }
   const reply = data as { error?: unknown; status?: unknown }
   if (!response.ok) {
+    // Behind the tunnel or a proxy, a server that is down still answers, with the proxy's own page: that is "can't reach it".
+    if (PROXY_DOWN.has(response.status) || (response.status >= 500 && !isJson)) throw new OfflineError()
     const message = typeof reply.error === 'string' && reply.error ? reply.error : 'Something went wrong.'
     if (response.status === 401 && !FORMS.has(path.split('?')[0])) throw new SignedOutError(message)
     const accountStatus = reply.status === 'pending' || reply.status === 'declined' ? reply.status : undefined

@@ -317,3 +317,18 @@ test('an old data file still loads', async () => {
   assert.deepEqual(res.body.sessions.map((s) => s.id).slice(0, 2), ['a', 'b'])
   assert.equal(res.body.sessions.length, 3)
 })
+
+test('the page\'s state tells when the running timer started, and the session it becomes starts then', async () => {
+  const maths = await addSubject()
+  assert.equal((await t.api('GET', '/state')).body.timer.startedAt, null)
+  const before = Date.now()
+  const started = (await t.api('POST', '/timer', { action: 'start', subjectId: maths.id })).body
+  const after = Date.now()
+  assert.ok(started.timer.startedAt >= before && started.timer.startedAt <= after)
+  const polled = (await t.api('GET', '/state')).body.timer
+  assert.equal(polled.active, true)
+  assert.equal(polled.startedAt, started.timer.startedAt)
+  // Stopping ends it (a run this short makes no session), and an idle timer carries no start.
+  const stopped = (await t.api('POST', '/timer', { action: 'stop' })).body
+  assert.equal(stopped.timer.startedAt, null)
+})

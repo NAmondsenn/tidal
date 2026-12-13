@@ -1,8 +1,8 @@
 /**
  * Every number the page shows, worked out from the state and the time `now`. Each session counts, all of it, on the day it
  * started (so one timed over midnight keeps its first day); weeks start on Monday; days are in the browser's time zone. These
- * rules are the server's preview rules (server/stats.mjs), with one addition: the running timer's seconds count too, on today
- * and on the subject it runs on.
+ * rules are the server's preview rules (server/stats.mjs), with one addition: the running timer's seconds count too, as the
+ * session they will become: on the day the timer started (timer.startedAt) and on the subject it runs on (see liveSession).
  */
 import { addDays, dayKey, parseDayKey, weekStart } from './dates'
 import type { Session, StudyState } from './types'
@@ -16,6 +16,18 @@ const UNKNOWN_COLOR = '#8e8e93'
 const countable = (s: Session) => Number.isFinite(s.duration) && Number.isFinite(s.startTime) && Math.abs(s.startTime) <= MAX_TIME
 
 const counted = (state: StudyState) => state.sessions.filter(countable)
+
+/**
+ * The running timer as the session it will become, or null when no timer is running (or it has no subject): it starts when the
+ * timer started (an older server that does not say counts it from `now`) and lasts what the timer has counted. Every number that
+ * adds the timer in goes through this, so they all put its seconds on the same day and subject.
+ */
+function liveSession(state: StudyState, now: number): { subjectId: string; startTime: number; secs: number } | null {
+  const secs = liveSecs(state, now)
+  const { subjectId, startedAt } = state.timer
+  if (secs <= 0 || !subjectId) return null
+  return { subjectId, startTime: startedAt ?? now, secs }
+}
 
 /** The seconds the running timer has counted, as of `now`. It counts on from when the reply arrived (state.receivedAt) unless paused. */
 export function liveSecs(state: StudyState, now: number): number {
@@ -34,7 +46,7 @@ export interface DayTotal {
   per: Map<string, number>
 }
 
-/** Each day that has study time (by day key), with the running timer added to today. */
+/** Each day that has study time (by day key), with the running timer added to the day it started. */
 export function dayMap(state: StudyState, now: number): Map<string, DayTotal> {
   const days = new Map<string, DayTotal>()
   const add = (key: string, subjectId: string, secs: number) => {
@@ -44,12 +56,12 @@ export function dayMap(state: StudyState, now: number): Map<string, DayTotal> {
     day.per.set(subjectId, (day.per.get(subjectId) ?? 0) + secs)
   }
   for (const s of counted(state)) add(dayKey(s.startTime), s.subjectId, s.duration)
-  const live = liveSecs(state, now)
-  if (live > 0 && state.timer.subjectId) add(dayKey(now), state.timer.subjectId, live)
+  const live = liveSession(state, now)
+  if (live) add(dayKey(live.startTime), live.subjectId, live.secs)
   return days
 }
 
-/** Seconds studied today, the running timer included. */
+/** Seconds studied today: the sessions that started today, and the running timer when it started today. */
 export function todaySecs(state: StudyState, now: number): number {
   return dayMap(state, now).get(dayKey(now))?.total ?? 0
 }
@@ -109,12 +121,12 @@ export function allWeeks(state: StudyState, now: number): number[] {
 
 /** Seconds studied in all, the running timer included. */
 export function totalSecs(state: StudyState, now: number): number {
-  return counted(state).reduce((sum, s) => sum + s.duration, 0) + liveSecs(state, now)
+  return counted(state).reduce((sum, s) => sum + s.duration, 0) + (liveSession(state, now)?.secs ?? 0)
 }
 
 /** The longest single session in seconds, the running timer counted as one. */
 export function longestSession(state: StudyState, now: number): number {
-  return Math.max(0, liveSecs(state, now), ...counted(state).map((s) => s.duration))
+  return Math.max(0, liveSession(state, now)?.secs ?? 0, ...counted(state).map((s) => s.duration))
 }
 
 /** How many days have study time. */
@@ -133,15 +145,15 @@ export interface SubjectTotal {
 
 /**
  * What each subject was studied for by the sessions that started from `fromMs` up to (not including) `toMs`, longest first.
- * The running timer counts for its subject when `now` falls in that range. Subjects with no time are left out. A deleted
+ * The running timer counts for its subject when it started in that range. Subjects with no time are left out. A deleted
  * subject keeps its name and colour; an id the state does not know is called "Deleted subject".
  */
 export function subjectTotals(state: StudyState, fromMs: number, toMs: number, now: number): SubjectTotal[] {
   const totals = new Map<string, number>()
   const add = (id: string, secs: number) => totals.set(id, (totals.get(id) ?? 0) + secs)
   for (const s of counted(state)) if (s.startTime >= fromMs && s.startTime < toMs) add(s.subjectId, s.duration)
-  const live = liveSecs(state, now)
-  if (live > 0 && state.timer.subjectId && now >= fromMs && now < toMs) add(state.timer.subjectId, live)
+  const live = liveSession(state, now)
+  if (live && live.startTime >= fromMs && live.startTime < toMs) add(live.subjectId, live.secs)
   return [...totals]
     .filter(([, secs]) => secs > 0)
     .map(([subjectId, secs]): SubjectTotal => {

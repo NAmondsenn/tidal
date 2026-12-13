@@ -35,9 +35,9 @@ export interface Session {
   endTime: number
   /** Seconds studied. */
   duration: number
-  /** 'manual' for one added by hand, 'notes' or 'flashcards' from those apps, anything else (null) from Tidal's own timer. */
-  source: string | null
-  detail: string | null
+  /** 'manual' for one added by hand, 'notes' or 'flashcards' from those apps, anything else (null, or missing in an old file) from Tidal's own timer. */
+  source?: string | null
+  detail?: string | null
 }
 
 export interface Settings {
@@ -52,6 +52,8 @@ export interface Timer {
   active: boolean
   paused: boolean
   subjectId: string | null
+  /** When it started (ms), the start time the session it becomes will have; null when no timer is running. */
+  startedAt: number | null
   /** How long it had run when the server sent it. */
   elapsedMs: number
   source: string | null

@@ -15,7 +15,7 @@ const NOW = at(2026, 12, 13, 12)
 const HOUR = 3600
 const GOAL = 7200 // two hours, the default goal
 
-const idle: Timer = { active: false, paused: false, subjectId: null, elapsedMs: 0, source: null, detail: null, idle: false }
+const idle: Timer = { active: false, paused: false, subjectId: null, startedAt: null, elapsedMs: 0, source: null, detail: null, idle: false }
 
 let n = 0
 function session(subjectId: string, startTime: number, duration: number, over: Partial<Session> = {}): Session {
@@ -66,6 +66,59 @@ describe('the live timer', () => {
   test('a paused timer keeps its elapsed time and does not count on', () => {
     const s = { ...make([], { active: true, paused: true, subjectId: 'maths', elapsedMs: 90_000 }), receivedAt: NOW - 30_000 }
     expect(liveSecs(s, NOW)).toBe(90)
+  })
+})
+
+describe('a running timer counts on the day it started', () => {
+  // Started 23:30 yesterday and still running at 00:30 today: an hour, all on yesterday.
+  const now = at(2026, 12, 14, 0, 30)
+  const started = at(2026, 12, 13, 23, 30)
+  const running = (sessions: Session[] = []) => ({
+    ...make(sessions, { active: true, subjectId: 'maths', startedAt: started, elapsedMs: HOUR * 1000 }),
+    receivedAt: now,
+  })
+  const saved = (sessions: Session[] = []) => make([...sessions, session('maths', started, HOUR)])
+
+  test('its seconds go on yesterday, and Today reads only today\'s sessions', () => {
+    const s = running([session('hist', at(2026, 12, 14, 0, 10), 300)])
+    expect(todaySecs(s, now)).toBe(300)
+    expect(dayMap(s, now).get('2026-12-13')?.total).toBe(HOUR)
+    expect(dayMap(s, now).get('2026-12-13')?.per.get('maths')).toBe(HOUR)
+    expect(dayMap(s, now).get('2026-12-14')?.total).toBe(300)
+  })
+
+  test('saving it as a session changes none of the numbers', () => {
+    const goalMet = [session('hist', at(2026, 12, 13, 9), GOAL - HOUR)] // with the timer's hour, yesterday meets the goal
+    const a = running(goalMet)
+    const b = saved(goalMet)
+    expect(todaySecs(a, now)).toBe(todaySecs(b, now))
+    expect(streak(a, now)).toBe(streak(b, now))
+    expect(bestStreak(a, now)).toBe(1)
+    expect(bestStreak(a, now)).toBe(bestStreak(b, now))
+    expect(daysStudied(a, now)).toBe(daysStudied(b, now))
+    expect(totalSecs(a, now)).toBe(totalSecs(b, now))
+    expect(longestSession(a, now)).toBe(longestSession(b, now))
+    const monday = at(2026, 12, 7)
+    expect(week(a, monday, now)).toEqual(week(b, monday, now))
+    expect(week(a, monday, now).days[6]).toBe(GOAL)
+    expect(week(a, monday, now).goalDays).toBe(1)
+    expect(byWeekday(a, now)).toEqual(byWeekday(b, now))
+    expect(month(a, at(2026, 12, 1), now)).toEqual(month(b, at(2026, 12, 1), now))
+    const names = (s: StudyState) => subjectTotals(s, 0, Infinity, now).map((r) => [r.subjectId, r.secs])
+    expect(names(a)).toEqual(names(b))
+  })
+
+  test('the subject totals of the week it started in include it, and those of the new week do not', () => {
+    const s = running()
+    expect(subjectTotals(s, at(2026, 12, 7), at(2026, 12, 14), now).map((r) => [r.subjectId, r.secs])).toEqual([['maths', HOUR]])
+    expect(subjectTotals(s, at(2026, 12, 14), at(2026, 12, 21), now)).toEqual([])
+  })
+
+  test('a running timer with no subject is counted nowhere, by every number', () => {
+    const s = make([], { active: true, subjectId: null, startedAt: started, elapsedMs: HOUR * 1000 })
+    expect(totalSecs(s, now)).toBe(0)
+    expect(longestSession(s, now)).toBe(0)
+    expect(dayMap(s, now).size).toBe(0)
   })
 })
 

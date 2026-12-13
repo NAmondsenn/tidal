@@ -72,8 +72,12 @@ export function fmtGoal(mins: number): string {
 
 const parts = (options: Intl.DateTimeFormatOptions) => {
   const format = new Intl.DateTimeFormat('en-GB', options)
-  return (ms: number): Record<string, string> =>
-    Object.fromEntries(format.formatToParts(ms).filter((p) => p.type !== 'literal').map((p) => [p.type, p.value]))
+  return (ms: number): Record<string, string> => {
+    const found = Object.fromEntries(format.formatToParts(ms).filter((p) => p.type !== 'literal').map((p) => [p.type, p.value]))
+    // Short months are three letters everywhere: Intl writes September as "Sept".
+    if (options.month === 'short') found.month = found.month.slice(0, 3)
+    return found
+  }
 }
 const longDateParts = parts({ weekday: 'long', day: 'numeric', month: 'long' })
 const shortDateParts = parts({ day: 'numeric', month: 'short' })

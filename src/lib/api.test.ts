@@ -75,13 +75,34 @@ test('another error leaves accountStatus unset, and a reply with no message gets
   const err = (await caught(api('POST', '/timer', {}))) as ApiError
   expect(err.accountStatus).toBeUndefined()
   expect(err.message).toBe('Pick a subject first.')
-  fetchMock.mockReturnValue(reply(500, 'not json'))
+  fetchMock.mockReturnValue(reply(404, 'not json'))
   expect(((await caught(api('GET', '/state'))) as ApiError).message).toBe('Something went wrong.')
 })
 
 test('a reply that is not JSON is {} when it succeeds', async () => {
   fetchMock.mockReturnValue(reply(200, ''))
   expect(await api('GET', '/state')).toEqual({})
+})
+
+test('a proxy or tunnel page for a server that is down is an OfflineError, not an ApiError', async () => {
+  fetchMock.mockReturnValue(reply(502, '<html><body>Bad gateway</body></html>'))
+  const bad = await caught(api('GET', '/state'))
+  expect(bad).toBeInstanceOf(OfflineError)
+  expect(bad).not.toBeInstanceOf(ApiError)
+  expect((bad as Error).message).toBe('Can’t reach Tidal right now.')
+  fetchMock.mockReturnValue(reply(530, '<html>error code: 1033</html>'))
+  expect(await caught(api('POST', '/timer', { action: 'stop' }))).toBeInstanceOf(OfflineError)
+  fetchMock.mockReturnValue(reply(503, { error: 'Syncing is not set up on this server.' }))
+  expect(await caught(api('GET', '/state'))).toBeInstanceOf(OfflineError)
+  fetchMock.mockReturnValue(reply(504, ''))
+  expect(await caught(api('GET', '/state'))).toBeInstanceOf(OfflineError)
+})
+
+test('a 500 from the server itself, in JSON, stays an ApiError with its words', async () => {
+  fetchMock.mockReturnValue(reply(500, { error: 'Something went wrong on the server.' }))
+  const err = await caught(api('GET', '/state'))
+  expect(err).toBeInstanceOf(ApiError)
+  expect((err as ApiError).message).toBe('Something went wrong on the server.')
 })
 
 test('a rejected fetch is an OfflineError', async () => {

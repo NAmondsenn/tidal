@@ -698,16 +698,18 @@ test('publicState is what the page gets: the lists, the timer as it stands, and 
   assert.equal(state.rev, 7)
   assert.deepEqual(Object.keys(state.subjects[0]), ['id', 'name', 'color', 'createdAt', 'updatedAt', 'deletedAt'])
   assert.deepEqual(state.exams.map((e) => e.name), ['Live']); assert.equal(state.sessions.length, 1)
-  assert.deepEqual(state.timer, { active: true, paused: false, subjectId: subject.id, elapsedMs: 30_000, source: 'flashcards', detail: 'Deck 2', idle: false })
+  assert.deepEqual(state.timer, { active: true, paused: false, subjectId: subject.id, startedAt: 1000, elapsedMs: 30_000, source: 'flashcards', detail: 'Deck 2', idle: false })
   assert.deepEqual(state.settings, s.settings)
 })
 
 test('publicState counts a paused timer by what it had run, and an idle one as nothing', () => {
   const { s, subject } = withSubject()
-  assert.deepEqual(publicState(s, 5000).timer, { active: false, paused: false, subjectId: null, elapsedMs: 0, source: null, detail: null, idle: false })
-  timerAction(s, 'start', subject.id, {}, 0); timerAction(s, 'pause', null, {}, 40 * SEC)
+  assert.deepEqual(publicState(s, 5000).timer, { active: false, paused: false, subjectId: null, startedAt: null, elapsedMs: 0, source: null, detail: null, idle: false })
+  timerAction(s, 'start', subject.id, {}, 7 * SEC); timerAction(s, 'pause', null, {}, 47 * SEC)
   const { timer } = publicState(s, 500 * SEC)
-  assert.deepEqual([timer.active, timer.paused, timer.elapsedMs], [true, true, 40 * SEC])
+  assert.deepEqual([timer.active, timer.paused, timer.elapsedMs, timer.startedAt], [true, true, 40 * SEC, 7 * SEC])
+  timerAction(s, 'stop', null, {}, 60 * SEC)
+  assert.equal(publicState(s, 70 * SEC).timer.startedAt, null)
 })
 
 /* ---------- The module itself ---------- */

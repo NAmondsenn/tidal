@@ -110,6 +110,17 @@ describe('date formats', () => {
     expect(fmtShortDate(at(2026, 1, 2))).toBe('2 Jan')
   })
 
+  test('short months are three letters, September included', () => {
+    expect(fmtShortDate(at(2026, 9, 3))).toBe('3 Sep')
+    expect(fmtWhen(at(2026, 9, 3, 8, 15))).toBe('Thu 3 Sep, 08:15')
+    expect(fmtWeekRange(at(2026, 9, 7), at(2026, 9, 10))).toBe('7–13 Sep')
+    expect(fmtWeekRange(at(2026, 8, 31), at(2026, 9, 10))).toBe('31 Aug – 6 Sep')
+    expect(fmtWeekRange(at(2026, 9, 28), at(2026, 9, 29))).toBe('28 Sep – 4 Oct')
+    expect(fmtMonth(at(2026, 9, 1))).toBe('September 2026')
+    const shorts = Array.from({ length: 12 }, (_, m) => fmtShortDate(at(2026, m + 1, 1)))
+    expect(shorts).toEqual(['1 Jan', '1 Feb', '1 Mar', '1 Apr', '1 May', '1 Jun', '1 Jul', '1 Aug', '1 Sep', '1 Oct', '1 Nov', '1 Dec'])
+  })
+
   test('fmtMonth', () => {
     expect(fmtMonth(at(2026, 12, 1))).toBe('December 2026')
     expect(fmtMonth(at(2027, 1, 20))).toBe('January 2027')

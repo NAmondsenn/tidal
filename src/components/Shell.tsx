@@ -2,10 +2,12 @@ import { useEffect, useRef, useState } from 'react'
 import { api } from '../lib/api'
 import { fmtClock } from '../lib/dates'
 import { redirect, usePath, type Path } from '../lib/router'
-import { elapsedSecs, startLiveUpdates, timer as timerAction, useApp, useNow } from '../lib/store'
+import { elapsedSecs, sessionEnded, startLiveUpdates, timer as timerAction, useApp, useNow } from '../lib/store'
 import { applyAppearance } from '../lib/theme'
 import type { AdminAccountsReply, StudyState } from '../lib/types'
 import { Header } from './Header'
+import { PageHead, ShellContext } from './PageHead'
+import { Summary } from '../pages/Summary'
 import { TabBar } from './TabBar'
 import { usePhone } from './usePhone'
 
@@ -52,8 +54,9 @@ function useWaitingCount(enabled: boolean, path: Path): number {
       try {
         const reply = await api<AdminAccountsReply>('GET', '/admin/accounts')
         if (live) setWaiting(reply.accounts.filter((a) => a.status === 'pending').length)
-      } catch {
-        // The badge keeps its last number; a lost sign-in is noticed by the poll.
+      } catch (err) {
+        // A sign-in that has ended goes to the front page as anywhere else; any other failure keeps the badge's last number.
+        if (live) sessionEnded(err)
       }
     }
     const onBack = () => {
@@ -71,7 +74,10 @@ function useWaitingCount(enabled: boolean, path: Path): number {
   return enabled ? waiting : 0
 }
 
-/** The frame of every signed-in page: header, the page for the address, and on a phone the tab bar. The pages themselves come in later tasks. */
+/**
+ * The frame of every signed-in page: the top bar (wider than a phone), the page for the address, and on a phone the tab bar. Pages
+ * not built yet show their head alone.
+ */
 export function Shell() {
   const { user, study } = useApp()
   const path = usePath()
@@ -102,13 +108,13 @@ export function Shell() {
 
   if (!user || !study) return null
   return (
-    <div className={phone ? 'shell is-phone' : 'shell'}>
-      <DocumentTitle />
-      <Header user={user} waiting={waiting} />
-      <main className="page">
-        <h1>{TITLES[shown]}</h1>
-      </main>
-      {phone && <TabBar />}
-    </div>
+    <ShellContext.Provider value={{ user, waiting, phone }}>
+      <div className={phone ? 'shell is-phone' : 'shell'}>
+        <DocumentTitle />
+        {!phone && <Header user={user} waiting={waiting} />}
+        <main className="page">{shown === '/' ? <Summary /> : <PageHead title={TITLES[shown]} />}</main>
+        {phone && <TabBar />}
+      </div>
+    </ShellContext.Provider>
   )
 }

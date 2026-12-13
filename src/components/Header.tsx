@@ -7,8 +7,8 @@ import { AppLink } from './AppLink'
 import { Brand } from './Brand'
 import { NAV } from './nav'
 
-/** The running timer in the header: the time, or "Paused". A link to the Summary, where the timer is. */
-function LivePill() {
+/** The running timer in the header (by the title on a phone): the time, or "Paused". A link to the Summary, where the timer is. */
+export function LivePill() {
   const { study } = useApp()
   const now = useNow()
   const timer = study?.timer
@@ -22,7 +22,7 @@ function LivePill() {
 }
 
 /** The initial of the name, opening a menu: who is signed in, Settings, Admin (for the admin) and Sign out. */
-function AccountMenu({ user, waiting }: { user: User; waiting: number }) {
+export function AccountMenu({ user, waiting }: { user: User; waiting: number }) {
   const [open, setOpen] = useState(false)
   const wrap = useRef<HTMLDivElement>(null)
   const button = useRef<HTMLButtonElement>(null)
@@ -47,7 +47,9 @@ function AccountMenu({ user, waiting }: { user: User; waiting: number }) {
     }
   }, [open])
 
-  const initial = (user.displayName || user.username).trim().charAt(0).toUpperCase()
+  // A display name of only spaces counts as none: the username stands in.
+  const name = user.displayName.trim() || user.username
+  const initial = name.charAt(0).toUpperCase()
   const close = () => setOpen(false)
   return (
     <div className="account" ref={wrap}>
@@ -65,7 +67,7 @@ function AccountMenu({ user, waiting }: { user: User; waiting: number }) {
       {open && (
         <div className="account-menu card" role="menu" aria-label="Account">
           <div className="account-who" role="presentation">
-            <b>{user.displayName}</b>
+            <b>{name}</b>
             <span>{user.username}</span>
           </div>
           <AppLink to="/settings" role="menuitem" className="menu-item" onNavigate={close}>
@@ -98,7 +100,7 @@ function AccountMenu({ user, waiting }: { user: User; waiting: number }) {
   )
 }
 
-/** The top bar of every signed-in page: the name, the pages (hidden on a phone, which has the tab bar), the timer and the account. */
+/** The top bar of every signed-in page wider than a phone: the name, the pages, the timer and the account. (A phone has the tab bar, and the timer and account by the page's title: see PageHead.) */
 export function Header({ user, waiting }: { user: User; waiting: number }) {
   const path = usePath()
   return (

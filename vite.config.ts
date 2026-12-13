@@ -14,7 +14,12 @@ export default defineConfig(({ mode }) => {
       // The page may load nothing but files from the server (its font-src has no data:), so nothing is inlined.
       assetsInlineLimit: 0,
     },
-    // The server tests run on node:test (npm run test:server), not Vitest.
-    test: { environment: 'jsdom', exclude: ['node_modules/**', 'dist/**', 'server/**', 'test/**'] },
+    // The server tests run on node:test (npm run test:server), not Vitest. The page's own styles are loaded as written (not
+    // blanked, Vitest's default) so a test can read a value from them with ?raw.
+    test: {
+      environment: 'jsdom',
+      css: { include: [/src\/styles\/.+\.css/] },
+      exclude: ['node_modules/**', 'dist/**', 'server/**', 'test/**'],
+    },
   }
 })

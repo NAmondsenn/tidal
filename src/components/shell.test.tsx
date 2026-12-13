@@ -4,6 +4,8 @@ import { act } from 'react'
 import { App } from '../App'
 import { resetStoreForTests, showToast } from '../lib/store'
 import type { StudyState, User } from '../lib/types'
+import tokensCss from '../styles/tokens.css?raw'
+import appCss from '../styles/app.css?raw'
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -320,4 +322,85 @@ test('a toast shows on the signed-in page and, being at App level, on the front 
   await act(async () => showToast('Hello there.'))
   const texts = [...host.querySelectorAll('[role="status"]')].map((e) => e.textContent)
   expect(texts).toContain('Hello there.')
+})
+
+/* ---------- Carried from the shell's review ---------- */
+
+test('on a phone there is no brand bar: the page title leads, with the account button and the running timer beside it', async () => {
+  setMedia(true)
+  state = study({ timer: runningTimer(false, 75_000) })
+  await open()
+  expect(host.querySelector('.shell-header')).toBeNull()
+  expect(host.querySelector('.brand')).toBeNull()
+  const head = host.querySelector('.page-head')!
+  expect(head.querySelector('h1')?.textContent).toBe('Summary')
+  expect(head.querySelector('button[aria-label="Account"]')).not.toBeNull()
+  expect(head.querySelector('.live-pill')?.textContent).toBe('01:15')
+  // Every page has the same head, with its own title.
+  await act(async () => [...host.querySelectorAll<HTMLAnchorElement>('.tabbar a')].find((a) => a.textContent === 'Stats')!.click())
+  const stats = host.querySelector('.page-head')!
+  expect(stats.querySelector('h1')?.textContent).toBe('Stats')
+  expect(stats.querySelector('button[aria-label="Account"]')).not.toBeNull()
+  expect(host.querySelectorAll('button[aria-label="Account"]')).toHaveLength(1)
+})
+
+test('wider than a phone the account button and the timer stay in the top bar, not by the title', async () => {
+  setMedia(false)
+  state = study({ timer: runningTimer(false, 75_000) })
+  await open()
+  expect(host.querySelector('.shell-header button[aria-label="Account"]')).not.toBeNull()
+  expect(host.querySelector('.shell-header .live-pill')).not.toBeNull()
+  expect(host.querySelector('.page-head button[aria-label="Account"]')).toBeNull()
+  expect(host.querySelector('.page-head .live-pill')).toBeNull()
+})
+
+test('a 401 on the admin’s waiting count signs the page out with the notice', async () => {
+  me = user({ role: 'admin' })
+  const normal = fetchMock.getMockImplementation()!
+  fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+    if (url === '/api/admin/accounts') return reply(401, { error: 'Sign in first.' })
+    if (url === '/api/preview') return reply(200, { preview: { totalSecs: 0, todaySecs: 0, goalSecs: 7200, week: { start: '2026-12-07', days: [0, 0, 0, 0, 0, 0, 0], goalDays: 0 }, streakDays: 0, weeksActive: 0 }, generatedAt: 0 })
+    if (url === '/api/auth-options') return reply(200, { google: false })
+    return normal(url, init)
+  })
+  await open()
+  await flush()
+  expect(host.querySelector('.topnav')).toBeNull()
+  expect(host.textContent).toContain('You were signed out.')
+})
+
+test('a display name of only spaces gives the username’s initial', async () => {
+  me = user({ displayName: '   ' })
+  await open()
+  expect(accountButton().textContent).toBe('S')
+})
+
+test('the toast sits above the tab bar only where there is one', async () => {
+  setMedia(true)
+  await open()
+  expect(host.querySelector('.toast-host')?.classList.contains('above-tabbar')).toBe(true)
+  await act(async () => root.unmount())
+  root = createRoot(host)
+  resetStoreForTests()
+  fetchMock.mockImplementation(async (url: string) => {
+    if (url === '/api/me') return reply(401, { error: 'Sign in first.' })
+    if (url === '/api/preview') return reply(200, { preview: { totalSecs: 0, todaySecs: 0, goalSecs: 7200, week: { start: '2026-12-07', days: [0, 0, 0, 0, 0, 0, 0], goalDays: 0 }, streakDays: 0, weeksActive: 0 }, generatedAt: 0 })
+    return reply(200, { google: false })
+  })
+  await open()
+  expect(host.querySelector('.tabbar')).toBeNull()
+  expect(host.querySelector('.toast-host')?.classList.contains('above-tabbar')).toBe(false)
+})
+
+test('the board’s colours: the tab bar and the account initial, and a page that does not shift when a sheet opens', () => {
+  const dark = tokensCss.slice(tokensCss.indexOf(":root[data-theme='dark']"), tokensCss.indexOf(":root[data-theme='light']"))
+  expect(dark).toMatch(/--tabbar:\s*#12151b/)
+  expect(dark).toMatch(/--account-bg:\s*#2b3a55/)
+  expect(dark).toMatch(/--account-text:\s*#cfe2ff/)
+  const light = tokensCss.slice(tokensCss.indexOf(":root[data-theme='light']"))
+  expect(light.match(/--tabbar:/g)).toHaveLength(2) // the light set and the automatic one
+  expect(light.match(/--account-text:/g)).toHaveLength(2)
+  expect(appCss).toMatch(/\.tabbar\s*{[^}]*background:\s*var\(--tabbar\)/)
+  expect(appCss).toMatch(/\.account-button\s*{[^}]*background:\s*var\(--account-bg\)[^}]*color:\s*var\(--account-text\)/)
+  expect(appCss).toMatch(/html\s*{[^}]*scrollbar-gutter:\s*stable/)
 })

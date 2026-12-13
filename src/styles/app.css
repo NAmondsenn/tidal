@@ -4,6 +4,11 @@
   box-sizing: border-box;
 }
 
+/* The scrollbar's room is kept even when a sheet stops the page scrolling, so nothing moves sideways. */
+html {
+  scrollbar-gutter: stable;
+}
+
 body {
   margin: 0;
   background: var(--bg);
@@ -635,8 +640,8 @@ button {
   padding: 0;
   border: 0;
   border-radius: 50%;
-  background: color-mix(in srgb, var(--accent) 24%, var(--card));
-  color: var(--accent-hover);
+  background: var(--account-bg);
+  color: var(--account-text);
   font-size: 14px;
   font-weight: 700;
   cursor: pointer;
@@ -709,12 +714,31 @@ button {
   padding: 28px 32px 40px;
 }
 
-.page h1 {
+.page-head h1 {
   margin: 4px 0 0;
   font-size: 32px;
   line-height: 38px;
   font-weight: 700;
   letter-spacing: -0.02em;
+}
+
+/* On a phone the timer and the account button sit to the right of the title (there is no top bar). */
+.page-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 12px;
+}
+
+.page-head-text {
+  min-width: 0;
+}
+
+.page-head-actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 10px;
 }
 
 /* The phone's bottom navigation. */
@@ -730,7 +754,7 @@ button {
   min-height: calc(var(--tabbar-h, 64px) + env(safe-area-inset-bottom));
   padding: 8px 8px calc(8px + env(safe-area-inset-bottom));
   border-top: 1px solid var(--nav-border);
-  background: var(--card);
+  background: var(--tabbar);
 }
 
 .tab {
@@ -769,6 +793,11 @@ button {
   display: flex;
   justify-content: center;
   pointer-events: none;
+}
+
+/* On a phone, signed in, the tab bar is at the bottom: the toast sits above it. */
+.toast-host.above-tabbar {
+  bottom: calc(64px + env(safe-area-inset-bottom) + 16px);
 }
 
 .toast {
@@ -883,8 +912,8 @@ body:has(.scrim) {
 }
 
 .btn-danger {
-  background: #ff5d5d;
-  color: #1a0505;
+  background: var(--danger);
+  color: var(--on-danger);
   font-weight: 700;
 }
 
@@ -937,6 +966,483 @@ body:has(.scrim) {
   font-weight: 600;
 }
 
+/* ---------- Summary: layout C ---------- */
+
+.summary-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 20px;
+}
+
+.summary-grid > .page-head {
+  grid-column: 1 / -1;
+}
+
+.span-2 {
+  grid-column: span 2;
+}
+
+/* The island fills its own height once Part 3 draws it; until then the timer sets the row's. */
+.summary-grid .island-slot {
+  min-height: 320px;
+}
+
+.card-title-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+}
+
+.card-title-row h3 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.card-title-row a {
+  font-size: 13px;
+}
+
+.card-aside,
+.timer-note {
+  font-size: 12px;
+  color: var(--text-muted);
+  text-align: right;
+}
+
+.card-empty {
+  margin: 0;
+  padding: 10px 0;
+  font-size: 14px;
+  color: var(--text-muted);
+}
+
+.dot {
+  display: inline-block;
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.today-status {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-3);
+}
+
+.today-status.met {
+  color: var(--accent-hover);
+}
+
+/* The timer. */
+.timer-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 18px;
+  padding: 24px;
+}
+
+.timer-digits {
+  text-align: center;
+  font-size: 64px;
+  line-height: 68px;
+  font-weight: 300;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+
+.timer-digits.paused {
+  color: var(--text-muted);
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 12px;
+  border: 1px solid var(--chip-border);
+  border-radius: 999px;
+  background: var(--chip);
+  color: var(--text-2);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.chip .dot {
+  background: var(--chip-color);
+}
+
+.chip.on {
+  border-color: var(--chip-color);
+  background: color-mix(in srgb, var(--chip-color) 14%, var(--card));
+  color: var(--text);
+  font-weight: 600;
+}
+
+.chip:disabled {
+  cursor: default;
+}
+
+/* While the timer runs the chips are fixed: the one it runs on stays clear, the others fade. */
+.chip:disabled:not(.on) {
+  opacity: 0.45;
+}
+
+.timer-empty {
+  margin: 0;
+  text-align: center;
+  font-size: 14px;
+  color: var(--text-muted);
+}
+
+.timer-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.timer-button {
+  padding: 14px;
+  border: 0;
+  border-radius: 14px;
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.timer-button.off {
+  background: var(--raised);
+  color: var(--text-off);
+}
+
+.timer-button.go {
+  background: var(--accent);
+  color: var(--on-accent);
+  font-weight: 700;
+}
+
+.timer-button.pause {
+  background: var(--warn);
+  color: var(--on-warn);
+  font-weight: 700;
+}
+
+.timer-button.danger {
+  background: var(--danger);
+  color: var(--on-danger);
+  font-weight: 700;
+}
+
+.timer-button:disabled {
+  cursor: default;
+}
+
+.timer-button.go:disabled {
+  opacity: 0.5;
+}
+
+.timer-foot {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+.timer-foot .link-button {
+  margin-left: auto;
+  font-size: 13px;
+}
+
+kbd {
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: var(--track);
+  color: var(--text-2);
+  font-family: inherit;
+}
+
+/* Exams and coursework. */
+.exams-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 24px;
+}
+
+.exams-head {
+  margin-bottom: 8px;
+}
+
+.exam-row {
+  display: grid;
+  grid-template-columns: 10px minmax(0, 1fr) auto;
+  gap: 12px;
+  align-items: center;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--row-border);
+}
+
+.exam-row:last-child {
+  border-bottom: 0;
+}
+
+.exam-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+
+.exam-name {
+  font-size: 14px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.exam-detail {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.exam-count {
+  font-size: 13px;
+  color: var(--text-3);
+  white-space: nowrap;
+}
+
+.exam-count.soon {
+  color: var(--warn);
+  font-weight: 600;
+}
+
+/* Subjects this week. */
+.subjects-card {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 24px;
+}
+
+.subject-line {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 7px;
+  font-size: 14px;
+}
+
+.subject-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.subject-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.subject-time.none {
+  color: var(--text-muted);
+}
+
+.subject-bar {
+  height: 6px;
+  border-radius: 3px;
+  background: var(--track);
+  overflow: hidden;
+}
+
+.subject-fill {
+  height: 100%;
+  border-radius: 3px;
+}
+
+/* ---------- Sheets: actions, forms, the week ---------- */
+
+.sheet-action {
+  padding: 4px 2px;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font-size: 15px;
+  cursor: pointer;
+}
+
+.sheet-action.strong {
+  font-weight: 600;
+}
+
+.sheet-action:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.sheet-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.field-label {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.field select {
+  width: 100%;
+  padding: 11px 12px;
+  border: 1px solid var(--chip-border);
+  border-radius: 10px;
+  background: var(--field);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 14px;
+}
+
+.length-inputs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.field .length-input {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  color: var(--text-3);
+}
+
+.sheet-section {
+  margin-top: 22px;
+}
+
+.sheet-section h3 {
+  margin: 0 0 12px;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.week-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.week-stat {
+  padding: 14px;
+  border-radius: 14px;
+  background: var(--chip);
+}
+
+.week-stat .big-number {
+  font-size: 22px;
+}
+
+/* No padding: the bars' heights and the goal line's place are both shares of the same 144px. The margin is room for the line's label. */
+.week-chart {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 8px;
+  height: 144px;
+  margin-top: 18px;
+}
+
+.week-bar {
+  display: flex;
+  align-items: flex-end;
+  height: 100%;
+  border-radius: 6px;
+  background: var(--track);
+}
+
+.week-bar-fill {
+  display: flex;
+  flex-direction: column-reverse;
+  width: 100%;
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.week-segment {
+  flex-basis: 0;
+  min-height: 0;
+}
+
+.week-goal-line {
+  position: absolute;
+  right: 0;
+  left: 0;
+  z-index: 1;
+  border-top: 1px dashed var(--text-muted);
+  pointer-events: none;
+}
+
+.week-goal-line span {
+  position: absolute;
+  right: 0;
+  bottom: 2px;
+  padding: 0 4px;
+  border-radius: 4px;
+  background: var(--card);
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.week-letters {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 6px;
+  text-align: center;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.week-letters .today {
+  color: var(--accent);
+  font-weight: 700;
+}
+
+.week-subject {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 0;
+  border-bottom: 1px solid var(--row-border);
+  font-size: 14px;
+}
+
+.week-subject:last-child {
+  border-bottom: 0;
+}
+
+.week-subject-name {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.week-subject-time {
+  font-weight: 600;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .live-pill-dot {
     animation: none;
@@ -946,8 +1452,13 @@ body:has(.scrim) {
 /* ---------- Narrower screens: one column ---------- */
 
 @media (max-width: 880px) {
-  .front-grid {
+  .front-grid,
+  .summary-grid {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .span-2 {
+    grid-column: auto;
   }
 
   .island-slot {
@@ -970,13 +1481,9 @@ body:has(.scrim) {
     padding: 20px 16px 32px;
   }
 
-  .page h1 {
-    font-size: 28px;
-    line-height: 34px;
-  }
-
-  .toast-host {
-    bottom: calc(var(--tabbar-h, 64px) + env(safe-area-inset-bottom) + 16px);
+  .page-head h1 {
+    font-size: 30px;
+    line-height: 36px;
   }
 
   .scrim {
@@ -1000,6 +1507,93 @@ body:has(.scrim) {
 
   .front-grid {
     padding: 20px 16px 32px;
+  }
+
+  /* Summary on a phone (board p1, p2): one column, closer together, smaller corners and padding. */
+  .summary-grid {
+    gap: 14px;
+  }
+
+  .summary-grid .card {
+    border-radius: 20px;
+  }
+
+  .summary-grid .today-card {
+    gap: 16px;
+    padding: 18px;
+  }
+
+  .summary-grid .today-card .ring {
+    width: 84px;
+    height: 84px;
+  }
+
+  .summary-grid .today-text {
+    gap: 5px;
+  }
+
+  .summary-grid .big-number {
+    font-size: 24px;
+  }
+
+  .summary-grid .week-card {
+    gap: 12px;
+    padding: 18px;
+  }
+
+  .summary-grid .totals-card {
+    padding: 18px;
+  }
+
+  .timer-card {
+    gap: 14px;
+    padding: 18px;
+  }
+
+  .timer-digits {
+    font-size: 56px;
+    line-height: 60px;
+    letter-spacing: 0;
+  }
+
+  .timer-foot {
+    justify-content: center;
+  }
+
+  .timer-foot .link-button {
+    margin-left: 0;
+  }
+
+  .exams-card {
+    gap: 2px;
+    padding: 18px;
+  }
+
+  .exams-head {
+    margin-bottom: 6px;
+  }
+
+  .exam-row {
+    gap: 10px;
+    padding: 9px 0;
+  }
+
+  /* What a phone's exam rows leave out: "due", the length, the place, the subject and "in". */
+  .wide-only {
+    display: none;
+  }
+
+  .subjects-card {
+    gap: 12px;
+    padding: 18px;
+  }
+
+  .week-stat {
+    padding: 12px;
+  }
+
+  .week-stat .big-number {
+    font-size: 19px;
   }
 }
 

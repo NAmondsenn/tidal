@@ -53,7 +53,7 @@ function Announced({ children }: { children: React.ReactNode }) {
 /** The front page's card for an account that is waiting for approval. */
 export function WaitingCard({ user }: { user: User }) {
   useApprovalChecks()
-  const name = user.displayName || user.username
+  const name = user.displayName?.trim() || user.username
   return (
     <section className="card status-card" aria-labelledby="waiting-title">
       <div className="status-icon">

@@ -93,6 +93,18 @@ test('a waiting account with no display name is greeted by its username', async 
   expect(host.querySelector('.status-card [role="status"]')?.textContent).toContain('Thanks for signing up, sam.k.')
 })
 
+test('a display name of spaces alone counts as none: the username greets instead', async () => {
+  routes['GET /me'] = ok({ user: user('pending', '   ') })
+  await mountApp()
+  expect(host.querySelector('.status-card [role="status"]')?.textContent).toContain('Thanks for signing up, sam.k.')
+})
+
+test('a display name is greeted without the spaces around it', async () => {
+  routes['GET /me'] = ok({ user: user('pending', '  Sam  ') })
+  await mountApp()
+  expect(host.querySelector('.status-card [role="status"]')?.textContent).toContain('Thanks for signing up, Sam.')
+})
+
 test('Sign out posts /logout and returns to the sign-in card with no notice', async () => {
   routes['GET /me'] = ok({ user: user('pending') })
   routes['POST /logout'] = ok({ ok: true })

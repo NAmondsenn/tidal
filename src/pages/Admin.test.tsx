@@ -201,6 +201,21 @@ test('with nobody waiting the queue says so', async () => {
   expect(names('Waiting for approval')).toEqual([])
 })
 
+test('the lists ask again when the window is back, so a sign-up made meanwhile joins the queue', async () => {
+  accounts = accounts.filter((a) => a.status !== 'pending')
+  await open()
+  expect(section('Waiting for approval').textContent).toContain('No one is waiting.')
+  accounts = [...accounts, account({ id: 'p3', username: 'cy', displayName: 'Cy Young', status: 'pending', createdAt: at(9, 13), approvedAt: null })]
+  await act(async () => { window.dispatchEvent(new Event('focus')) })
+  await settle()
+  expect(names('Waiting for approval')).toEqual(['Cy Young'])
+  accounts = [...accounts, account({ id: 'p4', username: 'di', displayName: 'Di Dee', status: 'pending', createdAt: at(9, 13, 30), approvedAt: null })]
+  await act(async () => { document.dispatchEvent(new Event('visibilitychange')) })
+  await settle()
+  expect(names('Waiting for approval')).toEqual(['Cy Young', 'Di Dee'])
+  expect(await waitingBadge()).toBe('2')
+})
+
 test('a person who is not the admin cannot reach the page, and the admin routes are never asked', async () => {
   await open({ role: 'user' })
   expect(window.location.pathname).toBe('/')
@@ -296,6 +311,16 @@ test('Reset password shows the temporary password once, with Copy, and never kee
   expect(window.location.href).not.toContain(TEMPORARY)
   expect(logged.join('\n')).not.toContain(TEMPORARY)
   expect(sent('/admin/accounts/u1/reset-password')).toHaveLength(1)
+})
+
+test('after resetting a Google-only account its row says it signs in with a password too', async () => {
+  await open()
+  expect(row('Accounts', 'Dee Dunne').querySelector('[data-label="Signs in with"]')?.textContent).toBe('Google')
+  await click(button('Reset password', row('Accounts', 'Dee Dunne'))!)
+  await click(button('Reset', alertDialog()!)!)
+  await settle()
+  await click(button('Done', dialog()!)!)
+  expect(row('Accounts', 'Dee Dunne').querySelector('[data-label="Signs in with"]')?.textContent).toBe('Password and Google')
 })
 
 test('Reset password asks first, naming the account, and Cancel sends nothing', async () => {

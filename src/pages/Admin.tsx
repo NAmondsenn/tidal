@@ -7,7 +7,7 @@ import { api } from '../lib/api'
 import { fmtShort, fmtShortDate, fmtWhen } from '../lib/dates'
 import { sessionEnded, showToast, useApp } from '../lib/store'
 import type { AdminAccount, AdminAccountsReply, User } from '../lib/types'
-import { refreshWaiting } from '../lib/waiting'
+import { onRefreshWaiting, refreshWaiting } from '../lib/waiting'
 import { Row, Section } from './Settings'
 
 /** What GET and PATCH /admin/config answer. */
@@ -195,20 +195,40 @@ function AdminPage({ me }: { me: User }) {
 
   const load = async () => {
     setLoadError('')
+    // A limit or switch change sent while this was on its way decides what those show, not this older read.
+    const limitAt = limitSent.current
+    const countsAt = countsSent.current
     try {
       const [list, config] = await Promise.all([api<AdminAccountsReply>('GET', '/admin/accounts'), api<AdminConfig>('GET', '/admin/config')])
       if (!alive.current) return
-      savedLimit.current = config.accountLimit
-      savedCounts.current = config.adminHandAddedCount
       setAccounts(list.accounts)
-      setLimit(config.accountLimit)
-      setCounts(config.adminHandAddedCount)
+      if (limitAt === limitSent.current) {
+        savedLimit.current = config.accountLimit
+        setLimit(config.accountLimit)
+      }
+      if (countsAt === countsSent.current) {
+        savedCounts.current = config.adminHandAddedCount
+        setCounts(config.adminHandAddedCount)
+      }
     } catch (err) {
       if (alive.current && !sessionEnded(err)) setLoadError(err instanceof Error ? err.message : SOMETHING_WRONG)
     }
   }
+  // The lists ask again whenever the header's waiting count does: when the window is back and when a change here asks it to, so a
+  // sign-up made while the page is open joins the queue.
   useEffect(() => {
     void load()
+    const onBack = () => {
+      if (document.visibilityState === 'visible') void load()
+    }
+    window.addEventListener('focus', onBack)
+    document.addEventListener('visibilitychange', onBack)
+    const stopAsking = onRefreshWaiting(() => void load())
+    return () => {
+      stopAsking()
+      window.removeEventListener('focus', onBack)
+      document.removeEventListener('visibilitychange', onBack)
+    }
   }, [])
 
   /** Runs one request for an account, with that account's buttons off meanwhile. */
@@ -237,6 +257,8 @@ function AdminPage({ me }: { me: User }) {
     if (!account) return
     void working(account.id, async () => {
       const reply = await api<{ temporaryPassword: string }>('POST', `/admin/accounts/${account.id}/reset-password`)
+      // A Google-only account has a password now.
+      setAccounts((list) => list && list.map((a) => (a.id === account.id ? { ...a, hasPassword: true } : a)))
       setReset({ name: nameOf(account), password: reply.temporaryPassword })
     })
   }

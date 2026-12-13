@@ -1,0 +1,114 @@
+import { useEffect, useRef, useState } from 'react'
+import { api } from '../lib/api'
+import { fmtClock } from '../lib/dates'
+import { redirect, usePath, type Path } from '../lib/router'
+import { elapsedSecs, startLiveUpdates, timer as timerAction, useApp, useNow } from '../lib/store'
+import { applyAppearance } from '../lib/theme'
+import type { AdminAccountsReply, StudyState } from '../lib/types'
+import { Header } from './Header'
+import { TabBar } from './TabBar'
+import { usePhone } from './usePhone'
+
+const TITLES: Record<string, string> = { '/': 'Summary', '/stats': 'Stats', '/exams': 'Exams', '/settings': 'Settings', '/admin': 'Admin' }
+
+/** "Tidal", or the time on the clock first while the timer is on ("12:05 · Tidal", "Paused · Tidal"). */
+function DocumentTitle() {
+  const { study } = useApp()
+  const now = useNow()
+  const t = study?.timer
+  const title = !t?.active ? 'Tidal' : `${t.paused ? 'Paused' : fmtClock(elapsedSecs(now))} · Tidal`
+  useEffect(() => {
+    document.title = title
+  }, [title])
+  useEffect(() => () => void (document.title = 'Tidal'), [])
+  return null
+}
+
+/** Space starts, pauses or resumes the timer, but only when nothing has focus (a focused button keeps its own Space) and no dialog is open. */
+function useSpaceKey(study: StudyState | null): void {
+  const latest = useRef(study)
+  latest.current = study
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== ' ' || e.repeat || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return
+      if (e.target !== document.body || document.querySelector('[role="dialog"], [role="alertdialog"]')) return
+      const t = latest.current?.timer
+      if (!t) return
+      e.preventDefault()
+      void timerAction(!t.active ? 'start' : t.paused ? 'resume' : 'pause')
+    }
+    document.addEventListener('keydown', onKey)
+    return () => document.removeEventListener('keydown', onKey)
+  }, [])
+}
+
+/** For the admin: how many accounts are waiting for approval. Read when the shell opens, on each page change and when the window is back. */
+function useWaitingCount(enabled: boolean, path: Path): number {
+  const [waiting, setWaiting] = useState(0)
+  useEffect(() => {
+    if (!enabled) return
+    let live = true
+    const load = async () => {
+      try {
+        const reply = await api<AdminAccountsReply>('GET', '/admin/accounts')
+        if (live) setWaiting(reply.accounts.filter((a) => a.status === 'pending').length)
+      } catch {
+        // The badge keeps its last number; a lost sign-in is noticed by the poll.
+      }
+    }
+    const onBack = () => {
+      if (document.visibilityState === 'visible') void load()
+    }
+    void load()
+    window.addEventListener('focus', onBack)
+    document.addEventListener('visibilitychange', onBack)
+    return () => {
+      live = false
+      window.removeEventListener('focus', onBack)
+      document.removeEventListener('visibilitychange', onBack)
+    }
+  }, [enabled, path])
+  return enabled ? waiting : 0
+}
+
+/** The frame of every signed-in page: header, the page for the address, and on a phone the tab bar. The pages themselves come in later tasks. */
+export function Shell() {
+  const { user, study } = useApp()
+  const path = usePath()
+  const phone = usePhone()
+  const isAdmin = user?.role === 'admin'
+  const waiting = useWaitingCount(isAdmin, path)
+
+  // A path the page does not have, the admin page for anyone else (and, until Part 3, the map) is the Summary.
+  const shown: Path = path === '/map' || (path === '/admin' && !isAdmin) ? '/' : path
+  useEffect(() => {
+    const raw = window.location.pathname.replace(/\/+$/, '') || '/'
+    if (raw !== shown) redirect(shown)
+  }, [shown, path])
+
+  const first = useRef(true)
+  useEffect(() => {
+    if (first.current) first.current = false
+    else window.scrollTo(0, 0)
+  }, [shown])
+
+  const appearance = study?.settings.appearance
+  useEffect(() => {
+    if (appearance) applyAppearance(appearance)
+  }, [appearance])
+
+  useEffect(() => startLiveUpdates(), [])
+  useSpaceKey(study)
+
+  if (!user || !study) return null
+  return (
+    <div className={phone ? 'shell is-phone' : 'shell'}>
+      <DocumentTitle />
+      <Header user={user} waiting={waiting} />
+      <main className="page">
+        <h1>{TITLES[shown]}</h1>
+      </main>
+      {phone && <TabBar />}
+    </div>
+  )
+}

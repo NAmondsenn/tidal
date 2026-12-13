@@ -31,3 +31,9 @@ export function navigate(path: Path): void {
   window.history.pushState(null, '', path)
   listeners.forEach((l) => l())
 }
+
+/** Goes to a path of the page in place of the current entry (the back button does not return to the one left). */
+export function redirect(path: Path): void {
+  window.history.replaceState(null, '', path)
+  listeners.forEach((l) => l())
+}

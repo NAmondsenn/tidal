@@ -1,7 +1,7 @@
 import { afterEach, expect, test } from 'vitest'
 import { createRoot } from 'react-dom/client'
 import { act, createElement } from 'react'
-import { navigate, usePath } from './router'
+import { navigate, redirect, usePath } from './router'
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -57,4 +57,14 @@ test('navigating to the path the page is on adds no history entry', () => {
   const before = window.history.length
   navigate('/admin')
   expect(window.history.length).toBe(before)
+})
+
+test('redirect replaces the entry instead of adding one', async () => {
+  const view = await mount()
+  const before = window.history.length
+  await act(async () => redirect('/exams'))
+  expect(window.location.pathname).toBe('/exams')
+  expect(window.history.length).toBe(before)
+  expect(view.host.textContent).toBe('/exams')
+  await view.unmount()
 })

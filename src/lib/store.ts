@@ -5,7 +5,7 @@
  * turns the ways a session can end (signed out, declined, server gone) into a phase or a toast instead of a broken screen.
  */
 import { useEffect, useState, useSyncExternalStore } from 'react'
-import { ApiError, OfflineError, SignedOutError, api } from './api'
+import { ApiError, OfflineError, SignedOutError, SOMETHING_WRONG, api } from './api'
 import { liveSecs } from './stats'
 import { applyAppearance } from './theme'
 import type { MeReply, StateReply, StudyState, User } from './types'
@@ -206,7 +206,7 @@ export async function mutate(method: string, path: string, body?: unknown): Prom
     return true
   } catch (err) {
     if (sessionEnded(err)) return false
-    showToast(err instanceof Error ? err.message : 'Something went wrong.')
+    showToast(err instanceof Error ? err.message : SOMETHING_WRONG)
     return false
   }
 }
@@ -236,7 +236,7 @@ export async function signOut(): Promise<void> {
   } catch (err) {
     // Not signed in already counts as done; any other failure leaves the person signed in, and says so.
     if (!(err instanceof SignedOutError)) {
-      showToast(err instanceof Error ? err.message : 'Something went wrong.')
+      showToast(err instanceof Error ? err.message : SOMETHING_WRONG)
       return
     }
   }

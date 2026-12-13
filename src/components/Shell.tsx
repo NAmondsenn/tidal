@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { api } from '../lib/api'
 import { fmtClock } from '../lib/dates'
 import { redirect, usePath, type Path } from '../lib/router'
@@ -7,7 +7,7 @@ import { applyAppearance } from '../lib/theme'
 import type { AdminAccountsReply, StudyState } from '../lib/types'
 import { onRefreshWaiting } from '../lib/waiting'
 import { Header } from './Header'
-import { PageHead, ShellContext } from './PageHead'
+import { ShellContext } from './PageHead'
 import { Admin } from '../pages/Admin'
 import { Exams } from '../pages/Exams'
 import { Settings, takeGoogleReturn } from '../pages/Settings'
@@ -16,7 +16,8 @@ import { Summary } from '../pages/Summary'
 import { TabBar } from './TabBar'
 import { usePhone } from './usePhone'
 
-const TITLES: Record<string, string> = { '/': 'Summary', '/stats': 'Stats', '/exams': 'Exams', '/settings': 'Settings', '/admin': 'Admin' }
+/** The page for each path the shell shows (it sends /map, until Part 3, to the Summary). */
+const PAGES: Record<Exclude<Path, '/map'>, () => ReactNode> = { '/': Summary, '/stats': Stats, '/exams': Exams, '/settings': Settings, '/admin': Admin }
 
 /** "Tidal", or the time on the clock first while the timer is on ("12:05 · Tidal", "Paused · Tidal"). */
 function DocumentTitle() {
@@ -82,8 +83,7 @@ function useWaitingCount(enabled: boolean, path: Path): number {
 }
 
 /**
- * The frame of every signed-in page: the top bar (wider than a phone), the page for the address, and on a phone the tab bar. Pages
- * not built yet show their head alone.
+ * The frame of every signed-in page: the top bar (wider than a phone), the page for the address, and on a phone the tab bar.
  */
 export function Shell() {
   const { user, study } = useApp()
@@ -93,7 +93,7 @@ export function Shell() {
   const waiting = useWaitingCount(isAdmin, path)
 
   // A path the page does not have, the admin page for anyone else (and, until Part 3, the map) is the Summary.
-  const shown: Path = path === '/map' || (path === '/admin' && !isAdmin) ? '/' : path
+  const shown: Exclude<Path, '/map'> = path === '/map' || (path === '/admin' && !isAdmin) ? '/' : path
   useEffect(() => {
     const raw = window.location.pathname.replace(/\/+$/, '') || '/'
     if (raw !== shown) redirect(shown)
@@ -122,13 +122,14 @@ export function Shell() {
   useSpaceKey(study)
 
   if (!user || !study) return null
+  const Page = PAGES[shown]
   return (
     <ShellContext.Provider value={{ user, waiting, phone }}>
       <div className={phone ? 'shell is-phone' : 'shell'}>
         <DocumentTitle />
         {!phone && <Header user={user} waiting={waiting} />}
         <main className="page">
-          {shown === '/' ? <Summary /> : shown === '/stats' ? <Stats /> : shown === '/exams' ? <Exams /> : shown === '/settings' ? <Settings /> : shown === '/admin' ? <Admin /> : <PageHead title={TITLES[shown]} />}
+          <Page />
         </main>
         {phone && <TabBar />}
       </div>

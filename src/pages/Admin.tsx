@@ -3,7 +3,7 @@ import { Alert } from '../components/Alert'
 import { PageHead } from '../components/PageHead'
 import { Sheet } from '../components/Sheet'
 import { Stepper } from '../components/Stepper'
-import { api } from '../lib/api'
+import { SOMETHING_WRONG, api } from '../lib/api'
 import { fmtShort, fmtShortDate, fmtWhen } from '../lib/dates'
 import { sessionEnded, showToast, useApp } from '../lib/store'
 import type { AdminAccount, AdminAccountsReply, User } from '../lib/types'
@@ -17,7 +17,6 @@ interface AdminConfig {
 }
 
 const LIMIT = { min: 1, max: 1000 }
-const SOMETHING_WRONG = 'Something went wrong.'
 const COPY_FAILED = 'Couldn’t copy. Select the password and copy it yourself.'
 
 /* ---------- Words for an account ---------- */

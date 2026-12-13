@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { ApiError, api } from '../lib/api'
+import { ApiError, SOMETHING_WRONG, api } from '../lib/api'
 import { boot } from '../lib/store'
 import { PasswordField } from '../components/PasswordField'
 import { useAfterMount } from '../components/useAfterMount'
+import { useGoogleOffered } from '../components/useGoogleOffered'
 import { CreateAccount } from './CreateAccount'
 
 export type Mode = 'signin' | 'create'
@@ -43,7 +44,7 @@ function SignInForm() {
     try {
       await api('POST', '/login', { username: username.trim(), password })
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Something went wrong.')
+      setError(err instanceof Error ? err.message : SOMETHING_WRONG)
       setBusy(false)
       if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
         setPassword('')
@@ -84,19 +85,9 @@ function SignInForm() {
 /** The front page's sign-in card: Google when the server offers it, then a username and password, or creating an account. */
 export function SignInCard({ mode, onMode, messages, focusRequest }: Props) {
   const card = useRef<HTMLElement>(null)
-  const [google, setGoogle] = useState(false)
+  const google = useGoogleOffered()
   // The notices go into the live region after it is on the page, so they are announced.
   const shown = useAfterMount(messages.join('\n'), '')
-
-  useEffect(() => {
-    let live = true
-    api<{ google?: boolean }>('GET', '/auth-options')
-      .then((options) => live && setGoogle(options.google === true))
-      .catch(() => {})
-    return () => {
-      live = false
-    }
-  }, [])
 
   useEffect(() => {
     if (focusRequest === 0) return

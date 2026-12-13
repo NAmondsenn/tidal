@@ -7,7 +7,8 @@ import { PasswordField } from '../components/PasswordField'
 import { Segmented } from '../components/Segmented'
 import { Sheet } from '../components/Sheet'
 import { Stepper } from '../components/Stepper'
-import { ApiError, api } from '../lib/api'
+import { useGoogleOffered } from '../components/useGoogleOffered'
+import { ApiError, SOMETHING_WRONG, api } from '../lib/api'
 import { fmtGoal, fmtShort } from '../lib/dates'
 import { redirect } from '../lib/router'
 import { subjectTotals } from '../lib/stats'
@@ -32,7 +33,6 @@ const APPEARANCES = [
 ] as const
 
 const GOOGLE_START = '/auth/google/start'
-const SOMETHING_WRONG = 'Something went wrong.'
 
 /* ---------- Coming back from Google ---------- */
 
@@ -281,21 +281,6 @@ function PasswordForm({ user }: { user: User }) {
       <FormError message={error.message} google={error.google} />
     </form>
   )
-}
-
-/** Whether the server offers Google at all (it is set up). Until it answers, it doesn't. */
-function useGoogleOffered(): boolean {
-  const [offered, setOffered] = useState(false)
-  useEffect(() => {
-    let live = true
-    api<{ google?: boolean }>('GET', '/auth-options')
-      .then((options) => live && setOffered(options.google === true))
-      .catch(() => {})
-    return () => {
-      live = false
-    }
-  }, [])
-  return offered
 }
 
 /** Asks for the current password before taking Google off the account. */

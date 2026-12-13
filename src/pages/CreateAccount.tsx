@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react'
-import { api } from '../lib/api'
+import { SOMETHING_WRONG, api } from '../lib/api'
 import { boot } from '../lib/store'
 import { PasswordField } from '../components/PasswordField'
 
@@ -19,7 +19,7 @@ export function CreateAccount() {
     try {
       await api('POST', '/signup', { username: username.trim(), displayName: displayName.trim(), password })
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Something went wrong.')
+      setError(err instanceof Error ? err.message : SOMETHING_WRONG)
       setBusy(false)
       return
     }

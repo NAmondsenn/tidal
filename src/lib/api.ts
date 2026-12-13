@@ -1,5 +1,8 @@
 /** The page's one way to talk to the server: JSON under /api, signed in by the cookie. */
 
+/** The words for a failure that brings none of its own. */
+export const SOMETHING_WRONG = 'Something went wrong.'
+
 /** The server answered with an error. `accountStatus` is set when it says the account is waiting or was declined. */
 export class ApiError extends Error {
   status: number
@@ -76,7 +79,7 @@ export async function api<T>(method: string, path: string, body?: unknown): Prom
   if (!response.ok) {
     // Behind the tunnel or a proxy, a server that is down still answers, with the proxy's own page: that is "can't reach it".
     if (PROXY_DOWN.has(response.status) || (response.status >= 500 && !isJson)) throw new OfflineError()
-    const message = typeof reply.error === 'string' && reply.error ? reply.error : 'Something went wrong.'
+    const message = typeof reply.error === 'string' && reply.error ? reply.error : SOMETHING_WRONG
     if (response.status === 401 && !FORMS.has(path.split('?')[0])) throw new SignedOutError(message)
     const accountStatus = reply.status === 'pending' || reply.status === 'declined' ? reply.status : undefined
     throw new ApiError(message, response.status, accountStatus)

@@ -1,0 +1,131 @@
+import { useEffect, useState } from 'react'
+import { api } from '../lib/api'
+import { addDays, dayKey, parseDayKey } from '../lib/dates'
+import { useApp, useNow } from '../lib/store'
+import type { Preview, PreviewReply } from '../lib/types'
+import { Brand } from '../components/Brand'
+import { IslandSlot } from '../components/IslandSlot'
+import { TodayCard } from '../components/TodayCard'
+import { TotalsCard } from '../components/TotalsCard'
+import { WeekStrip } from '../components/WeekStrip'
+import { SignInCard, type Mode } from './SignInCard'
+
+const REFRESH_MS = 30_000
+
+const ADDRESS_MESSAGES: Record<string, string> = {
+  failed: "Google sign-in didn't work. Try again.",
+  declined: 'This account was not approved.',
+  closed: 'Sign-ups are closed for now.',
+}
+
+/** The line a Google sign-in left in the address (?signin=...), if any. */
+function messageFromAddress(): string | null {
+  const value = new URLSearchParams(window.location.search).get('signin')
+  return value !== null && Object.hasOwn(ADDRESS_MESSAGES, value) ? ADDRESS_MESSAGES[value] : null
+}
+
+/** Takes ?signin= out of the address, keeping anything else in it. */
+function clearAddressMessage(): void {
+  const url = new URL(window.location.href)
+  if (!url.searchParams.has('signin')) return
+  url.searchParams.delete('signin')
+  window.history.replaceState(window.history.state, '', url.pathname + url.search + url.hash)
+}
+
+/** The public numbers, read now and again every 30 seconds while the page is visible (and when it comes back). */
+function usePreview(): { preview: Preview | null; failed: boolean } {
+  const [preview, setPreview] = useState<Preview | null>(null)
+  const [failed, setFailed] = useState(false)
+  useEffect(() => {
+    let live = true
+    const load = async () => {
+      try {
+        const reply = await api<PreviewReply>('GET', '/preview')
+        if (!reply.preview) throw new Error('No preview.')
+        if (live) {
+          setPreview(reply.preview)
+          setFailed(false)
+        }
+      } catch {
+        // Keeps what it has; the next read tries again.
+        if (live) setFailed(true)
+      }
+    }
+    const refresh = () => {
+      if (document.visibilityState === 'visible') void load()
+    }
+    void load()
+    const id = setInterval(refresh, REFRESH_MS)
+    document.addEventListener('visibilitychange', refresh)
+    return () => {
+      live = false
+      clearInterval(id)
+      document.removeEventListener('visibilitychange', refresh)
+    }
+  }, [])
+  return { preview, failed }
+}
+
+/** Which day of the preview's week is today (0 is Monday): -1 if the week has not started, 7 if it is over. */
+function todayIndex(weekStart: string, now: number): number {
+  const start = parseDayKey(weekStart)
+  const today = dayKey(now)
+  for (let i = 0; i < 7; i++) if (dayKey(addDays(start, i)) === today) return i
+  return now < start ? -1 : 7
+}
+
+/** What a signed-out visitor sees: the live preview of the owner's numbers, and the card to sign in or create an account. */
+export function FrontPage() {
+  const { notice } = useApp()
+  const now = useNow()
+  const { preview, failed } = usePreview()
+  const [mode, setMode] = useState<Mode>('signin')
+  const [focusRequest, setFocusRequest] = useState(0)
+  const [fromAddress] = useState(messageFromAddress)
+
+  useEffect(clearAddressMessage, [])
+
+  const messages = [fromAddress, notice].filter((m): m is string => !!m)
+  const goTo = (next: Mode) => {
+    setMode(next)
+    setFocusRequest((n) => n + 1)
+  }
+
+  return (
+    <div className="front">
+      <header className="topbar">
+        <Brand />
+        <div className="top-actions">
+          <button type="button" className="btn btn-secondary" onClick={() => goTo('signin')}>
+            Sign in
+          </button>
+          <button type="button" className="btn btn-primary" onClick={() => goTo('create')}>
+            Create an account
+          </button>
+        </div>
+      </header>
+      <main className="front-grid">
+        <div className="front-title">
+          <div className="eyebrow">
+            <span className="live-dot" />
+            Live preview · read only
+          </div>
+          <h1>Tidal</h1>
+        </div>
+        <IslandSlot />
+        <SignInCard mode={mode} onMode={setMode} messages={messages} focusRequest={focusRequest} />
+        {preview ? (
+          <>
+            <TodayCard todaySecs={preview.todaySecs} goalSecs={preview.goalSecs} />
+            <WeekStrip days={preview.week.days} goalSecs={preview.goalSecs} todayIndex={todayIndex(preview.week.start, now)} />
+            <TotalsCard totalSecs={preview.totalSecs} streakDays={preview.streakDays} weeksActive={preview.weeksActive} />
+          </>
+        ) : (
+          <section className="card preview-note" aria-live="polite">
+            {failed ? 'The live preview is not available right now.' : 'Loading the live preview…'}
+          </section>
+        )}
+      </main>
+    </div>
+  )
+}

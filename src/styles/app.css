@@ -25,18 +25,443 @@ button {
   font-family: inherit;
 }
 
+.topbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  align-items: center;
+  justify-content: space-between;
+  max-width: 1180px;
+  margin: 0 auto;
+  padding: 18px 32px;
+  border-bottom: 1px solid var(--nav-border);
+}
+
 .brand {
   display: flex;
   align-items: center;
   gap: 10px;
-  max-width: 1180px;
-  margin: 0 auto;
-  padding: 18px 32px;
   font-size: 18px;
   font-weight: 700;
-  border-bottom: 1px solid var(--nav-border);
 }
 
 .brand-mark {
   color: var(--accent);
+}
+
+.top-actions {
+  display: flex;
+  gap: 10px;
+}
+
+/* ---------- Buttons ---------- */
+
+.btn {
+  padding: 9px 16px;
+  border: 0;
+  border-radius: 12px;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.btn-primary {
+  background: var(--accent);
+  color: var(--on-accent);
+  font-weight: 700;
+}
+
+.btn-secondary {
+  background: var(--raised);
+  color: var(--text-button);
+  font-weight: 600;
+}
+
+.btn-block {
+  width: 100%;
+  padding: 12px;
+}
+
+.btn:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.link-button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font-size: inherit;
+  cursor: pointer;
+}
+
+.link-button:hover {
+  color: var(--accent-hover);
+}
+
+:is(button, a, input):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* ---------- Cards ---------- */
+
+.card {
+  background: var(--card);
+  border: 1px solid var(--card-border);
+  border-radius: var(--radius-card);
+}
+
+.eyebrow-small {
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  color: var(--text-muted);
+}
+
+.card-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 13px;
+}
+
+.big-number {
+  font-size: 26px;
+  font-weight: 700;
+}
+
+.small-label {
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.today-card {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  padding: 22px;
+}
+
+.ring {
+  flex: none;
+}
+
+.today-text {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.of-goal {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--text-muted);
+}
+
+.week-card {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 22px;
+}
+
+.week-days {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 5px;
+  text-align: center;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.week-block {
+  box-sizing: border-box;
+  height: 30px;
+  margin-bottom: 5px;
+  border-radius: 8px;
+  background: var(--track);
+}
+
+.week-day.met .week-block {
+  background: var(--accent);
+}
+
+.week-day.future .week-block {
+  background: none;
+  border: 1px dashed var(--dashed);
+}
+
+.week-day.today {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.week-day.today .week-block {
+  box-shadow: 0 0 0 2px var(--card), 0 0 0 4px var(--accent);
+}
+
+.week-line {
+  font-size: 13px;
+  color: var(--text-3);
+}
+
+.week-line b {
+  color: var(--text);
+}
+
+.totals-card {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  align-content: center;
+  padding: 22px;
+}
+
+/* The island's frame: the sea. */
+.island-slot {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 430px;
+  padding: 24px;
+  overflow: hidden;
+  background: var(--sea);
+  text-align: center;
+}
+
+.island-slot-note {
+  max-width: 28ch;
+  margin: 0;
+  font-size: 15px;
+  line-height: 22px;
+  color: var(--on-sea);
+}
+
+/* ---------- The front page ---------- */
+
+.front-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 20px;
+  max-width: 1180px;
+  margin: 0 auto;
+  padding: 28px 32px 40px;
+}
+
+.front-title {
+  grid-column: 1 / -1;
+}
+
+.eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.live-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--good);
+}
+
+.front-title h1 {
+  margin: 4px 0 0;
+  font-size: 32px;
+  line-height: 38px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.island-slot {
+  grid-column: span 2;
+}
+
+.preview-note {
+  grid-column: 1 / -1;
+  padding: 22px;
+  font-size: 14px;
+  color: var(--text-muted);
+}
+
+/* ---------- The sign-in card ---------- */
+
+.signin-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 12px;
+  padding: 24px;
+}
+
+.signin-card h3 {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 700;
+}
+
+.signin-intro {
+  margin: 0 0 4px;
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--text-3);
+}
+
+.card-notice {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--raised);
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--text-2);
+}
+
+.google-button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 12px;
+  border-radius: 12px;
+  background: #ffffff;
+  border: 1px solid var(--card-border);
+  color: #1f1f1f;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.google-button:hover {
+  color: #1f1f1f;
+  background: #f4f6f8;
+}
+
+.or-divider {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 12px;
+  color: var(--text-faint);
+}
+
+.or-divider span {
+  flex: 1;
+  height: 1px;
+  background: var(--track);
+}
+
+.auth-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.field label {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.field input {
+  width: 100%;
+  padding: 11px 12px;
+  border: 1px solid var(--chip-border);
+  border-radius: 10px;
+  background: var(--field);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 14px;
+}
+
+.field-help {
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--text-faint);
+}
+
+/* The password's help sits under its field, a little closer than the form's gap. */
+.field-help-after {
+  margin-top: -8px;
+}
+
+.password-wrap {
+  position: relative;
+}
+
+.password-wrap input {
+  padding-right: 64px;
+}
+
+.password-toggle {
+  position: absolute;
+  top: 50%;
+  right: 6px;
+  transform: translateY(-50%);
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--accent);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.form-error {
+  min-height: 0;
+  font-size: 13px;
+  line-height: 18px;
+  color: #ff6b6b;
+}
+
+:root[data-theme='light'] .form-error {
+  color: #c62828;
+}
+
+@media (prefers-color-scheme: light) {
+  :root[data-theme='auto'] .form-error {
+    color: #c62828;
+  }
+}
+
+.switch-mode {
+  text-align: center;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+/* ---------- Narrower screens: one column ---------- */
+
+@media (max-width: 880px) {
+  .front-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .island-slot {
+    grid-column: auto;
+    min-height: 320px;
+  }
+}
+
+@media (max-width: 640px) {
+  .topbar {
+    padding: 14px 16px;
+  }
+
+  .front-grid {
+    padding: 20px 16px 32px;
+  }
 }

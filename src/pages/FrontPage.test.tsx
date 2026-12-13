@@ -1,0 +1,260 @@
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { createRoot, type Root } from 'react-dom/client'
+import { act } from 'react'
+import { FrontPage } from './FrontPage'
+import { boot, mutate, resetStoreForTests } from '../lib/store'
+import type { Preview, User } from '../lib/types'
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
+
+/* ---------- A pretend server ---------- */
+
+type Answer = { status: number; body: unknown } | 'offline'
+type Handler = Answer | ((body: unknown) => Answer)
+let routes: Record<string, Handler>
+const fetchMock = vi.fn()
+fetchMock.mockImplementation(async (url: string, init: RequestInit) => {
+  const handler = routes[`${init.method} ${url.replace(/^\/api/, '')}`]
+  const answer = typeof handler === 'function' ? handler(init.body ? JSON.parse(init.body as string) : undefined) : handler ?? { status: 404, body: { error: 'Not found.' } }
+  if (answer === 'offline') throw new TypeError('Failed to fetch')
+  return { ok: answer.status < 400, status: answer.status, json: async () => answer.body }
+})
+const calls = (key: string) => fetchMock.mock.calls.filter(([url, init]) => `${init.method} ${url.replace(/^\/api/, '')}` === key)
+const ok = (body: unknown): Answer => ({ status: 200, body })
+
+// Sunday 13 December 2026, 12:00 London time; the week began on Monday 7 December.
+const NOON = new Date(2026, 11, 13, 12, 0, 0).getTime()
+const preview: Preview = {
+  totalSecs: 36 * 3600 + 5 * 60,
+  todaySecs: 6 * 3600 + 44 * 60,
+  goalSecs: 2 * 3600,
+  week: { start: '2026-12-07', days: [3600, 7200, 7500, 0, 0, 0, 24240], goalDays: 3 },
+  streakDays: 2,
+  weeksActive: 7,
+}
+const approvedUser: User = {
+  id: 'u1', username: 'nat', displayName: 'Nat', email: null, role: 'user', status: 'approved', createdAt: 0, approvedAt: null, lastSeenAt: null, hasPassword: true, hasGoogle: false,
+}
+
+/* ---------- Helpers ---------- */
+
+let host: HTMLDivElement
+let root: Root
+const settle = () => act(async () => { await vi.advanceTimersByTimeAsync(0) })
+const advance = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms) })
+
+async function mount() {
+  await act(async () => root.render(<FrontPage />))
+  await settle()
+}
+
+/** Types into an input the way a person does, so React sees the change. */
+function type(input: HTMLInputElement, value: string) {
+  const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!
+  act(() => {
+    set.call(input, value)
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+}
+const field = (id: string) => host.querySelector<HTMLInputElement>(`#${id}`)!
+const button = (name: string) => [...host.querySelectorAll('button, a')].find((b) => b.textContent?.trim() === name) as HTMLElement
+const click = (el: Element) => act(async () => { el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true })) })
+const submit = () => click(host.querySelector('form button[type="submit"]')!)
+
+beforeEach(() => {
+  vi.useFakeTimers({ now: NOON, toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] })
+  routes = { 'GET /preview': ok({ preview, generatedAt: NOON }), 'GET /auth-options': ok({ google: false }) }
+  fetchMock.mockClear()
+  vi.stubGlobal('fetch', fetchMock)
+  resetStoreForTests()
+  host = document.createElement('div')
+  document.body.append(host)
+  root = createRoot(host)
+})
+afterEach(async () => {
+  await act(async () => root.unmount())
+  host.remove()
+  vi.useRealTimers()
+  vi.unstubAllGlobals()
+  window.history.replaceState(null, '', '/')
+})
+
+/* ---------- The preview ---------- */
+
+test('the preview numbers render from /api/preview and nothing else is read', async () => {
+  await mount()
+  const text = host.textContent ?? ''
+  expect(host.querySelector('h1')?.textContent).toBe('Tidal')
+  expect(text).toContain('Live preview · read only')
+  expect(text).toContain('6h 44m')
+  expect(text).toContain('/ 2h')
+  expect(host.querySelector('[aria-label="Daily goal: 337 percent"]')).not.toBeNull()
+  expect(text).toContain('36h 5m')
+  expect(text).toContain('2 days')
+  expect(text).toContain('Weeks active')
+  // 3600 + 7200 + 7500 + 24240 = 42540 s = 11h 49m
+  expect(text).toContain('11h 49m')
+  expect(text).toContain('3 of 7')
+  const paths = fetchMock.mock.calls.map(([url]) => url as string).sort()
+  expect(paths).toEqual(['/api/auth-options', '/api/preview'])
+})
+
+test('the front page never shows subjects, exams, the timer, stats, settings or the Review link', async () => {
+  await mount()
+  const text = host.textContent ?? ''
+  for (const word of ['Subjects', 'Exams', 'Timer', 'Stats', 'Settings', 'Review', 'Islands finished']) expect(text).not.toContain(word)
+})
+
+test('the island slot says the journey is still to come', async () => {
+  await mount()
+  expect(host.textContent).toContain('The island journey arrives in the next part of the build.')
+})
+
+test('the preview is read again every 30 seconds, but not while the page is hidden', async () => {
+  await mount()
+  expect(calls('GET /preview')).toHaveLength(1)
+  routes['GET /preview'] = ok({ preview: { ...preview, totalSecs: 40 * 3600 }, generatedAt: NOON + 30_000 })
+  await advance(30_000)
+  expect(calls('GET /preview')).toHaveLength(2)
+  expect(host.textContent).toContain('40h')
+  const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
+  await advance(60_000)
+  expect(calls('GET /preview')).toHaveLength(2)
+  visibility.mockReturnValue('visible')
+  await act(async () => { document.dispatchEvent(new Event('visibilitychange')) })
+  await settle()
+  expect(calls('GET /preview')).toHaveLength(3)
+  visibility.mockRestore()
+})
+
+test('a preview that cannot be read says so, and one that fails later keeps the last numbers', async () => {
+  routes['GET /preview'] = 'offline'
+  await mount()
+  expect(host.textContent).toContain('The live preview is not available right now.')
+  routes['GET /preview'] = ok({ preview, generatedAt: NOON })
+  await advance(30_000)
+  expect(host.textContent).toContain('36h 5m')
+  routes['GET /preview'] = 'offline'
+  await advance(30_000)
+  expect(host.textContent).toContain('36h 5m')
+})
+
+/* ---------- Signing in ---------- */
+
+test('Continue with Google appears only when the server says it is on', async () => {
+  await mount()
+  expect(host.textContent).not.toContain('Continue with Google')
+  await act(async () => root.unmount())
+  routes['GET /auth-options'] = ok({ google: true })
+  root = createRoot(host)
+  await mount()
+  const link = button('Continue with Google') as HTMLAnchorElement
+  expect(link.getAttribute('href')).toBe('/auth/google/start')
+})
+
+test('the card offers a username and a password, and signing in posts them and boots', async () => {
+  routes['POST /login'] = (body) => ok({ status: 'approved', user: { ...approvedUser, body } })
+  routes['GET /me'] = ok({ user: approvedUser })
+  routes['GET /state'] = 'offline'
+  await mount()
+  expect(host.textContent).toContain('Track your own study')
+  expect(host.textContent).toContain('Time your study and grow your own islands. New accounts are approved by hand.')
+  type(field('signin-username'), 'nat')
+  type(field('signin-password'), 'correct horse')
+  await submit()
+  expect(calls('POST /login')).toHaveLength(1)
+  expect(JSON.parse(calls('POST /login')[0][1].body as string)).toEqual({ username: 'nat', password: 'correct horse' })
+  expect(calls('GET /me')).toHaveLength(1)
+})
+
+test('a refused sign-in shows the server message under the button, clears the password and focuses it', async () => {
+  routes['POST /login'] = { status: 401, body: { error: 'That username or password is wrong.' } }
+  await mount()
+  type(field('signin-username'), 'nat')
+  type(field('signin-password'), 'nope nope')
+  await submit()
+  const alert = host.querySelector('[role="alert"]')!
+  expect(alert.textContent).toBe('That username or password is wrong.')
+  expect(field('signin-password').value).toBe('')
+  expect(field('signin-username').value).toBe('nat')
+  expect(document.activeElement).toBe(field('signin-password'))
+  // The message sits after the button.
+  const signIn = host.querySelector('form button[type="submit"]')!
+  expect(signIn.compareDocumentPosition(alert) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  expect(calls('GET /me')).toHaveLength(0)
+})
+
+test('"You were signed out." shows on the card after a session ends', async () => {
+  routes['GET /me'] = ok({ user: approvedUser })
+  routes['GET /state'] = ok({
+    rev: 1, subjects: [], exams: [], sessions: [], timer: { active: false, paused: false, subjectId: null, startedAt: null, elapsedMs: 0, source: null, detail: null, idle: false },
+    settings: { dailyGoalMins: 120, appearance: 'dark', autoPauseMins: 10, promptEnabled: true, promptAfterMins: 2 },
+  })
+  routes['POST /timer'] = { status: 401, body: { error: 'Sign in first.' } }
+  await act(async () => { await boot() })
+  await act(async () => { await mutate('POST', '/timer', { action: 'stop' }) })
+  await mount()
+  expect(host.querySelector('[role="status"]')?.textContent).toBe('You were signed out.')
+})
+
+/* ---------- Creating an account ---------- */
+
+test('"New here? Create an account" switches the card, and Create account posts the three fields and boots', async () => {
+  routes['POST /signup'] = ok({ status: 'pending', user: { ...approvedUser, status: 'pending' } })
+  routes['GET /me'] = ok({ user: { ...approvedUser, status: 'pending' } })
+  await mount()
+  await click(host.querySelector('.switch-mode button')!)
+  expect(host.textContent).toContain('3 to 24 letters, digits, dots, dashes or underscores')
+  expect(host.textContent).toContain('8 to 200 characters')
+  expect(host.textContent).toContain('Display name (optional)')
+  expect(host.textContent).toContain('Already have an account?')
+  type(field('signup-username'), 'new.person')
+  type(field('signup-display'), 'New Person')
+  type(field('signup-password'), 'long enough password')
+  await submit()
+  expect(JSON.parse(calls('POST /signup')[0][1].body as string)).toEqual({ username: 'new.person', displayName: 'New Person', password: 'long enough password' })
+  expect(calls('GET /me')).toHaveLength(1)
+})
+
+test('a refused sign-up shows the message, keeps what was typed, and Sign in switches back', async () => {
+  routes['POST /signup'] = { status: 400, body: { error: 'That username is taken.' } }
+  await mount()
+  await click(host.querySelector('.switch-mode button')!)
+  type(field('signup-username'), 'nat')
+  type(field('signup-password'), 'long enough password')
+  await submit()
+  expect(host.querySelector('[role="alert"]')?.textContent).toBe('That username is taken.')
+  expect(field('signup-username').value).toBe('nat')
+  await click(host.querySelector('.switch-mode button')!)
+  expect(field('signin-username')).not.toBeNull()
+  expect(host.querySelector('[role="alert"]')?.textContent).toBe('')
+})
+
+test('the header buttons choose the form and focus its first field', async () => {
+  await mount()
+  await click(button('Create an account'))
+  expect(field('signup-username')).not.toBeNull()
+  expect(document.activeElement).toBe(field('signup-username'))
+  await click(button('Sign in'))
+  expect(field('signin-username')).not.toBeNull()
+  expect(document.activeElement).toBe(field('signin-username'))
+})
+
+/* ---------- Messages from the address bar ---------- */
+
+test.each([
+  ['failed', "Google sign-in didn't work. Try again."],
+  ['declined', 'This account was not approved.'],
+  ['closed', 'Sign-ups are closed for now.'],
+])('?signin=%s shows once and leaves the address', async (value, message) => {
+  window.history.replaceState(null, '', `/?signin=${value}&keep=1#top`)
+  await mount()
+  expect(host.querySelector('[role="status"]')?.textContent).toBe(message)
+  expect(window.location.search).toBe('?keep=1')
+  expect(window.location.hash).toBe('#top')
+  // A second visit to the front page (the address is clean now) shows nothing.
+  await act(async () => root.unmount())
+  root = createRoot(host)
+  await mount()
+  expect(host.querySelector('[role="status"]')).toBeNull()
+})

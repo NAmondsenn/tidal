@@ -1,6 +1,9 @@
 /* Colours and sizes. Dark is the design; light keeps the same roles. data-theme is "light", "dark" or "auto" (follows the device). */
 :root {
   --radius-card: 22px;
+  /* The sea behind the islands (the same blue in every appearance). */
+  --sea: #0f4a7e;
+  --on-sea: #c9d9ea;
   --font: 'Inter Variable', Inter, system-ui, sans-serif;
   color-scheme: dark;
 }
@@ -25,6 +28,10 @@
   --on-accent: #06131f;
   --good: #34c759;
   --good-bg: #16261b;
+  --field: #0f1218;
+  --text-faint: #6f7883;
+  --text-button: #dfe6ee;
+  --dashed: #2f3642;
 }
 
 :root[data-theme='light'] {
@@ -47,6 +54,10 @@
   --on-accent: #ffffff;
   --good: #248a3d;
   --good-bg: #e6f5ea;
+  --field: #ffffff;
+  --text-faint: #8e8e93;
+  --text-button: #1d1d1f;
+  --dashed: #c9ccd3;
 }
 
 @media (prefers-color-scheme: light) {
@@ -70,5 +81,9 @@
     --on-accent: #ffffff;
     --good: #248a3d;
     --good-bg: #e6f5ea;
+    --field: #ffffff;
+    --text-faint: #8e8e93;
+    --text-button: #1d1d1f;
+    --dashed: #c9ccd3;
   }
 }

@@ -351,6 +351,9 @@
     .login-card .brand-icon { width: 76px; height: 76px; border-radius: 18px; margin-bottom: 6px; box-shadow: 0 10px 28px rgba(108,75,216,.3); }
     .login-card h1 { font-size: 28px; font-weight: 700; letter-spacing: -.025em; }
     .login-card .text-field { margin-top: 10px; font-size: 17px; font-weight: 400; background: var(--card); box-shadow: var(--shadow); }
+    .pw-wrap { position: relative; }
+    .pw-wrap .text-field { padding: 0 64px; }
+    .pw-toggle { position: absolute; right: 8px; top: calc(50% + 5px); transform: translateY(-50%); border: none; background: none; color: var(--blue); font-size: 14px; font-weight: 600; padding: 8px; cursor: pointer; }
     .login-error { min-height: 18px; font-size: 13px; color: var(--red); }
     .login-btn { width: 100%; height: 48px; font-size: 17px; }
     .toast {
@@ -2220,13 +2223,22 @@ let lastView = null;
 function viewLogin() {
   const username = h('input', { cls: 'text-field', type: 'text', placeholder: 'Username', autocomplete: 'username', autocapitalize: 'none', spellcheck: 'false', required: true });
   const input = h('input', { cls: 'text-field', type: 'password', placeholder: 'Password', autocomplete: 'current-password', required: true });
+  const toggle = h('button', { cls: 'pw-toggle', type: 'button', 'aria-label': 'Show password', 'aria-pressed': 'false' }, 'Show');
+  toggle.addEventListener('click', () => {
+    const show = input.type === 'password';
+    input.type = show ? 'text' : 'password';
+    toggle.textContent = show ? 'Hide' : 'Show';
+    toggle.setAttribute('aria-label', show ? 'Hide password' : 'Show password');
+    toggle.setAttribute('aria-pressed', String(show));
+    input.focus();
+  });
   const error = h('p', { cls: 'login-error', role: 'alert' });
   const button = h('button', { cls: 'btn btn-filled login-btn', type: 'submit' }, 'Sign In');
   const form = h('form', { cls: 'login-card' },
     brandIcon(),
     h('h1', {}, 'Tidal'),
     h('p', { cls: 'muted' }, 'Sign in to see your study time.'),
-    username, input, error, button
+    username, h('div', { cls: 'pw-wrap' }, input, toggle), error, button
   );
   form.addEventListener('submit', async e => {
     e.preventDefault();
@@ -2238,7 +2250,8 @@ function viewLogin() {
     } catch (err) {
       error.textContent = err instanceof TypeError ? 'Can’t reach Tidal right now.' : err.message;
       button.disabled = false;
-      input.select();
+      input.value = '';
+      input.focus();
     }
   });
   setTimeout(() => username.focus(), 50);

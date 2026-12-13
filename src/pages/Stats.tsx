@@ -4,11 +4,11 @@ import { Alert } from '../components/Alert'
 import { Card } from '../components/Card'
 import { PageHead } from '../components/PageHead'
 import { addDays, dayKey, fmtLongDate, fmtMonth, fmtShort, fmtShortDate, fmtWeekRange, monthStart, parseDayKey, weekStart } from '../lib/dates'
-import { navigate } from '../lib/router'
 import { allWeeks, bestStreak, byWeekday, dayMap, daysStudied, goalSecs, longestSession, month, subjectTotals, totalSecs, week } from '../lib/stats'
 import { mutate, useApp, useNow } from '../lib/store'
 import type { Session, StudyState } from '../lib/types'
 import { SessionSheet } from '../sheets/SessionSheet'
+import { SubjectSheet } from '../sheets/SubjectSheet'
 import { WeekSheet } from '../sheets/WeekSheet'
 
 const DAY_NAMES = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
@@ -59,7 +59,7 @@ export function Stats() {
   // `view` is the first of a month other than this one (null follows this month); `picked` is a day (YYYY-MM-DD) the person chose.
   const [view, setView] = useState<number | null>(null)
   const [picked, setPicked] = useState<string | null>(null)
-  const [sheet, setSheet] = useState<{ kind: 'week'; weekStart: number } | { kind: 'session'; day: string } | null>(null)
+  const [sheet, setSheet] = useState<{ kind: 'week'; weekStart: number } | { kind: 'session'; day: string } | { kind: 'subject' } | null>(null)
   const [deleting, setDeleting] = useState<Session | null>(null)
   if (!study) return null
 
@@ -224,7 +224,7 @@ export function Stats() {
                 <button
                   type="button"
                   className="link-button add-session"
-                  onClick={() => (hasSubjects ? setSheet({ kind: 'session', day: selected }) : navigate('/settings'))}
+                  onClick={() => setSheet(hasSubjects ? { kind: 'session', day: selected } : { kind: 'subject' })}
                 >
                   <Plus size={14} aria-hidden="true" /> Add session
                 </button>
@@ -316,6 +316,7 @@ export function Stats() {
 
       {sheet?.kind === 'week' && <WeekSheet weekStart={sheet.weekStart} onClose={close} />}
       {sheet?.kind === 'session' && <SessionSheet day={sheet.day} onClose={close} />}
+      {sheet?.kind === 'subject' && <SubjectSheet onClose={close} />}
       {deleting && (
         <Alert
           title="Delete this session?"

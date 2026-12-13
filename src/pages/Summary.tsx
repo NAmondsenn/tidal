@@ -8,11 +8,11 @@ import { TodayCard } from '../components/TodayCard'
 import { TotalsCard } from '../components/TotalsCard'
 import { WeekStrip } from '../components/WeekStrip'
 import { fmtLongDate, weekStart } from '../lib/dates'
-import { navigate } from '../lib/router'
 import { goalSecs, streak, todaySecs, totalSecs, week, weeksActive } from '../lib/stats'
 import { useApp, useNow } from '../lib/store'
 import { ExamSheet } from '../sheets/ExamSheet'
 import { SessionSheet } from '../sheets/SessionSheet'
+import { SubjectSheet } from '../sheets/SubjectSheet'
 import { WeekSheet } from '../sheets/WeekSheet'
 
 /**
@@ -23,7 +23,7 @@ import { WeekSheet } from '../sheets/WeekSheet'
 export function Summary() {
   const { study } = useApp()
   const now = useNow()
-  const [sheet, setSheet] = useState<'week' | 'session' | { exam: string } | null>(null)
+  const [sheet, setSheet] = useState<'week' | 'session' | 'subject' | { exam: string } | null>(null)
   if (!study) return null
 
   const monday = weekStart(now)
@@ -37,8 +37,8 @@ export function Summary() {
       <div className="summary-grid">
         <PageHead eyebrow={fmtLongDate(now)} title="Summary" />
         <IslandSlot className="span-2" />
-        {/* With no subject to add a session to, the way on is making one (in Settings). */}
-        <TimerCard now={now} onAddSession={() => (hasSubjects ? setSheet('session') : navigate('/settings'))} />
+        {/* With no subject to add a session to, the way on is making one. */}
+        <TimerCard now={now} onAddSession={() => setSheet(hasSubjects ? 'session' : 'subject')} />
         <TodayCard todaySecs={todaySecs(study, now)} goalSecs={goal} showStatus />
         <WeekStrip days={thisWeek.days} goalSecs={goal} todayIndex={(new Date(now).getDay() + 6) % 7} onReview={() => setSheet('week')} />
         <TotalsCard totalSecs={totalSecs(study, now)} streakDays={streak(study, now)} weeksActive={weeksActive(study, now)} />
@@ -47,6 +47,7 @@ export function Summary() {
       </div>
       {sheet === 'week' && <WeekSheet weekStart={monday} onClose={close} />}
       {sheet === 'session' && <SessionSheet onClose={close} />}
+      {sheet === 'subject' && <SubjectSheet onClose={close} />}
       {typeof sheet === 'object' && sheet && <ExamSheet examId={sheet.exam} onClose={close} />}
     </>
   )

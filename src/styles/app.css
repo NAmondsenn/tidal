@@ -2234,3 +2234,262 @@ kbd {
     height: 10px;
   }
 }
+
+/* ---------- Settings ---------- */
+
+.settings-page {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+  max-width: 680px;
+}
+
+.settings-section h2 {
+  margin: 0 0 8px 4px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.settings-card {
+  display: flex;
+  flex-direction: column;
+  padding: 4px 20px;
+}
+
+.settings-foot {
+  margin: 8px 4px 0;
+  font-size: 12px;
+  line-height: 17px;
+  color: var(--text-muted);
+}
+
+.settings-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 56px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--row-border);
+}
+
+.settings-card > .settings-row:last-child,
+.settings-card > :last-child .settings-row {
+  border-bottom: 0;
+}
+
+button.settings-row {
+  width: 100%;
+  border-top: 0;
+  border-right: 0;
+  border-left: 0;
+  background: none;
+  color: inherit;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.settings-icon {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  color: #ffffff;
+}
+
+.settings-icon.red {
+  background: #ff453a;
+}
+
+.settings-icon.orange {
+  background: #ff9f0a;
+}
+
+.settings-icon.blue {
+  background: #0a84ff;
+}
+
+.settings-icon.indigo {
+  background: #5e5ce6;
+}
+
+.settings-row-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.settings-row-title {
+  overflow: hidden;
+  font-size: 15px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.settings-row-detail {
+  overflow: hidden;
+  font-size: 13px;
+  color: var(--text-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.settings-chevron {
+  flex: none;
+  color: var(--text-muted);
+}
+
+.settings-card > .danger-row {
+  margin: 12px 0;
+}
+
+/* The account's forms, one after another in the card, each ending on its button. */
+.settings-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px 0;
+  border-bottom: 1px solid var(--row-border);
+}
+
+.settings-form h3 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.settings-form > .btn {
+  align-self: flex-start;
+}
+
+.settings-note {
+  margin: 0;
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--text-muted);
+}
+
+.form-error a {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.google-row {
+  display: flex;
+  flex-direction: column;
+  border-bottom: 1px solid var(--row-border);
+}
+
+.google-row .settings-row {
+  border-bottom: 0;
+}
+
+.google-row .form-error:not(:empty) {
+  margin-bottom: 12px;
+}
+
+.google-row .form-error:empty {
+  margin-top: 0;
+}
+
+.settings-actions {
+  display: flex;
+  padding: 14px 0;
+}
+
+a.btn {
+  display: inline-flex;
+  align-items: center;
+  text-decoration: none;
+}
+
+/* A subject's initial in its colour: in the list, and large at the top of its sheet. */
+.subject-avatar {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  color: #ffffff;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.subject-avatar.large {
+  align-self: center;
+  width: 72px;
+  height: 72px;
+  font-size: 32px;
+}
+
+.subject-name-input {
+  text-align: center;
+}
+
+.swatches {
+  display: grid;
+  grid-template-columns: repeat(6, 36px);
+  justify-content: center;
+  gap: 14px;
+}
+
+.swatch {
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  cursor: pointer;
+}
+
+.swatch.on {
+  box-shadow: 0 0 0 3px var(--card), 0 0 0 5px var(--text);
+}
+
+.sheet-message {
+  margin: 0;
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--text-3);
+}
+
+/* A field inside an alert (the current password): left-aligned like any form. */
+.alert-field {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 16px;
+  text-align: left;
+}
+
+.alert-field .form-error:empty {
+  margin-top: -12px;
+}
+
+@media (max-width: 640px) {
+  .settings-card {
+    padding: 4px 16px;
+  }
+
+  .swatches {
+    grid-template-columns: repeat(6, 34px);
+    gap: 10px;
+  }
+
+  .swatch {
+    width: 34px;
+    height: 34px;
+  }
+
+  .settings-row .segmented-option {
+    padding: 7px 10px;
+  }
+}

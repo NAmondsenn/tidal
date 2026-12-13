@@ -273,14 +273,15 @@ test('crossing midnight with the timer running, Today turns to the new day and t
   expect(q('.week-card .week-line')?.textContent).toBe('6h studied · 3 of 7 goal days')
 })
 
-test('with no subjects the timer says how to add one, Start is off, the Subjects card is gone, and Add a session goes to Settings', async () => {
+test('with no subjects the timer says how to add one, Start is off, the Subjects card is gone, and Add a session opens a new subject', async () => {
   await open({ subjects: [], sessions: [] })
   expect(q('.timer-card')?.textContent).toContain('Add a subject in Settings to start tracking.')
   expect(qa('.timer-card .chip')).toHaveLength(0)
   expect(timerButton('Start').disabled).toBe(true)
   expect(q('.subjects-card')).toBeNull()
   await click(button('Add a session')!)
-  expect(window.location.pathname).toBe('/settings')
+  expect(q('[role="dialog"] h2')?.textContent).toBe('New subject')
+  expect(window.location.pathname).toBe('/')
 })
 
 /* ---------- Exams and coursework ---------- */

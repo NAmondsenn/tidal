@@ -2,12 +2,13 @@ import { useEffect, useRef, useState } from 'react'
 import { api } from '../lib/api'
 import { fmtClock } from '../lib/dates'
 import { redirect, usePath, type Path } from '../lib/router'
-import { elapsedSecs, sessionEnded, startLiveUpdates, timer as timerAction, useApp, useNow } from '../lib/store'
+import { elapsedSecs, sessionEnded, showToast, startLiveUpdates, timer as timerAction, useApp, useNow } from '../lib/store'
 import { applyAppearance } from '../lib/theme'
 import type { AdminAccountsReply, StudyState } from '../lib/types'
 import { Header } from './Header'
 import { PageHead, ShellContext } from './PageHead'
 import { Exams } from '../pages/Exams'
+import { Settings, takeGoogleReturn } from '../pages/Settings'
 import { Stats } from '../pages/Stats'
 import { Summary } from '../pages/Summary'
 import { TabBar } from './TabBar'
@@ -94,6 +95,14 @@ export function Shell() {
     if (raw !== shown) redirect(shown)
   }, [shown, path])
 
+  // Back from linking Google (?google=...): its message, once, on Settings, where the link was pressed.
+  useEffect(() => {
+    const message = takeGoogleReturn()
+    if (message === null) return
+    showToast(message)
+    redirect('/settings')
+  }, [])
+
   const first = useRef(true)
   useEffect(() => {
     if (first.current) first.current = false
@@ -114,7 +123,9 @@ export function Shell() {
       <div className={phone ? 'shell is-phone' : 'shell'}>
         <DocumentTitle />
         {!phone && <Header user={user} waiting={waiting} />}
-        <main className="page">{shown === '/' ? <Summary /> : shown === '/stats' ? <Stats /> : shown === '/exams' ? <Exams /> : <PageHead title={TITLES[shown]} />}</main>
+        <main className="page">
+          {shown === '/' ? <Summary /> : shown === '/stats' ? <Stats /> : shown === '/exams' ? <Exams /> : shown === '/settings' ? <Settings /> : <PageHead title={TITLES[shown]} />}
+        </main>
         {phone && <TabBar />}
       </div>
     </ShellContext.Provider>

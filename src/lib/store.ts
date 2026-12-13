@@ -62,6 +62,11 @@ export function useApp(): AppState {
   return useSyncExternalStore(subscribe, () => state)
 }
 
+/** The store's state as it is now, for code that runs after a change (not while rendering: use useApp there). */
+export function currentState(): AppState {
+  return state
+}
+
 /** Back to a fresh store. For tests only. */
 export function resetStoreForTests(): void {
   bootRun++
@@ -233,6 +238,17 @@ export async function signOut(): Promise<void> {
     }
   }
   goSignedOut(null)
+}
+
+/** Takes in the account as an account route answered it ({user}), so the menu and Settings show the change at once. */
+export function setUser(user: User): void {
+  if (state.phase === 'ready' && state.user?.id === user.id) set({ user })
+}
+
+/** The account was deleted (the server has cleared the sign-in): to the front page, saying so. */
+export function accountDeleted(): void {
+  goSignedOut(null)
+  showToast('Your account has been deleted.')
 }
 
 /** Seconds on the timer as of `now`: what it had counted when the state arrived, plus the time since unless paused. */

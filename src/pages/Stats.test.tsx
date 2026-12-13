@@ -294,10 +294,11 @@ test('Add session on a day opens the sheet on that day', async () => {
   expect((sheet.querySelector('input[type="date"]') as HTMLInputElement).value).toBe('2026-12-08')
 })
 
-test('with no kept subject, Add session goes to Settings', async () => {
+test('with no kept subject, Add session opens a new subject', async () => {
   await open({ subjects: subjects.map((s) => ({ ...s, deletedAt: 1 })) })
   await click(button('Add session')!)
-  expect(window.location.pathname).toBe('/settings')
+  expect(q('[role="dialog"] h2')?.textContent).toBe('New subject')
+  expect(window.location.pathname).toBe('/stats')
 })
 
 /* ---------- Deleting a session ---------- */

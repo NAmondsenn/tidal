@@ -11,6 +11,7 @@ import { fmtLongDate, weekStart } from '../lib/dates'
 import { navigate } from '../lib/router'
 import { goalSecs, streak, todaySecs, totalSecs, week, weeksActive } from '../lib/stats'
 import { useApp, useNow } from '../lib/store'
+import { ExamSheet } from '../sheets/ExamSheet'
 import { SessionSheet } from '../sheets/SessionSheet'
 import { WeekSheet } from '../sheets/WeekSheet'
 
@@ -22,7 +23,7 @@ import { WeekSheet } from '../sheets/WeekSheet'
 export function Summary() {
   const { study } = useApp()
   const now = useNow()
-  const [sheet, setSheet] = useState<'week' | 'session' | null>(null)
+  const [sheet, setSheet] = useState<'week' | 'session' | { exam: string } | null>(null)
   if (!study) return null
 
   const monday = weekStart(now)
@@ -41,11 +42,12 @@ export function Summary() {
         <TodayCard todaySecs={todaySecs(study, now)} goalSecs={goal} showStatus />
         <WeekStrip days={thisWeek.days} goalSecs={goal} todayIndex={(new Date(now).getDay() + 6) % 7} onReview={() => setSheet('week')} />
         <TotalsCard totalSecs={totalSecs(study, now)} streakDays={streak(study, now)} weeksActive={weeksActive(study, now)} />
-        <ExamsCard exams={study.exams} subjects={study.subjects} />
+        <ExamsCard exams={study.exams} subjects={study.subjects} onOpen={(e) => setSheet({ exam: e.id })} />
         <SubjectsCard study={study} now={now} />
       </div>
       {sheet === 'week' && <WeekSheet weekStart={monday} onClose={close} />}
       {sheet === 'session' && <SessionSheet onClose={close} />}
+      {typeof sheet === 'object' && sheet && <ExamSheet examId={sheet.exam} onClose={close} />}
     </>
   )
 }

@@ -84,6 +84,16 @@ const shortDateParts = parts({ day: 'numeric', month: 'short' })
 const monthParts = parts({ month: 'long', year: 'numeric' })
 const whenParts = parts({ weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
 
+/** The local time a date (YYYY-MM-DD) and a time (HH:MM) name, or null when they name none (a day that is not, a time the clocks skip). */
+export function localTime(date: string, time: string): number | null {
+  const [y, mo, d] = date.split('-').map(Number)
+  const [h, mi] = time.split(':').map(Number)
+  if (![y, mo, d, h, mi].every(Number.isInteger)) return null
+  const when = new Date(y, mo - 1, d, h, mi)
+  const same = when.getFullYear() === y && when.getMonth() === mo - 1 && when.getDate() === d && when.getHours() === h && when.getMinutes() === mi
+  return same ? when.getTime() : null
+}
+
 /** Sunday 13 December */
 export function fmtLongDate(ms: number): string {
   const p = longDateParts(ms)

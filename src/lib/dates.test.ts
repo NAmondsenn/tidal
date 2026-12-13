@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest'
 import {
   addDays, countdown, dayKey, fmtClock, fmtGoal, fmtLongDate, fmtMonth, fmtShort, fmtShortDate, fmtWeekRange, fmtWhen,
-  parseDayKey, weekStart,
+  localTime, parseDayKey, weekStart,
 } from './dates'
 import type { Exam } from './types'
 
@@ -192,4 +192,11 @@ describe('countdown', () => {
     expect(countdown(exam({ at: at(2026, 12, 13, 10, 45) }), now)).toEqual({ text: 'in 45 min', soon: true })
     expect(countdown(exam({ at: now + 20_000 }), now)).toEqual({ text: 'in 1 min', soon: true })
   })
+})
+
+test('localTime is the local time a date and a time name, or null when they name none', () => {
+  expect(localTime('2026-12-13', '14:05')).toBe(at(2026, 12, 13, 14, 5))
+  expect(localTime('2026-02-30', '09:00')).toBeNull() // no such day
+  expect(localTime('2026-03-29', '01:30')).toBeNull() // the clocks skip it in London
+  expect(localTime('', '09:00')).toBeNull()
 })

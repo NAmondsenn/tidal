@@ -108,7 +108,7 @@ test('a click on a navigation link goes there without reloading and moves the hi
   await act(async () => exams.click())
   expect(window.location.pathname).toBe('/exams')
   expect(host.querySelector('.topnav a[aria-current="page"]')?.textContent).toBe('Exams')
-  expect(host.querySelector('h1')?.textContent).toBe('Exams')
+  expect(host.querySelector('h1')?.textContent).toBe('Exams and coursework')
 })
 
 test('an unknown path goes to the Summary, and so does the admin page for someone who is not the admin', async () => {

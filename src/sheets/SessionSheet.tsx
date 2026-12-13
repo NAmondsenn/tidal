@@ -1,6 +1,6 @@
 import { useId, useRef, useState, type KeyboardEvent, type RefObject } from 'react'
 import { Sheet } from '../components/Sheet'
-import { dayKey } from '../lib/dates'
+import { dayKey, localTime } from '../lib/dates'
 import { mutate, showToast, useApp } from '../lib/store'
 
 interface Draft {
@@ -26,16 +26,6 @@ function startingDraft(subjectId: string, day: string | undefined, now: number):
   start.setMinutes(Math.floor(start.getMinutes() / 5) * 5, 0, 0)
   const length = Math.max(1, Math.min(60, Math.floor((now - start.getTime()) / 60_000)))
   return { subjectId, date: today, start: `${pad(start.getHours())}:${pad(start.getMinutes())}`, hours: String(Math.floor(length / 60)), mins: String(length % 60) }
-}
-
-/** The local time a date (YYYY-MM-DD) and a time (HH:MM) name, or null when they name none (a day that is not, a time the clocks skip). */
-function localTime(date: string, time: string): number | null {
-  const [y, mo, d] = date.split('-').map(Number)
-  const [h, mi] = time.split(':').map(Number)
-  if (![y, mo, d, h, mi].every(Number.isInteger)) return null
-  const when = new Date(y, mo - 1, d, h, mi)
-  const same = when.getFullYear() === y && when.getMonth() === mo - 1 && when.getDate() === d && when.getHours() === h && when.getMinutes() === mi
-  return same ? when.getTime() : null
 }
 
 /**

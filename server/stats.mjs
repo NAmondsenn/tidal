@@ -24,9 +24,14 @@ const formatters = new Map()
 // The furthest a date can be from 1970, either way, in milliseconds.
 const MAX_TIME = 8.64e15
 
-// Whether a session can be counted: its length is a number and its start a time a date can hold. Tidal only ever saves such
-// sessions, but one in an older tidal.json might not be, and the preview must not fail, or turn its sums into text, for it.
-const countable = (session) => Number.isFinite(session.duration) && Number.isFinite(session.startTime) && Math.abs(session.startTime) <= MAX_TIME
+// Whether a session can be counted: it is an object, its length is a number and its start a time a date can hold. Tidal only
+// ever saves such sessions, but one in an older tidal.json might not be, and the preview must not fail, or turn its sums into
+// text, for it.
+const countable = (session) => typeof session === 'object' && session !== null
+  && Number.isFinite(session.duration) && Number.isFinite(session.startTime) && Math.abs(session.startTime) <= MAX_TIME
+// Whether a day's year has four digits, 1000 to 9999. The steps from day to day read a day back as a date, which can't be
+// done for a day written with a year of any other length.
+const fourDigitYear = (key) => /^[1-9]\d{3}-/.test(key)
 
 /** The calendar day that `ms` (milliseconds since 1970) falls on in `timeZone`, as YYYY-MM-DD. */
 export function dayKey(ms, timeZone) {
@@ -55,7 +60,8 @@ function mondayOf(key) {
 
 /**
  * The preview of a state at time `now`. A timer that is running is not counted; its time counts once it stops and becomes a
- * session. A session whose start or length is not a number is left out (see countable). The state is only read.
+ * session. A session that is not an object, whose start or length is not a number, or whose day falls outside the years
+ * 1000 to 9999 is left out (see countable and fourDigitYear). The state is only read.
  * @param {object} s  the state (State in study.mjs)
  * @param {number} now  milliseconds since 1970
  * @param {string} timeZone
@@ -69,6 +75,7 @@ export function previewSummary(s, now, timeZone) {
   for (const session of s.sessions) {
     if (!countable(session)) continue
     const day = dayKey(session.startTime, timeZone)
+    if (!fourDigitYear(day)) continue
     perDay.set(day, (perDay.get(day) ?? 0) + session.duration)
     totalSecs += session.duration
   }

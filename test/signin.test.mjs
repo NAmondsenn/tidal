@@ -95,12 +95,19 @@ test('the first start needs TIDAL_PASSWORD to be a password of 8 to 200 characte
 })
 
 test('a tidal.json that is not JSON, or not an object, stops the first start with the reason, and nothing is made', async () => {
-  for (const [what, text] of [['cut short', '{"subjects": ['], ['empty', ''], ['an array', '[]'], ['null', 'null'], ['a string', '"subjects"']]) {
+  const NOT_JSON = "Could not read tidal.json: it isn't valid JSON; nothing was imported."
+  const NOT_AN_OBJECT = 'Could not read tidal.json: it is not a JSON object; nothing was imported.'
+  for (const [what, text, reason] of [
+    ['cut short', '{"subjects": [', NOT_JSON], ['empty', '', NOT_JSON], ['with a stray word', '{"subjects": [Secret-Maths-7]}', NOT_JSON],
+    ['an array', '[]', NOT_AN_OBJECT], ['null', 'null', NOT_AN_OBJECT], ['a string', '"subjects"', NOT_AN_OBJECT],
+  ]) {
     const data = fs.mkdtempSync(path.join(os.tmpdir(), 'tidal-test-'))
     try {
       fs.writeFileSync(path.join(data, 'tidal.json'), text)
       await assert.rejects(startServer({ env: { TIDAL_DATA: data } }), (err) => {
-        assert.match(err.message, /Could not read tidal\.json: [^\n]+; nothing was imported\./, what)
+        assert.ok(err.message.includes(reason), `${what}: ${err.message}`)
+        // The reason is Tidal's own words: nothing from the file is quoted in the log.
+        assert.doesNotMatch(err.message, /Secret|subjects|Unexpected/, `${what}: nothing from the file`)
         assert.doesNotMatch(err.message, /^\s+at /m, `${what}: with no stack`)
         return true
       })

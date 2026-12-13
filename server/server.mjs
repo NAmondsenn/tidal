@@ -8,16 +8,16 @@
  * the admin approves them, each new account sending the admin's phone a notification through ntfy (notify.mjs); the
  * admin's own routes (/api/admin) approve and decline them, reset passwords, delete accounts and set the account limit.
  * Each person (a declined one aside) can change their own name, email address and password, take Google off, or delete
- * their account (/api/me). What could take an account over needs more than the sign-in that asks: a first password needs a
- * Google sign-in that has only just begun, taking Google off needs the current password, and a link to Google needs a recent
- * sign-in.
- * Wrong passwords lock an address or a username out for a while (a wrong current password when changing a password too),
- * sign-ups are limited per address (those with Google are not) and stop at the account limit, and starts of a sign-in with
- * Google are limited per address too. The first start makes the admin's account and gives it the data the earlier Tidal
- * kept in tidal.json. Visitors who aren't signed in see the admin's numbers (today, this week, the streak and the total,
- * nothing private) from /api/preview (worked out in stats.mjs). Notes (notebooks) and GetFlashed (top-level decks) keep
- * their own lists in step with the admin's subjects through /internal/reconcile; GetFlashed does the same for exams through
- * /internal/exams/flashcards.
+ * their account (/api/me). What could take an account over or end it needs more than the sign-in that asks: a first password,
+ * and deleting an account that has no password, need a Google sign-in that has only just begun; taking Google off, and
+ * deleting an account that has a password, need the current password; and a link to Google needs a recent sign-in.
+ * Wrong passwords lock an address or a username out for a while (a wrong current password too), sign-ups are limited per
+ * address (those with Google are not) and stop at the account limit, and starts of a sign-in with Google are limited per
+ * address too. The first start makes the admin's account and gives it the data the earlier Tidal kept in tidal.json.
+ * Visitors who aren't signed in see the admin's numbers (today, this week, the streak and the total, nothing private) from
+ * /api/preview (worked out in stats.mjs), and the page asks /api/auth-options whether to offer Google. Notes (notebooks) and
+ * GetFlashed (top-level decks) keep their own lists in step with the admin's subjects through /internal/reconcile; GetFlashed
+ * does the same for exams through /internal/exams/flashcards.
  *
  * No dependencies beyond Node 22.13+. The settings are environment variables, listed in config.mjs. The data is one
  * SQLite file, tidal.db, in TIDAL_DATA; tidal.json is read on the first start and never written, and auth.json is left
@@ -133,7 +133,8 @@ function readEarlierData() {
     data = JSON.parse(fs.readFileSync(path.join(config.dataDir, 'tidal.json'), 'utf8'))
   } catch (err) {
     if (err.code === 'ENOENT') return null
-    stopFirstStart(err.message)
+    // JSON.parse's own words quote the file, so what was wrong with it is told in Tidal's.
+    stopFirstStart(err instanceof SyntaxError ? "it isn't valid JSON" : err.message)
   }
   if (data === null || typeof data !== 'object' || Array.isArray(data)) stopFirstStart('it is not a JSON object')
   return data
@@ -270,6 +271,8 @@ async function login(req, res) {
 /* ---------- Signing in with Google ---------- */
 
 const FLOW_COOKIE = 'tidal_g'
+// The flow cookie goes back only to Google's two routes: the callback is the one that reads it.
+const FLOW_PATH = '/auth/google/'
 // What signs the flow cookie: the secret the first start made.
 const cookieSecret = getSetting(db, 'cookie_secret')
 const redirectUri = `${config.publicUrl}/auth/google/callback`
@@ -321,7 +324,7 @@ function googleStart(req, res) {
   const { verifier, challenge } = newPkce()
   const state = crypto.randomBytes(32).toString('base64url'), nonce = crypto.randomBytes(32).toString('base64url')
   const flow = signFlow(cookieSecret, { state, verifier, nonce, link, exp: now + flowMs })
-  redirect(res, startUrl(config.google, { redirectUri, state, challenge, nonce }), [setCookie(req, FLOW_COOKIE, flow, Math.ceil(flowMs / 1000))])
+  redirect(res, startUrl(config.google, { redirectUri, state, challenge, nonce }), [setCookie(req, FLOW_COOKIE, flow, Math.ceil(flowMs / 1000), FLOW_PATH)])
 }
 
 /**
@@ -361,7 +364,7 @@ function linkGoogle(req, linkId, { sub, email, emailVerified }, now) {
 async function googleCallback(req, res) {
   const address = addressOf(req)
   const params = new URL(req.url, 'http://tidal').searchParams
-  const cookies = [setCookie(req, FLOW_COOKIE, '', 0)]
+  const cookies = [setCookie(req, FLOW_COOKIE, '', 0, FLOW_PATH)]
   let linking = false
   try {
     const value = cookieValue(req, FLOW_COOKIE)
@@ -439,6 +442,12 @@ function preview(req, res) {
   send(res, 200, { preview: previewCache.preview, generatedAt: now })
 }
 
+/** Whether the page should offer Google sign-in: only when it is set up. Asked before anyone signs in. */
+function authOptions(req, res) {
+  if (req.method !== 'GET') return send(res, 405, { error: 'Method not allowed.' }, { Allow: 'GET' })
+  send(res, 200, { google: Boolean(config.google) })
+}
+
 async function api(req, res, route) {
   const method = req.method
   if (method !== 'GET' && !String(req.headers['content-type'] ?? '').startsWith('application/json')) {
@@ -447,6 +456,7 @@ async function api(req, res, route) {
   if (route === '/signup' && method === 'POST') return signup(req, res)
   if (route === '/login' && method === 'POST') return login(req, res)
   if (route === '/preview') return preview(req, res)
+  if (route === '/auth-options') return authOptions(req, res)
 
   // Who is signed in is read from the database on every request, so a change of status counts at once.
   const token = cookieValue(req, COOKIE)
@@ -458,7 +468,7 @@ async function api(req, res, route) {
   // The person's own account: open to a waiting account as well as an approved one, as /me is, but each of these refuses a
   // declined one (refuseDeclined).
   if (route === '/me' && method === 'PATCH') return changeOwnAccount(req, res, token, user)
-  if (route === '/me' && method === 'DELETE') return deleteOwnAccount(req, res, user)
+  if (route === '/me' && method === 'DELETE') return deleteOwnAccount(req, res, token, user)
   if (route === '/me/google' && method === 'DELETE') return unlinkGoogle(req, res, token, user)
   if (route === '/logout' && method === 'POST') {
     endSession(db, token)
@@ -540,7 +550,8 @@ function refuseDeclined(user) {
 }
 
 /**
- * The check of the current password for a change to how the account is signed in to: a new password, or taking Google off.
+ * The check of the current password for a change to how the account is signed in to (a new password, or taking Google off),
+ * and for deleting the account.
  * `hash` is the account's password hash, read in the same step; none (null) means nothing to prove, and then nothing is
  * counted. The check counts against the address's and the username's lockouts just as a sign-in does (see login), so a stolen
  * sign-in can't guess the password here: the waits are checked (429) and this attempt is counted, both before the password
@@ -619,16 +630,28 @@ async function changeOwnAccount(req, res, token, user) {
 }
 
 /**
- * Deletes the signed-in account once its username has been typed to confirm, in any case, as at sign-in. Its data and its
- * sign-ins go with it, as when the admin deletes it. The admin's account is refused by removeAccount whatever is typed, so
- * the admin is not asked to type anything first.
+ * Deletes the signed-in account once its username has been typed to confirm, in any case, as at sign-in, and it has been
+ * proved, as for a new password: with the current password (see proveCurrentPassword), or for an account with no password,
+ * which signs in with Google alone, by a sign-in that began through Google less than ten minutes ago. So a stolen sign-in,
+ * which can read the username, can't end the account. Its data and its sign-ins go with it, as when the admin deletes it.
+ * The admin's account is refused before anything is checked, as deleteUser would refuse it, so the admin is not asked for
+ * anything first and no guess is counted.
+ *
+ * As with changeOwnAccount, what can be checked without the hash comes first, so a refusal there counts no guess, and once
+ * the check is over the hash is read again: the password counts only while the account still has the hash it was checked against.
  */
-async function deleteOwnAccount(req, res, user) {
+async function deleteOwnAccount(req, res, token, user) {
   refuseDeclined(user)
+  if (user.role === 'admin') fail(403, "The admin account can't be deleted.")
   const body = (await readJson(req, 10_000)) ?? {}
   const typed = normaliseUsername(body.confirm)?.key
-  if (user.role !== 'admin' && typed !== normaliseUsername(user.username).key) fail(400, 'Type your username to confirm.')
+  if (typed !== normaliseUsername(user.username).key) fail(400, 'Type your username to confirm.')
+  const before = passwordHashOf(db, user.id)
+  if (before === null && !signedInRecently(db, token, Date.now(), 'google')) fail(403, 'Sign in with Google again to delete your account.')
+  const forgive = await proveCurrentPassword(req, user, before, body.currentPassword)
+  if (passwordHashOf(db, user.id) !== before) fail(409, PASSWORD_CHANGED)
   removeAccount(user.id)
+  forgive()
   send(res, 200, { ok: true }, { 'Set-Cookie': setCookie(req, COOKIE, '', 0) })
 }
 

@@ -22,7 +22,7 @@ Every account has its own subjects, sessions, exams, settings and timer. A devic
 
 ## Accounts
 
-People sign up with a username and a password, or with Google (see "Google sign-in"), and every new account waits until the admin approves it. The page so far has the sign-in form (username and password) and a waiting message. The rest of this section is in the server already, through the routes named here, and the page does not show it yet.
+People sign up with a username and a password, or with Google (see "Google sign-in"), and every new account waits until the admin approves it. On the page this is the front page (Sign in and Create an account), the waiting and declined cards, the account part of Settings and the admin panel.
 
 ### Signing up and signing in
 
@@ -31,17 +31,17 @@ People sign up with a username and a password, or with Google (see "Google sign-
 - **Declined**: a declined account can't sign in or use its data (`This account was not approved.`). It is kept, so the same username or Google account can't sign up again, and only the admin can delete it.
 - **The account limit**: 100 accounts that are waiting or approved, the admin's included. The admin can change it, from 1 to 1000. At the limit, sign-ups answer `Sign-ups are closed for now.`
 - **Staying signed in**: signing in (`POST /api/login`) sets the cookie `tidal`, which scripts can't read (`HttpOnly`, `SameSite=Lax`, and `Secure` behind HTTPS). It lasts 90 days from the last use.
-- **Wrong passwords**: from the fifth wrong one in 15 minutes from one address, or the tenth in a day for one username, a sign-in has to wait a minute, and each wrong one after that doubles the wait, up to an hour. Checking the current password, when you change your password or take Google off, counts the same way. The waits are kept in memory, so a restart ends them. Sign-ups are limited to five an hour from one address (those with Google are not), and starting a sign-in with Google to 30 in 15 minutes. Each limit for an address counts an IPv6 address by its /64, the block one home is usually given.
+- **Wrong passwords**: from the fifth wrong one in 15 minutes from one address, or the tenth in a day for one username, a sign-in has to wait a minute, and each wrong one after that doubles the wait, up to an hour. Checking the current password, when you change your password, take Google off or delete your account, counts the same way. The waits are kept in memory, so a restart ends them. Sign-ups are limited to five an hour from one address (those with Google are not), and starting a sign-in with Google to 30 in 15 minutes. Each limit for an address counts an IPv6 address by its /64, the block one home is usually given.
 
 ### The admin
 
-The admin is the account the first start makes (see "First start"). The admin panel is the routes under `/api/admin/`, for the admin only:
+The admin is the account the first start makes (see "First start"). The admin panel is these routes, for the admin only:
 
-- the list of accounts, the admin first: each one's status, how it signs in (password, Google or both), when it was made and last used, and how long it has studied
-- approve or decline an account (a declined one can be approved later)
-- reset a password: it gives a temporary password, shown once in the reply, and signs that account out everywhere. The person can sign in with it straight away.
-- delete an account, with its data and its sign-ins
-- the account limit, and a switch for whether the admin's hand-added sessions count towards island progress (on to begin with; it is saved, and nothing uses it yet)
+- `GET /api/admin/accounts`: the list of accounts, the admin first: each one's status, how it signs in (password, Google or both), when it was made and last used, and how long it has studied, with the account limit
+- `POST /api/admin/accounts/<id>/approve` and `/decline`: approve or decline an account (a declined one can be approved later)
+- `POST /api/admin/accounts/<id>/reset-password`: gives a temporary password, shown once in the reply, and signs that account out everywhere. The person can sign in with it straight away.
+- `DELETE /api/admin/accounts/<id>`: deletes an account, with its data and its sign-ins
+- `GET` and `PATCH /api/admin/config`: the account limit (`accountLimit`), and a switch for whether the admin's hand-added sessions count towards island progress (`adminHandAddedCount`; on to begin with; it is saved, and nothing uses it yet)
 
 The admin's own account can't be approved, declined, reset or deleted there. Its password is changed through its own account (`PATCH /api/me`), or with `tidal-set-password` if it is forgotten.
 
@@ -55,12 +55,12 @@ Anyone signed in, waiting or approved, can look after their own account (`/api/m
 
 - change the display name, and the email address (up to 200 characters; blank removes it)
 - change the password, with the current one. That signs the account's other devices out; this one stays signed in.
-- delete the account, by typing its username to confirm. Its data and sign-ins go with it. The admin's account can't be deleted.
+- delete the account (`DELETE /api/me`), by typing its username to confirm and giving the current password. Its data and sign-ins go with it. The admin's account can't be deleted.
 - link a Google account (`/auth/google/start?link=1`), or take it off (`DELETE /api/me/google`)
 
 So that a stolen sign-in can't take an account over:
 
-- a first password, for an account that signs in with Google alone, needs a Google sign-in from the last 10 minutes
+- a first password, for an account that signs in with Google alone, needs a Google sign-in from the last 10 minutes, and so does deleting such an account
 - linking Google needs a sign-in (by password or by Google) from the last 10 minutes, and an account holds one Google account only
 - taking Google off needs the current password, so the account has to have a password first. It signs the other devices out too.
 - a declined account can't change or delete itself. The admin can still delete it.
@@ -78,7 +78,8 @@ It is off until it is set up. In the Google Cloud console, make an OAuth client 
   - `/?google=failed`: a link was refused or went wrong.
   - `/?google=stale`: a link asked for from a sign-in more than 10 minutes old, straight away and without going to Google.
 - A Google account Tidal hasn't seen always gets a new waiting account, never an existing one matched by email address. Its username comes from the start of its email address (with digits added if that is taken) and its display name from its Google name. Its email address is kept only when Google says it has checked it.
-- A sign-in with Google has to be finished within 10 minutes (`TIDAL_GOOGLE_FLOW_MS`).
+- A sign-in with Google has to be finished within 10 minutes (`TIDAL_GOOGLE_FLOW_MS`). Meanwhile it is kept in the cookie `tidal_g`, which goes back only to `/auth/google/`.
+- `GET /api/auth-options` tells the page, with no sign-in, whether to offer Google: `{ "google": true }` once it is set up.
 
 ### Sign-up notifications
 
@@ -225,7 +226,9 @@ systemctl stop tidal
 /opt/node24/bin/node /opt/tidal/deploy/export-tidal-json.mjs
 ```
 
-The export writes the admin's data from `tidal.db` to `/var/lib/tidal/tidal.json`, the file the old Tidal keeps its data in, and keeps the `tidal.json` that was there as `tidal.json.before-export`. Run it only while Tidal is stopped. Only the admin's data goes, since the old Tidal has one account. Then put the old code back with the rollback command `./deploy.sh tidal` printed, and `systemctl start tidal`. The old Tidal needs `TIDAL_PASSWORD` in `/etc/tidal.env`.
+The export writes the admin's data from `tidal.db` to `/var/lib/tidal/tidal.json`, the file the old Tidal keeps its data in, and keeps the `tidal.json` that was there as `tidal.json.before-export-<date>-<time>`, a new one each time. Run it only while Tidal is stopped. Only the admin's data goes, since the old Tidal has one account. Then put the old code back with the rollback command that the switch-over's `./deploy.sh tidal` printed (a later deploy's only goes back to that deploy), or, once that backup is gone (`deploy.sh` keeps the newest 10), by deploying the old Tidal, commit `692970c`. Then `systemctl start tidal`. The old Tidal needs `TIDAL_PASSWORD` in `/etc/tidal.env`.
+
+An export that is not followed by a switch back leaves a `tidal.json` newer than the import, so every start then warns `tidal.json changed after it was imported`. Move `tidal.json` out of `/var/lib/tidal` to stop it.
 
 To go forward again, first move `tidal.db`, `tidal.db-wal` and `tidal.db-shm` aside, into a folder of their own, then update and restart as usual. The next start is a first start again: it imports `tidal.json`, with what the old Tidal saved meanwhile, and makes the admin account with `TIDAL_PASSWORD`. Accounts made since the switch-over are lost (they stay in the `tidal.db` you moved), and every device signs in again. If `tidal.db` is left where it is, Tidal carries on from it and does not import `tidal.json` again; the log then says `tidal.json changed after it was imported`.
 

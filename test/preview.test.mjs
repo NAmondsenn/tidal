@@ -131,6 +131,21 @@ test('a session whose start or length is not a number is left out, and the sums 
   assert.equal(p.totalSecs, 900); assert.equal(p.todaySecs, 900); assert.deepEqual(p.week.days, [0, 0, 900, 0, 0, 0, 0])
   assert.equal(p.week.goalDays, 1); assert.equal(p.streakDays, 1); assert.equal(p.weeksActive, 1)
 })
+test('a session that is not an object, or whose start falls outside the years 1000 to 9999, is left out', () => {
+  const now = Date.UTC(2026, 11, 9, 12)   // Wednesday 9 December, noon
+  const nine = Date.UTC(2026, 11, 9, 9)
+  const s = stateWith([[nine, 900]], 15)
+  // A time in `year` (any year, even one below 100, which Date.UTC would take for 1900 onwards), on 1 June at noon UTC.
+  const inYear = (year) => new Date(Date.UTC(2000, 5, 1, 12)).setUTCFullYear(year)
+  const session = (id, startTime) => ({ id, subjectId: 'x', startTime, endTime: startTime + 900_000, duration: 900, source: null, detail: null })
+  s.sessions.push(null, undefined, 'a session', 900, true, [nine, 900])
+  for (const year of [999, 10000, 0, -5, 275000]) s.sessions.push(session(`year${year}`, inYear(year)))
+  // The first and last years that are counted.
+  s.sessions.push(session('year1000', inYear(1000)), session('year9999', inYear(9999)))
+  const p = previewSummary(s, now, 'Europe/London')
+  assert.equal(p.totalSecs, 900 * 3); assert.equal(p.todaySecs, 900); assert.deepEqual(p.week.days, [0, 0, 900, 0, 0, 0, 0])
+  assert.equal(p.week.goalDays, 1); assert.equal(p.streakDays, 1); assert.equal(p.weeksActive, 3)
+})
 test('with no sessions this week is the only week, and there is no streak', () => {
   const p = previewSummary(emptyState(0), Date.UTC(2026, 11, 9, 12), 'Europe/London')
   assert.equal(p.weeksActive, 1); assert.equal(p.streakDays, 0)
@@ -173,6 +188,15 @@ test("anyone can read the admin's numbers, the reply is marked uncacheable, and 
 
   assert.equal(t.readStateText(), saved, 'nothing is saved')
   assert.equal(JSON.stringify((await t.api('GET', '/state')).body), shown, 'nothing changes in memory')
+})
+test('an imported session the preview cannot count is skipped, not a fault', async () => {
+  // Only an older tidal.json could hold these: Tidal itself never saves them.
+  const nine = Date.UTC(2026, 11, 9, 9)
+  const session = (id, startTime) => ({ id, subjectId: 's1', startTime, endTime: startTime + 600_000, duration: 600, source: null, detail: null })
+  const sessions = [session('good', nine), null, 'a session', session('far', new Date(nine).setUTCFullYear(10000)), session('early', new Date(nine).setUTCFullYear(999))]
+  t = await startServer({ seed: { subjects: [{ id: 's1', name: 'Maths', color: '#007aff', createdAt: 1, updatedAt: 1, deletedAt: null }], sessions } })
+  const res = await fetch(`${t.base}/api/preview`)
+  assert.equal(res.status, 200); assert.equal((await res.json()).preview.totalSecs, 600)
 })
 test('only GET is answered', async () => {
   t = await startServer()

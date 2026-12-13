@@ -225,6 +225,17 @@ test('without the Google settings, both Google addresses are not found', async (
   }
 })
 
+test('without the Google settings, the page is told Google sign-in is off', async () => {
+  const plain = await startServer()
+  try {
+    const res = await fetch(`${plain.base}/api/auth-options`)   // no sign-in cookie
+    assert.equal(res.status, 200); assert.equal(res.headers.get('cache-control'), 'no-store')
+    assert.deepEqual(await res.json(), { google: false })
+  } finally {
+    await plain.stop()
+  }
+})
+
 /* ---------- Signing in with Google ---------- */
 
 describe('signing in with Google', () => {
@@ -265,7 +276,7 @@ describe('signing in with Google', () => {
     const query = new URLSearchParams(Object.entries({ code, state }).filter(([, value]) => value !== null))
     const res = await fetch(`${tidal.base}/auth/google/callback?${query}`, { redirect: 'manual', headers: cookie ? { Cookie: cookie } : {} })
     assert.equal(res.status, 302)
-    assert.equal(res.headers.getSetCookie().find((c) => c.startsWith('tidal_g=')), 'tidal_g=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0', 'the flow cookie is cleared')
+    assert.equal(res.headers.getSetCookie().find((c) => c.startsWith('tidal_g=')), 'tidal_g=; Path=/auth/google/; HttpOnly; SameSite=Lax; Max-Age=0', 'the flow cookie is cleared')
     return { location: res.headers.get('location'), cookie: cookieNamed(res, 'tidal') }
   }
 
@@ -330,7 +341,7 @@ describe('signing in with Google', () => {
     const sent = Object.fromEntries(to.searchParams)
     assert.equal(sent.client_id, CLIENT_ID); assert.equal(sent.redirect_uri, REDIRECT_URI); assert.equal(sent.code_challenge_method, 'S256')
     const [flowCookie] = res.headers.getSetCookie()
-    assert.match(flowCookie, /^tidal_g=[\w-]+\.[\w-]+; Path=\/; HttpOnly; SameSite=Lax; Max-Age=600$/)
+    assert.match(flowCookie, /^tidal_g=[\w-]+\.[\w-]+; Path=\/auth\/google\/; HttpOnly; SameSite=Lax; Max-Age=600$/)
     const flow = readFlow(cookieSecret(t), flowCookie.split(';')[0].slice('tidal_g='.length), Date.now())
     assert.equal(flow.state, sent.state); assert.equal(flow.nonce, sent.nonce); assert.equal(sha256(flow.verifier), sent.code_challenge)
     assert.equal(flow.link, null); assert.ok(flow.exp > Date.now() + 590_000 && flow.exp <= Date.now() + 600_000, 'ten minutes from now')
@@ -543,6 +554,52 @@ describe('signing in with Google', () => {
     // The one that was refused belongs to nobody, and signs in as a new account of its own.
     const own = await googleFlow({ sub: 'g-two', email: 'two@example.com' })
     assert.equal(own.location, '/'); assert.notEqual((await t.apiAs(own.cookie, 'GET', '/me')).body.user.id, admin.body.user.id)
+  })
+
+  /* ---------- What the page is told ---------- */
+
+  test('with Google set up, the page is told Google sign-in is on, without signing in, and only GET is answered', async () => {
+    const res = await fetch(`${t.base}/api/auth-options`)
+    assert.equal(res.status, 200); assert.equal(res.headers.get('cache-control'), 'no-store')
+    assert.deepEqual(await res.json(), { google: true })
+    assert.deepEqual((await t.api('GET', '/auth-options')).body, { google: true }, 'the same when signed in')
+    const post = await fetch(`${t.base}/api/auth-options`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })
+    assert.equal(post.status, 405); assert.equal(post.headers.get('allow'), 'GET')
+  })
+
+  /* ---------- The flow cookie's path ---------- */
+
+  test("the flow cookie goes only to Google's routes: a browser sends it back to the callback, which reads it, and not to the API", async () => {
+    const started = await fetch(`${t.base}/auth/google/start`, { redirect: 'manual' })
+    const flowCookie = started.headers.getSetCookie().find((c) => c.startsWith('tidal_g='))
+    const cookiePath = flowCookie.split('; ').find((part) => part.startsWith('Path=')).slice('Path='.length)
+    assert.equal(cookiePath, '/auth/google/')
+    // A browser sends a cookie to a path that starts with the cookie's path, when that path ends in a slash (RFC 6265, 5.1.4).
+    const sentTo = (route) => route.startsWith(cookiePath)
+    assert.equal(sentTo(new URL(REDIRECT_URI).pathname), true, 'the callback, where Google sends the browser back')
+    for (const route of ['/', '/api/me', '/api/state', '/auth/google']) assert.equal(sentTo(route), false, route)
+    // And the callback still reads it, through the real start and callback.
+    const done = await googleFlow({ sub: 'g-path', email: 'path@example.com' })
+    assert.equal(done.location, '/'); assert.equal((await t.apiAs(done.cookie, 'GET', '/me')).body.user.hasGoogle, true)
+    const linked = await googleFlow({ sub: 'g-path-link' }, { linkWith: t.cookie })
+    assert.equal(linked.location, '/?google=linked')
+  })
+
+  /* ---------- Deleting an account that signs in with Google alone ---------- */
+
+  test('an account with no password deletes itself only from a Google sign-in less than ten minutes old', async () => {
+    const first = await googleFlow({ sub: 'g-del', email: 'dee@example.com' })   // a new account, which has no password
+    const { user } = (await t.apiAs(first.cookie, 'GET', '/me')).body
+    assert.equal(user.hasPassword, false)
+    backdateSignIn(t, first.cookie, 11 * 60_000)
+    const refused = await t.apiAs(first.cookie, 'DELETE', '/me', { confirm: user.username })
+    assert.equal(refused.status, 403); assert.equal(refused.body.error, 'Sign in with Google again to delete your account.')
+    assert.equal(identities(t).length, 1, 'nothing was deleted')
+    const again = await googleFlow({ sub: 'g-del' })
+    const done = await t.apiAs(again.cookie, 'DELETE', '/me', { confirm: user.username })
+    assert.equal(done.status, 200); assert.deepEqual(done.body, { ok: true })
+    assert.equal(identities(t).length, 0, 'the link went with it')
+    assert.equal((await t.apiAs(first.cookie, 'GET', '/me')).status, 401, 'and every sign-in')
   })
 
   /* ---------- Telling the admin's phone ---------- */

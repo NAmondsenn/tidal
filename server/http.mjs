@@ -67,9 +67,12 @@ export function cookieValue(req, name) {
   return ''
 }
 
-/** A Set-Cookie value for a cookie that scripts can't read, kept for `maxAgeSecs` (0 removes it), and sent only over HTTPS when the site is on HTTPS. */
-export function setCookie(req, name, value, maxAgeSecs) {
-  return `${name}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAgeSecs}${isHttps(req) ? '; Secure' : ''}`
+/**
+ * A Set-Cookie value for a cookie that scripts can't read, kept for `maxAgeSecs` (0 removes it), sent back only to addresses
+ * under `path`, and sent only over HTTPS when the site is on HTTPS. A cookie is removed with the path it was set with.
+ */
+export function setCookie(req, name, value, maxAgeSecs, path = '/') {
+  return `${name}=${value}; Path=${path}; HttpOnly; SameSite=Lax; Max-Age=${maxAgeSecs}${isHttps(req) ? '; Secure' : ''}`
 }
 
 /** The client's address, as Cloudflare passes it on. */

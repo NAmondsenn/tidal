@@ -1,6 +1,6 @@
 # Tidal
 
-A study tracker. It times your study by subject, adds each day and week up against a daily goal, and grows an island for every week you study. It runs in any browser from a small Node server you run yourself, with no build step and no dependencies. Anyone can sign up for an account, and the admin approves each one.
+A study tracker. It times your study by subject, adds each day and week up against a daily goal, and grows an island for every week you study. It runs in any browser. The page is React and TypeScript, built with Vite into `dist/`, and a small Node server you run yourself serves it. The server needs no packages at all. Anyone can sign up for an account, and the admin approves each one.
 
 Tidal is one of three study apps. It holds the master list of subjects and of exams and coursework. Notes (the `notes` repo) and GetFlashed (the `getflashed` repo) keep their folders and decks in step with it, can run its timer, and read its daily goal and Studying? settings. They work on the admin's account.
 
@@ -93,21 +93,37 @@ After that first start `TIDAL_PASSWORD` is not read, so changing it changes noth
 
 ## Run it on this computer
 
-You need Node 22.13 or newer (`package.json` says so under `engines`; Tidal keeps its data in the SQLite that Node has built in from that version). There is nothing to install.
+You need Node 22.13 or newer (`package.json` says so under `engines`; Tidal keeps its data in the SQLite that Node has built in from that version). The server has no dependencies, but the page does: install them and build it once, then start the server.
 
 ```bash
+npm install
+npm run build
 TIDAL_PASSWORD="a test password" npm start
 ```
 
-Then open http://127.0.0.1:8790 and sign in as `nathaniel` with that password. Only the first start reads the password. Data goes to `data/` in this folder, which git ignores (the database is `data/tidal.db`). To try syncing with Notes or GetFlashed, also set `TIDAL_SYNC_KEY` (32 or more characters); without it, syncing is off.
+Then open http://127.0.0.1:8790 and sign in as `nathaniel` with that password. Only the first start reads the password. Without `npm run build` the server has no page to show and answers `The page hasn't been built.` Data goes to `data/` in this folder, which git ignores (the database is `data/tidal.db`). To try syncing with Notes or GetFlashed, also set `TIDAL_SYNC_KEY` (32 or more characters); without it, syncing is off.
+
+## Working on the page
+
+The page is in `src/`, and `public/` holds the files copied into `dist/` as they are (the icon). To change it, run the server in one terminal and Vite's dev server in another:
+
+```bash
+TIDAL_PASSWORD="a test password" npm start
+npm run dev
+```
+
+Then open the address `npm run dev` prints. It reloads as you edit and passes `/api` and `/auth` on to the server at http://localhost:8790. To use a server somewhere else, set `TIDAL_SERVER`, for example `TIDAL_SERVER=http://localhost:9000 npm run dev`.
+
+`npm run build` checks the types with `tsc` and then builds the page into `dist/`, which the server serves (`TIDAL_DIST` moves it).
 
 ## Tests
 
 ```bash
 npm test
+npm run test:server
 ```
 
-runs `test/*.test.mjs` with Node's own test runner, one file at a time. The tests start the real server on a free port with temporary data. On Node 22 each test process prints one warning that SQLite is experimental, which is expected. GitHub runs the same on every push, from `.github/workflows/checks.yml`.
+`npm test` runs the page's tests with Vitest, one file at a time (`TZ=Europe/London`, so days fall as they do for the admin). `npm run test:server` runs `test/*.test.mjs` with Node's own test runner, one file at a time. Those tests start the real server on a free port with temporary data. On Node 22 each test process prints one warning that SQLite is experimental, which is expected. GitHub runs both on every push, and the build, from `.github/workflows/checks.yml`.
 
 ## Settings
 
@@ -133,7 +149,7 @@ The server reads these environment variables. An empty one counts as not set, an
 
 ## Set it up on a server
 
-These steps make Tidal a systemd service in the `websites` container, as root there. They assume the container already has a Cloudflare Tunnel (see `deploy/adding-a-site.md` in the `notes` repo). The files come from a checkout of this repo on the machine you build on; `websites` below is an SSH alias for the container.
+These steps make Tidal a systemd service in the `websites` container, as root there. They assume the container already has a Cloudflare Tunnel (see `deploy/adding-a-site.md` in the `notes` repo). The page is built first, on the machine you build on (`npm ci && npm run build` in a checkout of this repo), and the files come from that checkout; `websites` below is an SSH alias for the container.
 
 ### 1. Node 24 in `/opt/node24`
 
@@ -154,10 +170,11 @@ The checksum line must say `OK` before you unpack.
 useradd --system --home /var/lib/tidal --create-home --shell /usr/sbin/nologin tidal && chmod 700 /var/lib/tidal
 ```
 
-Copy `index.html`, `icon.svg`, `server/`, `deploy/` and `package.json` into `/opt/tidal`. There is no build step. From the checkout:
+Build the page, then copy `dist/` (the built page), `server/`, `deploy/` and `package.json` into `/opt/tidal`. Nothing needs installing on the server: the page is already built. From the checkout:
 
 ```bash
-tar -czf - index.html icon.svg server deploy package.json | ssh websites 'mkdir -p /opt/tidal && tar -xzf - -C /opt/tidal --no-same-owner'
+npm ci && npm run build
+tar -czf - dist server deploy package.json | ssh websites 'mkdir -p /opt/tidal && tar -xzf - -C /opt/tidal --no-same-owner'
 ```
 
 ### 3. The settings file
@@ -212,7 +229,8 @@ Give both the same key, and Tidal's address as they reach it: `TIDAL_URL=http://
 ### Looking after it
 
 - **Back up** `/var/lib/tidal`. `tidal.db` is everything you have recorded: the accounts, their sign-ins, and each account's subjects, sessions, exams, settings and timer. While Tidal runs, its newest changes sit in `tidal.db-wal` beside it, so for a copy by hand stop Tidal first (`tidal.db` is then whole). `tidal.json` and `auth.json` are what the earlier Tidal kept. Tidal never writes or deletes them, so they stay as the copy from before the first start, until an export for switching back writes `tidal.json`.
-- **Update**: on the home server, `./deploy.sh tidal` in the private `study-bench` repo backs up `/opt/tidal`, copies `index.html`, `icon.svg`, `server`, `deploy` and `package.json` across, checks the server file, and prints the restart and rollback commands. It never restarts Tidal, so finish with `systemctl restart tidal`. `./deploy.sh tidal --dry-run` lists what it would copy and changes nothing. The page is read from disk on every request, so a new `index.html` is live as soon as it is copied, before the restart. Neither a hand copy nor `deploy.sh` installs the unit or `tidal-set-password` for you: if either changed, repeat its install line from step 4 (and run `systemctl daemon-reload` after the unit).
+- **Update**: on the home server, `./deploy.sh tidal` in the private `study-bench` repo backs up `/opt/tidal`, copies the files across, checks the server file, and prints the restart and rollback commands. It never restarts Tidal, so finish with `systemctl restart tidal`. `./deploy.sh tidal --dry-run` lists what it would copy and changes nothing. The page is read from disk on every request, so a new `dist/` is live as soon as it is copied, before the restart. Neither a hand copy nor `deploy.sh` installs the unit or `tidal-set-password` for you: if either changed, repeat its install line from step 4 (and run `systemctl daemon-reload` after the unit).
+- **The build step the deploy needs**: this version of Tidal is built, so `deploy.sh` must run `npm ci && npm run build` in the checkout first and copy `dist/`, `server`, `deploy` and `package.json` (no longer `index.html` and `icon.svg`, which are not in the repo now). `deploy.sh` lives in `study-bench`, outside this repo, and is changed at the switch-over to this version. Until then it still copies the old single file, so don't use it on this version.
 - **From the single-password Tidal**: update as above and restart. The first start makes the admin account (`nathaniel`, with the `TIDAL_PASSWORD` already in `/etc/tidal.env`) and imports `tidal.json`; see "First start". Every device signs in again, now with the username. Keep the `TIDAL_PASSWORD` line until you are sure you won't switch back: the old Tidal won't start without it.
 - **A forgotten password**: run `tidal-set-password` as root, in a terminal on the server. It asks for the username and the new password twice (without showing it), changes the password in `tidal.db`, signs that account out on every device, and restarts Tidal, which also ends any lockout for wrong passwords. Then it says whether Tidal came back. It works for any account, so it is the way back when the admin forgets their own password: the admin panel can't reset that one.
 - **Logs**: `journalctl -u tidal`.
@@ -232,6 +250,16 @@ An export that is not followed by a switch back leaves a `tidal.json` newer than
 
 To go forward again, first move `tidal.db`, `tidal.db-wal` and `tidal.db-shm` aside, into a folder of their own, then update and restart as usual. The next start is a first start again: it imports `tidal.json`, with what the old Tidal saved meanwhile, and makes the admin account with `TIDAL_PASSWORD`. Accounts made since the switch-over are lost (they stay in the `tidal.db` you moved), and every device signs in again. If `tidal.db` is left where it is, Tidal carries on from it and does not import `tidal.json` again; the log then says `tidal.json changed after it was imported`.
 
+## The LAN preview
+
+Before the switch-over, a second copy of Tidal (the unit `tidal-next`, on port 8791, with its own data in `/var/lib/tidal-next`) shows the page being built, on the home network. `deploy/update-preview.sh` updates it. Run it in a checkout, on the machine that has `ssh websites` (root on the container), with the work committed:
+
+```bash
+deploy/update-preview.sh
+```
+
+It refuses a working tree that is not clean, runs `npm ci` only when `package-lock.json` has changed since its last run (it keeps that in `.preview-lock-hash`, which git ignores), runs `npm run build`, copies `dist/`, `server/`, `deploy/` and `package.json` into `/opt/tidal-next`, restarts `tidal-next`, and waits up to 20 seconds for `/api/preview` to answer. It then prints the commit now running, or exits with an error and the last 20 lines of the unit's log. It never touches `/var/lib/tidal-next`. The host, folder and unit are variables at the top of the script (`PREVIEW_HOST`, `PREVIEW_DIR`, `PREVIEW_UNIT`, `PREVIEW_URL`, `PREVIEW_WAIT`), and each can be set from the environment.
+
 ## How the other apps talk to Tidal
 
 Notes and GetFlashed call `/internal/*` with `Authorization: Bearer <TIDAL_SYNC_KEY>`. Without a key set on the server these answer 503, and with the wrong key, 401. They work on the admin's account.
@@ -249,13 +277,17 @@ The page itself uses `/api/*`, which needs the sign-in cookie, apart from signin
 
 | Path | Contents |
 | --- | --- |
-| `index.html` | The whole app: page, styles and script in one file |
-| `icon.svg` | The icon |
+| `index.html` | Vite's starting file for the page (the built one is `dist/index.html`) |
+| `src/` | The page: React and TypeScript, with its styles and tests |
+| `public/` | Files copied into `dist/` as they are: the icon (`public/icon.svg`) |
+| `dist/` | The built page, made by `npm run build` (git ignores it) |
+| `vite.config.ts`, `tsconfig.json` | The build, the dev server's proxy and the page tests' settings, and the type checks |
 | `server/server.mjs` | The server: the routes, the first start, the sync routes, and the page |
 | `server/*.mjs` | Its parts: the settings, the database, accounts, passwords, sign-ins, the limits, Google sign-in, the sign-up notification, the preview's sums, each account's saved data and the study logic |
 | `test/` | The tests |
 | `deploy/tidal.service` | systemd unit |
 | `deploy/tidal-set-password` | Gives an account a new password (the way back when the admin forgets theirs) and restarts Tidal |
 | `deploy/set-password.mjs` | What that script runs: it changes the password in `tidal.db` and signs the account out everywhere |
+| `deploy/update-preview.sh` | Builds the page and updates the LAN preview (see "The LAN preview") |
 | `deploy/export-tidal-json.mjs` | Writes the admin's data from `tidal.db` to `tidal.json`, for switching back to the single-password Tidal |
 | `.github/workflows/checks.yml` | The checks GitHub runs on every push |

@@ -408,6 +408,21 @@ describe('your own account', () => {
     assert.equal(done.status, 200); assert.deepEqual(saved(sam.id), { account: 0, state: 0, signIns: 0 })
   })
 
+  test('an account with a password still needs it to delete itself from a fresh Google sign-in, and a refusal counts as a wrong guess', async () => {
+    const sam = await t.approved('sam'); linkGoogle(sam.id, 'g-sam')
+    const recent = googleSignIn(sam.id, 1 * MINUTE)
+    // Five refusals from the fresh Google sign-in, with no password and with wrong ones, make the five that lock this address.
+    for (const [i, extra] of [{}, { currentPassword: '' }, { currentPassword: 'wrong-2-pass' }, {}, { currentPassword: 'wrong-4-pass' }].entries()) {
+      const res = await t.apiAs(recent, 'DELETE', '/me', { confirm: 'sam', ...extra })
+      assert.equal(res.status, 403, `try ${i + 1}`); assert.equal(res.body.error, NOT_YOURS, `try ${i + 1}`)
+      assert.equal(saved(sam.id).account, 1, `try ${i + 1}: nothing was deleted`)
+    }
+    const locked = await t.apiAs(recent, 'DELETE', '/me', { confirm: 'sam', currentPassword: 'sam-password-1' })
+    assert.equal(locked.status, 429); assert.equal(locked.body.error, LOCKED)
+    assert.equal(saved(sam.id).account, 1)
+    assert.equal((await t.apiAs(recent, 'GET', '/me')).status, 200, 'a refusal signs nobody out')
+  })
+
   test('a password that is changed while the current one is being checked stops the delete with 409, and the account stays', async () => {
     const sam = await t.approved('sam')
     storeHash(sam.id, slowHash('sam-password-1'))   // as in the same test for changing the password: the reset lands during the slow check

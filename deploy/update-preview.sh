@@ -14,6 +14,12 @@ PREVIEW_UNIT="${PREVIEW_UNIT:-tidal-next}"          # the systemd unit that runs
 PREVIEW_URL="${PREVIEW_URL:-http://127.0.0.1:8791/api/preview}"   # as the host itself reaches it
 PREVIEW_WAIT="${PREVIEW_WAIT:-20}"                  # seconds to wait for it to answer 200
 
+# The update empties "$PREVIEW_DIR/dist" on the host, so a blank directory would aim it at /dist.
+if [ -z "$PREVIEW_DIR" ]; then
+  echo "PREVIEW_DIR is empty. Set it to the preview's code directory (by default /opt/tidal-next)." >&2
+  exit 1
+fi
+
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 LOCK_HASH_FILE=.preview-lock-hash                   # git-ignored: the package-lock.json the last run installed from
 
@@ -39,9 +45,12 @@ fi
 echo "Building..."
 nice -n 19 timeout 600 npm run build
 
-# On the host: unpack, hand the files to root, restart, then wait for the preview to answer 200.
+# On the host: empty the old build (tar only adds, so files a build no longer makes would pile up), unpack, hand the files to
+# root, restart, then wait for the preview to answer 200. Only dist is emptied: server and deploy are replaced file by file.
 remote_script="
 set -e
+[ -n '$PREVIEW_DIR' ] || { echo 'PREVIEW_DIR is empty.' >&2; exit 1; }
+rm -rf -- '$PREVIEW_DIR/dist'
 tar -x -C '$PREVIEW_DIR'
 chown -R root:root '$PREVIEW_DIR'
 systemctl restart '$PREVIEW_UNIT'

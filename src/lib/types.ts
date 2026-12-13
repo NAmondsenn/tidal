@@ -1,0 +1,129 @@
+/**
+ * What the server sends and what the page keeps. The shapes follow server/study.mjs (publicState), server/accounts.mjs (toUser),
+ * server/stats.mjs (previewSummary) and server/server.mjs (the replies). Times are milliseconds since 1970; a session's
+ * `duration` is in seconds.
+ */
+
+export interface Subject {
+  id: string
+  name: string
+  color: string
+  createdAt?: number
+  updatedAt?: number
+  /** Set (a time) once the subject is deleted; it stays in the list so its sessions keep their name. null while it is kept. */
+  deletedAt?: number | null
+}
+
+export interface Exam {
+  id: string
+  kind: 'exam' | 'coursework'
+  name: string
+  /** When the exam starts or the coursework is due. */
+  at: number
+  subjectId: string | null
+  location: string
+  durationMin: number | null
+  notes: string
+  createdAt?: number
+  updatedAt?: number
+}
+
+export interface Session {
+  id: string
+  subjectId: string
+  startTime: number
+  endTime: number
+  /** Seconds studied. */
+  duration: number
+  /** 'manual' for one added by hand, 'notes' or 'flashcards' from those apps, anything else (null) from Tidal's own timer. */
+  source: string | null
+  detail: string | null
+}
+
+export interface Settings {
+  dailyGoalMins: number
+  appearance: 'light' | 'dark' | 'auto'
+  autoPauseMins: number
+  promptEnabled: boolean
+  promptAfterMins: number
+}
+
+export interface Timer {
+  active: boolean
+  paused: boolean
+  subjectId: string | null
+  /** How long it had run when the server sent it. */
+  elapsedMs: number
+  source: string | null
+  detail: string | null
+  /** Paused because nobody was active in any app. */
+  idle: boolean
+}
+
+/** The reply of GET /state, and of every change to the study data. */
+export interface StudyState {
+  rev: number
+  /** Every subject, including deleted ones (they have deletedAt). */
+  subjects: Subject[]
+  /** Only the entries that have not been deleted. */
+  exams: Exam[]
+  sessions: Session[]
+  timer: Timer
+  settings: Settings
+  /**
+   * Added by the page, not the server: when (Date.now()) this reply arrived. The running timer's elapsed time counts on from
+   * here (see liveSecs in stats.ts). Without it the elapsed time is taken as of "now".
+   */
+  receivedAt?: number
+}
+
+/** What GET /state?rev= answers when nothing has changed since that rev. */
+export interface UnchangedState {
+  rev: number
+  unchanged: true
+}
+
+export type StateReply = StudyState | UnchangedState
+
+export interface User {
+  id: string
+  username: string
+  displayName: string
+  email: string | null
+  role: 'admin' | 'user'
+  status: 'pending' | 'approved' | 'declined'
+  createdAt: number
+  approvedAt: number | null
+  lastSeenAt: number | null
+  hasPassword: boolean
+  hasGoogle: boolean
+}
+
+/** GET /api/me (also what PATCH /api/me answers). Sign-in and sign-up answer { status, user }. */
+export interface MeReply {
+  user: User
+}
+
+/** The numbers on the public front page. `week.start` is the Monday as YYYY-MM-DD in the server's time zone. */
+export interface Preview {
+  totalSecs: number
+  todaySecs: number
+  goalSecs: number
+  week: { start: string; days: number[]; goalDays: number }
+  streakDays: number
+  weeksActive: number
+}
+
+/** GET /api/preview. */
+export interface PreviewReply {
+  preview: Preview
+  generatedAt: number
+}
+
+export type AdminAccount = User & { totalSecs: number }
+
+/** GET /api/admin/accounts. */
+export interface AdminAccountsReply {
+  accounts: AdminAccount[]
+  accountLimit: number
+}

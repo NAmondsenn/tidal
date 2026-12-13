@@ -1,0 +1,93 @@
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { ApiError, OfflineError, SignedOutError, api } from './api'
+
+const reply = (status: number, body: unknown) =>
+  Promise.resolve(new Response(typeof body === 'string' ? body : JSON.stringify(body), { status }))
+
+const fetchMock = vi.fn()
+beforeEach(() => { fetchMock.mockReset(); vi.stubGlobal('fetch', fetchMock) })
+afterEach(() => { vi.unstubAllGlobals() })
+
+async function caught(promise: Promise<unknown>): Promise<unknown> {
+  try { await promise } catch (err) { return err }
+  throw new Error('expected a rejection')
+}
+
+test('a GET goes to /api with the cookie and no body', async () => {
+  fetchMock.mockReturnValue(reply(200, { rev: 3 }))
+  expect(await api<{ rev: number }>('GET', '/state?rev=2')).toEqual({ rev: 3 })
+  const [url, init] = fetchMock.mock.calls[0]
+  expect(url).toBe('/api/state?rev=2')
+  expect(init.method).toBe('GET')
+  expect(init.credentials).toBe('same-origin')
+  expect(init.body).toBeUndefined()
+})
+
+test('a non-GET sends the body as JSON, or {} when it has none', async () => {
+  fetchMock.mockReturnValue(reply(200, { ok: true }))
+  await api('POST', '/timer', { action: 'start', subjectId: 's1' })
+  const first = fetchMock.mock.calls[0][1]
+  expect(first.method).toBe('POST')
+  expect(first.body).toBe('{"action":"start","subjectId":"s1"}')
+  expect(first.headers['Content-Type']).toBe('application/json')
+  fetchMock.mockReturnValue(reply(200, {}))
+  await api('DELETE', '/exams/e1')
+  expect(fetchMock.mock.calls[1][1].body).toBe('{}')
+})
+
+test('401 on /state is a SignedOutError (and an ApiError)', async () => {
+  fetchMock.mockReturnValue(reply(401, { error: 'Sign in first.' }))
+  const err = await caught(api('GET', '/state'))
+  expect(err).toBeInstanceOf(SignedOutError)
+  expect(err).toBeInstanceOf(ApiError)
+  expect((err as ApiError).status).toBe(401)
+  expect((err as ApiError).message).toBe('Sign in first.')
+})
+
+test('401 on /login is a plain ApiError with the server message', async () => {
+  fetchMock.mockReturnValue(reply(401, { error: 'Wrong username or password.' }))
+  const err = await caught(api('POST', '/login', { username: 'a', password: 'b' }))
+  expect(err).toBeInstanceOf(ApiError)
+  expect(err).not.toBeInstanceOf(SignedOutError)
+  expect((err as ApiError).message).toBe('Wrong username or password.')
+  expect((err as ApiError).status).toBe(401)
+})
+
+test('401 on /signup is a plain ApiError too', async () => {
+  fetchMock.mockReturnValue(reply(401, { error: 'No.' }))
+  expect(await caught(api('POST', '/signup', {}))).not.toBeInstanceOf(SignedOutError)
+})
+
+test('403 with status pending or declined sets accountStatus', async () => {
+  fetchMock.mockReturnValue(reply(403, { error: 'Waiting for approval.', status: 'pending' }))
+  const pending = (await caught(api('GET', '/state'))) as ApiError
+  expect(pending).toBeInstanceOf(ApiError)
+  expect(pending).not.toBeInstanceOf(SignedOutError)
+  expect(pending.status).toBe(403)
+  expect(pending.accountStatus).toBe('pending')
+  expect(pending.message).toBe('Waiting for approval.')
+  fetchMock.mockReturnValue(reply(403, { error: 'This account was not approved.', status: 'declined' }))
+  expect(((await caught(api('GET', '/state'))) as ApiError).accountStatus).toBe('declined')
+})
+
+test('another error leaves accountStatus unset, and a reply with no message gets a default', async () => {
+  fetchMock.mockReturnValue(reply(400, { error: 'Pick a subject first.' }))
+  const err = (await caught(api('POST', '/timer', {}))) as ApiError
+  expect(err.accountStatus).toBeUndefined()
+  expect(err.message).toBe('Pick a subject first.')
+  fetchMock.mockReturnValue(reply(500, 'not json'))
+  expect(((await caught(api('GET', '/state'))) as ApiError).message).toBe('Something went wrong.')
+})
+
+test('a reply that is not JSON is {} when it succeeds', async () => {
+  fetchMock.mockReturnValue(reply(200, ''))
+  expect(await api('GET', '/state')).toEqual({})
+})
+
+test('a rejected fetch is an OfflineError', async () => {
+  fetchMock.mockRejectedValue(new TypeError('Failed to fetch'))
+  const err = await caught(api('GET', '/state'))
+  expect(err).toBeInstanceOf(OfflineError)
+  expect(err).not.toBeInstanceOf(ApiError)
+  expect((err as Error).message).toBe('Can’t reach Tidal right now.')
+})

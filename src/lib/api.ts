@@ -1,0 +1,63 @@
+/** The page's one way to talk to the server: JSON under /api, signed in by the cookie. */
+
+/** The server answered with an error. `accountStatus` is set when it says the account is waiting or was declined. */
+export class ApiError extends Error {
+  status: number
+  accountStatus?: 'pending' | 'declined'
+
+  constructor(message: string, status: number, accountStatus?: 'pending' | 'declined') {
+    super(message)
+    this.name = 'ApiError'
+    this.status = status
+    this.accountStatus = accountStatus
+  }
+}
+
+/** A 401 from anywhere but the sign-in and sign-up forms: the person is no longer signed in. */
+export class SignedOutError extends ApiError {
+  constructor(message: string) {
+    super(message, 401)
+    this.name = 'SignedOutError'
+  }
+}
+
+/** The server could not be reached at all. */
+export class OfflineError extends Error {
+  constructor() {
+    super('Can’t reach Tidal right now.')
+    this.name = 'OfflineError'
+  }
+}
+
+// A 401 here means "wrong details", not "signed out".
+const FORMS = new Set(['/login', '/signup'])
+
+/** `path` starts with a slash and may hold a query ('/state?rev=3'). A non-GET sends `body`, or {} when there is none. */
+export async function api<T>(method: string, path: string, body?: unknown): Promise<T> {
+  const init: RequestInit = { method, credentials: 'same-origin' }
+  if (method !== 'GET') {
+    init.headers = { 'Content-Type': 'application/json' }
+    init.body = JSON.stringify(body ?? {})
+  }
+  let response: Response
+  try {
+    response = await fetch(`/api${path}`, init)
+  } catch {
+    throw new OfflineError()
+  }
+  let data: object = {}
+  try {
+    const parsed: unknown = await response.json()
+    if (parsed && typeof parsed === 'object') data = parsed
+  } catch {
+    // An answer that is not JSON counts as an empty one.
+  }
+  const reply = data as { error?: unknown; status?: unknown }
+  if (!response.ok) {
+    const message = typeof reply.error === 'string' && reply.error ? reply.error : 'Something went wrong.'
+    if (response.status === 401 && !FORMS.has(path.split('?')[0])) throw new SignedOutError(message)
+    const accountStatus = reply.status === 'pending' || reply.status === 'declined' ? reply.status : undefined
+    throw new ApiError(message, response.status, accountStatus)
+  }
+  return data as T
+}

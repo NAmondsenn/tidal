@@ -57,7 +57,7 @@ export function takeGoogleReturn(): string | null {
 
 /* ---------- Layout ---------- */
 
-function Section({ title, foot, children }: { title: string; foot?: string; children: ReactNode }) {
+export function Section({ title, foot, children }: { title: string; foot?: string; children: ReactNode }) {
   const id = useId()
   return (
     <section className="settings-section" aria-labelledby={id}>
@@ -69,7 +69,7 @@ function Section({ title, foot, children }: { title: string; foot?: string; chil
 }
 
 /** One line of a card: an icon in a coloured tile, the title and a detail under it, and the control on the right. */
-function Row({ icon, tone, title, detail, children }: { icon?: ReactNode; tone?: string; title: string; detail?: string; children?: ReactNode }) {
+export function Row({ icon, tone, title, detail, children }: { icon?: ReactNode; tone?: string; title: string; detail?: string; children?: ReactNode }) {
   return (
     <div className="settings-row">
       {icon && (

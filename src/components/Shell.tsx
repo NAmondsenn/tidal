@@ -5,8 +5,10 @@ import { redirect, usePath, type Path } from '../lib/router'
 import { elapsedSecs, sessionEnded, showToast, startLiveUpdates, timer as timerAction, useApp, useNow } from '../lib/store'
 import { applyAppearance } from '../lib/theme'
 import type { AdminAccountsReply, StudyState } from '../lib/types'
+import { onRefreshWaiting } from '../lib/waiting'
 import { Header } from './Header'
 import { PageHead, ShellContext } from './PageHead'
+import { Admin } from '../pages/Admin'
 import { Exams } from '../pages/Exams'
 import { Settings, takeGoogleReturn } from '../pages/Settings'
 import { Stats } from '../pages/Stats'
@@ -47,7 +49,7 @@ function useSpaceKey(study: StudyState | null): void {
   }, [])
 }
 
-/** For the admin: how many accounts are waiting for approval. Read when the shell opens, on each page change and when the window is back. */
+/** For the admin: how many accounts are waiting for approval. Read when the shell opens, on each page change, when the window is back and when a page asks (see waiting.ts). */
 function useWaitingCount(enabled: boolean, path: Path): number {
   const [waiting, setWaiting] = useState(0)
   useEffect(() => {
@@ -68,8 +70,10 @@ function useWaitingCount(enabled: boolean, path: Path): number {
     void load()
     window.addEventListener('focus', onBack)
     document.addEventListener('visibilitychange', onBack)
+    const stopAsking = onRefreshWaiting(() => void load())
     return () => {
       live = false
+      stopAsking()
       window.removeEventListener('focus', onBack)
       document.removeEventListener('visibilitychange', onBack)
     }
@@ -124,7 +128,7 @@ export function Shell() {
         <DocumentTitle />
         {!phone && <Header user={user} waiting={waiting} />}
         <main className="page">
-          {shown === '/' ? <Summary /> : shown === '/stats' ? <Stats /> : shown === '/exams' ? <Exams /> : shown === '/settings' ? <Settings /> : <PageHead title={TITLES[shown]} />}
+          {shown === '/' ? <Summary /> : shown === '/stats' ? <Stats /> : shown === '/exams' ? <Exams /> : shown === '/settings' ? <Settings /> : shown === '/admin' ? <Admin /> : <PageHead title={TITLES[shown]} />}
         </main>
         {phone && <TabBar />}
       </div>

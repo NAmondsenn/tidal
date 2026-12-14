@@ -10,7 +10,7 @@ export const CELEBRATE_MS = 3000
 
 /**
  * An island has just been finished: it, whole, the bridge being built and the next island rising as a floe, with the line
- * "<Island> finished. Next: <next island>.". It goes by itself after about three seconds, or on Continue or Escape. Only islands
+ * "<Island> finished. Next: <next island>.". It goes by itself after about three seconds (with reduced motion it waits), or on Continue or Escape. Only islands
  * that can finish are celebrated, so there is always a next one. The picture is built once (the next island's name is the one
  * after `finished`); reduced motion shows it complete at once.
  */
@@ -24,9 +24,11 @@ export function Celebration({ finished, figures, still, onClose }: {
   const close = useRef(onClose)
   close.current = onClose
   useEffect(() => {
+    // Reduced motion: it waits for Continue (or Escape), as the walkthrough waits for Done.
+    if (still) return
     const id = setTimeout(() => close.current(), CELEBRATE_MS)
     return () => clearTimeout(id)
-  }, [])
+  }, [still])
   const name = ISLANDS[finished].name
   const next = ISLANDS[finished + 1].name
   return (

@@ -1,22 +1,31 @@
 /**
- * The islands this browser has celebrated (an island's number, 0 for the Sandbar), kept in localStorage so one island is celebrated
- * once across reloads, polls and edits. Storage can be missing or blocked: reads then give nothing and writes are dropped, and the
- * page keeps its own copy for the visit (see JourneyMoments).
+ * The islands each account has celebrated in this browser (an island's number, 0 for the Sandbar), kept in localStorage as
+ * `{ [userId]: number[] }` so one island is celebrated once per account across reloads and polls, and a second account on a shared
+ * browser starts clean. An older value (a plain list from before accounts were told apart) counts as empty. Storage can be missing
+ * or blocked: reads then give nothing and writes are dropped, and the page keeps its own copy for the visit (see JourneyMoments).
  */
 const KEY = 'tidal_celebrated'
 
-export function readCelebrated(): number[] {
+function readAll(): Record<string, number[]> {
   try {
-    const list: unknown = JSON.parse(localStorage.getItem(KEY) ?? '[]')
-    return Array.isArray(list) ? list.filter((n): n is number => Number.isInteger(n)) : []
+    const all: unknown = JSON.parse(localStorage.getItem(KEY) ?? '{}')
+    if (!all || typeof all !== 'object' || Array.isArray(all)) return {}
+    return all as Record<string, number[]>
   } catch {
-    return []
+    return {}
   }
 }
 
-export function writeCelebrated(islands: Iterable<number>): void {
+export function readCelebrated(userId: string): number[] {
+  const list = readAll()[userId]
+  return Array.isArray(list) ? list.filter((n): n is number => Number.isInteger(n)) : []
+}
+
+export function writeCelebrated(userId: string, islands: Iterable<number>): void {
   try {
-    localStorage.setItem(KEY, JSON.stringify([...new Set(islands)].sort((a, b) => a - b)))
+    const all = readAll()
+    all[userId] = [...new Set(islands)].sort((a, b) => a - b)
+    localStorage.setItem(KEY, JSON.stringify(all))
   } catch {
     // Blocked or full: this visit still remembers.
   }

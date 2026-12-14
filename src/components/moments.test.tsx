@@ -36,6 +36,7 @@ function journeyAt(progress: number, over: Partial<Journey> = {}): Journey {
   return { ...NEW_JOURNEY, day: '2026-12-09', countedSecs: progress, ...placed, finished, ...over }
 }
 const SANDBAR_END = 180 * 60 // 18 upgrades of 10 minutes
+let who: User = me
 const JUNGLE = journeyAt(SANDBAR_END + 60)
 const FROST = journeyAt((1560 + 606) * 60)
 
@@ -46,7 +47,7 @@ const fetchMock = vi.fn()
 const reply = (status: number, body: unknown) => ({ ok: status < 400, status, json: async () => body })
 fetchMock.mockImplementation(async (url: string, init: RequestInit = {}) => {
   const method = init.method ?? 'GET'
-  if (url === '/api/me') return reply(200, { user: me })
+  if (url === '/api/me') return reply(200, { user: who })
   if (url === '/api/state') return reply(200, server)
   if (url.startsWith('/api/state?rev=')) return Number(url.split('=')[1]) === server.rev ? reply(200, { rev: server.rev, unchanged: true }) : reply(200, server)
   if (url === '/api/journey/seen' && method === 'POST') {
@@ -72,7 +73,8 @@ const q = <T extends Element = HTMLElement>(sel: string) => host.querySelector<T
 const dialog = () => q('[role="dialog"]')
 const title = () => q('.moment-title')?.textContent
 const button = (label: string) => [...host.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === label)
-const celebrated = () => JSON.parse(localStorage.getItem('tidal_celebrated') ?? '[]') as number[]
+const storedFor = (id: string) => (JSON.parse(localStorage.getItem('tidal_celebrated') ?? '{}') as Record<string, number[]>)[id]
+const celebrated = () => storedFor('u1') ?? []
 
 async function open(state: Partial<StudyState> = {}) {
   server = {
@@ -101,6 +103,7 @@ function setReducedMotion(on: boolean) {
 beforeEach(() => {
   vi.useFakeTimers({ now: NOW, toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] })
   fetchMock.mockClear()
+  who = me
   vi.mocked(scenes.islandFrame).mockClear()
   vi.mocked(scenes.celebrationScene).mockClear()
   vi.stubGlobal('fetch', fetchMock)
@@ -233,12 +236,38 @@ test('with storage blocked the page still celebrates an island once', async () =
   expect(dialog()).toBeNull()
 })
 
-test('reduced motion: the celebration is still, with the same words', async () => {
+test('reduced motion: the celebration is still, with the same words, and waits for Continue', async () => {
   setReducedMotion(true)
   await open({ journey: journeyAt(SANDBAR_END - 3), timer: running })
   await advance(5000)
   expect(q('.moment h2')?.textContent).toBe('Sandbar finished. Next: Jungle Falls.')
   expect(q('.moment')!.classList.contains('is-still')).toBe(true)
+  await run(20_000)
+  expect(dialog()).not.toBeNull()
+  await click(button('Continue')!)
+  expect(dialog()).toBeNull()
+})
+
+test('what is celebrated is kept for each account: a second account in the same browser is celebrated for islands the first passed', async () => {
+  await open({ journey: journeyAt(SANDBAR_END - 3), timer: running })
+  await advance(5000)
+  expect(q('.moment h2')).not.toBeNull()
+  expect(storedFor('u1')).toEqual([0])
+  await closePage()
+  // Another account signs in on this browser: new, on the Sandbar, and finishes it.
+  who = { ...me, id: 'u2', username: 'ali.b' }
+  await open({ journey: journeyAt(SANDBAR_END - 3), timer: { ...running, startedAt: Date.now() } })
+  await advance(5000)
+  expect(q('.moment h2')?.textContent).toBe('Sandbar finished. Next: Jungle Falls.')
+  expect(storedFor('u2')).toEqual([0])
+  expect(storedFor('u1')).toEqual([0])
+  // The first account's own record is unchanged by the second, and an old list-shaped value counts as nothing.
+  await closePage()
+  localStorage.setItem('tidal_celebrated', '[0,1,2]')
+  who = me
+  await open({ journey: journeyAt(SANDBAR_END - 3), timer: { ...running, startedAt: Date.now() } })
+  await advance(5000)
+  expect(q('.moment h2')?.textContent).toBe('Sandbar finished. Next: Jungle Falls.')
 })
 
 /* ---------- The walkthrough ---------- */
@@ -258,6 +287,10 @@ test('the first time, with islands finished, each island comes in turn from the 
   await advance(1500)
   expect(title()).toBe('Frost Isle')
   expect(q('.moment')!.textContent).toContain('20 of 50 upgrades')
+  // One dot for each frame played (Sandbar to Frost Isle is four), the last one the current.
+  expect(document.querySelectorAll('.moment-dots li')).toHaveLength(4)
+  expect(document.querySelectorAll('.moment-dots li.is-done')).toHaveLength(3)
+  expect(document.querySelectorAll('.moment-dots li.is-now')).toHaveLength(1)
   expect(seenPosts()).toBe(0)
   await run(5000)
   expect(dialog()).toBeNull()

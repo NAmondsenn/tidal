@@ -139,7 +139,7 @@ export function Shell() {
         {/* After the page, so its question is drawn over any sheet the page has open (both sit at the same z-index). */}
         <LongSessionCheck />
         {/* The journey's overlays (a finished island, the walkthrough): above the page, the tab bar and any sheet. */}
-        <JourneyMoments />
+        <JourneyMoments key={user.id} />
       </div>
     </ShellContext.Provider>
   )

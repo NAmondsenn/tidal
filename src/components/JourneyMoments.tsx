@@ -25,7 +25,8 @@ type Playing =
  * replay. No celebration plays over it.
  */
 export function JourneyMoments() {
-  const { study, replays } = useApp()
+  const { study, user, replays } = useApp()
+  const userId = user?.id ?? ''
   const now = useNow()
   const live = study ? liveJourney(study.journey, study, now) : null
   const island = live?.island ?? null
@@ -39,7 +40,7 @@ export function JourneyMoments() {
   const visit = useRef(new Set<number>())
   const remember = (islands: number[]) => {
     for (const n of islands) visit.current.add(n)
-    writeCelebrated([...readCelebrated(), ...visit.current])
+    writeCelebrated(userId, [...readCelebrated(userId), ...visit.current])
   }
 
   // The celebration.
@@ -56,7 +57,7 @@ export function JourneyMoments() {
     }
     const finished = justFinished(prev, now)
     if (finished === null) return
-    const known = new Set([...readCelebrated(), ...visit.current])
+    const known = new Set([...readCelebrated(userId), ...visit.current])
     const fresh = Array.from({ length: finished - prev.island + 1 }, (_, k) => prev.island + k).filter((k) => !known.has(k))
     remember(fresh)
     if (known.has(finished) || showing?.kind === 'walk') return

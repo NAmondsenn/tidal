@@ -89,7 +89,7 @@ export function Walkthrough({ journey, still, onDone }: { journey: Journey; stil
           </div>
           {!intro && (
             <ol className="moment-dots" aria-hidden="true">
-              {ISLANDS.map((it, k) => (
+              {ISLANDS.slice(0, last + 1).map((it, k) => (
                 <li key={it.id} className={k < step ? 'is-done' : k === step ? 'is-now' : undefined} />
               ))}
             </ol>

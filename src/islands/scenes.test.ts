@@ -199,6 +199,11 @@ describe('the walkthrough and celebration scenes', () => {
     expect(count(m, 'class="moment-next"')).toBe(1)
     expect(m).not.toMatch(/style[=>]/)
     expect(m).not.toMatch(/<svg[^>]* width=/)
+    // No element names an attribute twice (the markup must parse as XML).
+    for (const tag of m.match(/<[a-z][^>]*>/g) ?? []) {
+      const names = [...tag.matchAll(/\s([a-z-]+)="/g)].map((a) => a[1])
+      expect(new Set(names).size, tag.slice(0, 80)).toBe(names.length)
+    }
     // The next island is only a floe: far less drawn than a finished one.
     expect(celebrationScene(2, figures()).length).toBeLessThan(islandFrame(2, 1, figures()).length * 2)
   })

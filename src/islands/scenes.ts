@@ -110,9 +110,9 @@ export function celebrationScene(finished: number, figures: FeatureFigures): str
   const x2 = CELE_TO.x - 38
   const y2 = CELE_TO.y + 20
   c.emit('<g class="moment-bridge">')
-  c.line(x1, y1, x2, y2, '#8a6236', 9, ' stroke-linecap="round" pathLength="1"')
-  c.line(x1, y1, x2, y2, '#e8d3a8', 6, ' stroke-linecap="round" pathLength="1"')
-  c.line(x1, y1 - 1.5, x2, y2 - 1.5, '#fff6e0', 1.2, ' stroke-linecap="round" opacity="0.8" pathLength="1"')
+  c.line(x1, y1, x2, y2, '#8a6236', 9, ' pathLength="1"')
+  c.line(x1, y1, x2, y2, '#e8d3a8', 6, ' pathLength="1"')
+  c.line(x1, y1 - 1.5, x2, y2 - 1.5, '#fff6e0', 1.2, ' opacity="0.8" pathLength="1"')
   c.emit('</g>')
   c.emit('<g class="moment-next">')
   drawIsland(c, DESIGNS[finished + 1], CELE_TO.x, CELE_TO.y, { scale: CELE_SCALE, progress: 0.02 })

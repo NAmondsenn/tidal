@@ -89,14 +89,26 @@ test('a start warns when tidal.json is there but the first start imported none, 
   }
 })
 
-test('the first start needs TIDAL_PASSWORD to be a password Tidal would take for a new one, and says why not', async () => {
+test('the first start needs TIDAL_PASSWORD to be 8 to 200 characters, and says why not', async () => {
   for (const [password, why] of [
     ['', 'Use a password of at least 8 characters.'], ['Seven-7', 'Use a password of at least 8 characters.'],
-    [`A1-${'x'.repeat(198)}`, 'Use a password of at most 200 characters.'],
-    ['first-start-1', RULE], ['First-start', RULE], ['Firststart1', RULE],
+    ['x'.repeat(201), 'Use a password of at most 200 characters.'],
   ]) {
     await assert.rejects(startServer({ env: { TIDAL_PASSWORD: password } }),
       (err) => err.message.includes(`Set TIDAL_PASSWORD to the admin password for the first start. ${why}`), password)
+  }
+})
+
+test('the first start takes the admin\'s existing password even when it fails the rule for new ones, which still holds for a change', async () => {
+  const old = 'first-start-1'
+  const t = await startServer({ env: { TIDAL_PASSWORD: old } })
+  try {
+    assert.equal((await t.post('/api/login', { username: 'nathaniel', password: old })).status, 200, 'signs in with it')
+    const change = await t.api('PATCH', '/me', { currentPassword: old, newPassword: 'still-lower-1' })
+    assert.equal(change.status, 400)
+    assert.equal(change.body.error, RULE)
+  } finally {
+    await t.stop()
   }
 })
 

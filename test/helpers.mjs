@@ -137,7 +137,8 @@ export async function startServer({ seed, env } = {}) {
   /** Everything the server has printed, to standard output and standard error, since it last started. */
   const logs = () => output
 
-  const signedIn = await post('/api/login', { username: 'nathaniel', password: PASSWORD })
+  // The admin's password is the one the server was started with, which `env` may set.
+  const signedIn = await post('/api/login', { username: 'nathaniel', password: env?.TIDAL_PASSWORD ?? PASSWORD })
   if (!signedIn.cookie) {
     await stop()
     throw new Error(`signing in as the admin failed: ${signedIn.status} ${JSON.stringify(signedIn.body)}`)

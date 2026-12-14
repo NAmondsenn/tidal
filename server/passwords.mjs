@@ -34,6 +34,17 @@ export const DUMMY_HASH = ['scrypt', COST.N, COST.r, COST.p, Buffer.alloc(SALT_B
 const PASSWORD_RULE = 'Use at least 8 characters, with a capital letter, a number and a special character.'
 
 /**
+ * What is wrong with a password's length alone (8 to 200 characters), or null when it will do. The first start checks only
+ * this for TIDAL_PASSWORD, which is the admin's password from before the rule, and so may not pass the rest of it.
+ * @returns {string | null}
+ */
+export function checkPasswordLength(password) {
+  if (typeof password !== 'string' || password.length < 8) return 'Use a password of at least 8 characters.'
+  if (password.length > 200) return 'Use a password of at most 200 characters.'
+  return null
+}
+
+/**
  * What is wrong with a new password, or null when it will do. Length is counted as JavaScript counts it, which is also
  * how a browser's minlength and maxlength count. It needs a capital letter, a digit and a special character, in any
  * alphabet: a special character is anything that isn't a letter or a digit, a space included. Only new passwords are
@@ -41,8 +52,8 @@ const PASSWORD_RULE = 'Use at least 8 characters, with a capital letter, a numbe
  * @returns {string | null}
  */
 export function checkPassword(password) {
-  if (typeof password !== 'string' || password.length < 8) return 'Use a password of at least 8 characters.'
-  if (password.length > 200) return 'Use a password of at most 200 characters.'
+  const length = checkPasswordLength(password)
+  if (length) return length
   if (!/\p{Lu}/u.test(password) || !/\p{Nd}/u.test(password) || !/[^\p{L}\p{Nd}]/u.test(password)) return PASSWORD_RULE
   return null
 }

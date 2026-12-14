@@ -33,7 +33,7 @@ import { openDatabase, inTransaction, getSetting, setSetting } from './db.mjs'
 import { fail, HttpError } from './errors.mjs'
 import { serveStatic } from './static.mjs'
 import { send, readJson, cookieValue, setCookie, addressOf, SECURITY_HEADERS } from './http.mjs'
-import { checkPassword, hashPassword, verifyPassword, temporaryPassword as newTemporaryPassword, DUMMY_HASH } from './passwords.mjs'
+import { checkPassword, checkPasswordLength, hashPassword, verifyPassword, temporaryPassword as newTemporaryPassword, DUMMY_HASH } from './passwords.mjs'
 import {
   normaliseUsername, checkNewUser, createUser, findUser, findUserByUsername, passwordHashOf, listUsers, setStatus, deleteUser, setPasswordHash,
   countActiveAccounts, accountLimit, setAccountLimit, findUserByIdentity, linkIdentity, unlinkIdentities, usernameFromEmail,
@@ -86,12 +86,13 @@ store.forEach((userId, s) => {
 })
 
 /**
- * Makes the admin's account, with TIDAL_PASSWORD as its password, when there is no admin yet. Its study data is what the
+ * Makes the admin's account, with TIDAL_PASSWORD as its password, when there is no admin yet. Only the password's length is
+ * checked, since it is the admin's existing one and may be from before the rule for new passwords. Its study data is what the
  * earlier Tidal kept in tidal.json, if there is that file (which stays as it is), or else nothing. The secret for Google
  * sign-in's cookie is made here too. All of it is saved together, or none of it.
  */
 async function firstStart() {
-  const problem = checkPassword(config.bootstrapPassword)
+  const problem = checkPasswordLength(config.bootstrapPassword)
   if (problem) {
     console.error(`Set TIDAL_PASSWORD to the admin password for the first start. ${problem}`)
     process.exit(1)

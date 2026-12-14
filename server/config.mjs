@@ -5,7 +5,7 @@
  *   PORT                    port to listen on (default: 8790)
  *   HOST                    address to listen on (default: 127.0.0.1)
  *   TIDAL_ADMIN_USERNAME    the admin's username (default: nathaniel)
- *   TIDAL_PASSWORD          the admin's password, used only on the first start, when there is no admin yet (a new password: see passwords.mjs)
+ *   TIDAL_PASSWORD          the admin's password, used only on the first start, when there is no admin yet (8 to 200 characters; the rule for new passwords is not applied to it)
  *   TIDAL_SYNC_KEY          shared with the Notes and GetFlashed servers (32+ characters); syncing is off without it
  *   TIDAL_PUBLIC_URL        Tidal's public address: "Open Tidal" links, Google's redirect and the sign-up push (optional)
  *   FLASHCARDS_PUBLIC_URL   the flashcards app's public address, so Notes can link a subject to its deck (optional)

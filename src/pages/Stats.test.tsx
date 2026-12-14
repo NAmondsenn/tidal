@@ -58,8 +58,16 @@ fetchMock.mockImplementation(async (url: string, init: RequestInit) => {
     server = { ...server, rev: server.rev + 1, sessions: server.sessions.filter((s) => s.id !== id) }
     return reply(200, server)
   }
+  if (url.startsWith('/api/sessions/') && init?.method === 'PATCH') {
+    const id = decodeURIComponent(url.slice('/api/sessions/'.length))
+    const body = JSON.parse(init.body as string) as { durationMins?: number }
+    const duration = body.durationMins ? body.durationMins * 60 : undefined
+    server = { ...server, rev: server.rev + 1, sessions: server.sessions.map((s) => (s.id === id && duration ? { ...s, duration } : s)) }
+    return reply(200, server)
+  }
   return reply(404, { error: 'Not found.' })
 })
+const patches = () => fetchMock.mock.calls.filter((c) => c[1]?.method === 'PATCH').map((c) => ({ url: c[0] as string, body: JSON.parse(c[1].body as string) }))
 const deletes = () => fetchMock.mock.calls.filter((c) => c[1]?.method === 'DELETE').map((c) => c[0] as string)
 
 /* ---------- Helpers ---------- */
@@ -301,44 +309,98 @@ test('with no kept subject, Add session opens a new subject', async () => {
   expect(window.location.pathname).toBe('/stats')
 })
 
-/* ---------- Deleting a session ---------- */
+/* ---------- Editing and deleting a session ---------- */
 
-test('only sessions added by hand have a delete ×', async () => {
+const sheetField = (label: string) => {
+  const l = [...document.querySelectorAll<HTMLLabelElement>('[role="dialog"] label')].find((x) => x.textContent?.trim() === label)
+  return (l?.htmlFor ? document.getElementById(l.htmlFor) : document.querySelector(`[role="dialog"] [aria-label="${label}"]`)) as HTMLInputElement
+}
+async function type(el: HTMLInputElement, value: string) {
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(el, value)
+  await act(async () => { el.dispatchEvent(new Event('input', { bubbles: true })) })
+}
+const alertButton = (label: string) => qa('[role="alertdialog"] button').find((b) => b.textContent === label)!
+const dialogButton = (label: string) => [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find((b) => b.textContent?.trim() === label)
+
+test('every session row is a button, and there is no × any more', async () => {
   await open()
   const rows = qa('.day-session')
-  expect(rows.map((r) => r.querySelector('button[aria-label="Delete session"]') !== null)).toEqual([true, false, false])
-  expect(qa('.day-session button[title="Delete session"]')).toHaveLength(1)
+  expect(rows.map((r) => r.tagName)).toEqual(['BUTTON', 'BUTTON', 'BUTTON'])
+  expect(q('button[aria-label="Delete session"]')).toBeNull()
+  expect(q('.session-delete')).toBeNull()
 })
 
-test('deleting asks first, in UK dates, and posts DELETE /sessions/:id only on Delete, then the day, the totals and the list follow', async () => {
+test('a row opens the edit sheet with that session’s subject, date, start and length', async () => {
   await open()
-  await click(q('.day-session button[aria-label="Delete session"]')!)
+  await click(qa('.day-session')[1]) // 11:00, Old module, 15 minutes, Notes
+  expect(q('[role="dialog"] h2')?.textContent).toBe('Edit session')
+  expect((document.querySelector('[role="dialog"] select') as HTMLSelectElement).value).toBe('s3')
+  expect(sheetField('Date').value).toBe('2026-12-09')
+  expect(sheetField('Start time').value).toBe('11:00')
+  expect([sheetField('Hours').value, sheetField('Minutes').value]).toEqual(['0', '15'])
+  expect(document.querySelector('[role="dialog"]')?.textContent).toContain("Islands count at most this session's original length.")
+})
+
+test('a session added by hand opens without the islands line', async () => {
+  await open()
+  await click(qa('.day-session')[0]) // 09:00, by hand
+  expect(document.querySelector('[role="dialog"]')?.textContent).not.toContain('Islands count')
+})
+
+test('Save sends only what changed, and the day follows the server’s reply', async () => {
+  await open()
+  await click(qa('.day-session')[0])
+  await type(sheetField('Minutes'), '30')
+  await click(dialogButton('Save')!)
+  await settle()
+  expect(patches()).toEqual([{ url: '/api/sessions/h', body: { durationMins: 30 } }])
+  expect(q('[role="dialog"]')).toBeNull()
+  expect(qa('.day-session .session-length')[0].textContent).toBe('30m')
+})
+
+test('deleting from the sheet asks first, in UK dates, and posts DELETE /sessions/:id only on Delete, then the day, the totals and the list follow', async () => {
+  await open()
+  await click(qa('.day-session')[0])
+  await click(dialogButton('Delete session')!)
   const alert = q('[role="alertdialog"]')!
   expect(alert.querySelector('h2')?.textContent).toBe('Delete this session?')
   expect(alert.querySelector('p')?.textContent).toBe('CSC2031, 45m on 9 Dec. It comes out of your totals.')
-  // Cancel posts nothing.
-  await click(button('Cancel')!)
+  // Cancel posts nothing and leaves the sheet.
+  await click(alertButton('Cancel'))
   expect(q('[role="alertdialog"]')).toBeNull()
   expect(deletes()).toEqual([])
-  expect(qa('.day-session')).toHaveLength(3)
+  expect(q('[role="dialog"] h2')?.textContent).toBe('Edit session')
 
-  await click(q('.day-session button[aria-label="Delete session"]')!)
+  await click(dialogButton('Delete session')!)
   await click(qa('[role="alertdialog"] button').find((b) => b.textContent === 'Delete')!)
   await settle()
   expect(q('[role="alertdialog"]')).toBeNull()
+  expect(q('[role="dialog"]')).toBeNull()
   expect(deletes()).toEqual(['/api/sessions/h'])
   expect(qa('.day-session')).toHaveLength(2)
   expect(text('.day-head .day-total')).toBe('25m')
   expect(qa('.highlight .big-number')[0].textContent).toBe('11h 25m')
 })
 
+test('a timed session (Notes, GetFlashed or Tidal) can be deleted the same way', async () => {
+  await open()
+  await click(qa('.day-session')[2]) // 12:00, Tidal's own timer
+  await click(dialogButton('Delete session')!)
+  await click(qa('[role="alertdialog"] button').find((b) => b.textContent === 'Delete')!)
+  await settle()
+  expect(deletes()).toEqual(['/api/sessions/j'])
+  expect(qa('.day-session')).toHaveLength(2)
+})
+
 test('an unknown subject is called "Deleted subject" in the question, and a deleted one keeps its name', async () => {
   await open({ sessions: [session('m', 'gone', at(9, 9), 600, 'manual'), session('n', 's3', at(9, 10), 900, 'manual')] })
-  const buttons = qa('.day-session button[aria-label="Delete session"]')
-  await click(buttons[0])
+  await click(qa('.day-session')[0])
+  await click(dialogButton('Delete session')!)
   expect(text('[role="alertdialog"] p')).toBe('Deleted subject, 10m on 9 Dec. It comes out of your totals.')
-  await click(button('Cancel')!)
-  await click(qa('.day-session button[aria-label="Delete session"]')[1])
+  await click(alertButton('Cancel'))
+  await click(dialogButton('Cancel')!)
+  await click(qa('.day-session')[1])
+  await click(dialogButton('Delete session')!)
   expect(text('[role="alertdialog"] p')).toBe('Old module, 15m on 9 Dec. It comes out of your totals.')
 })
 

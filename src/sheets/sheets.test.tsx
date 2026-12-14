@@ -17,8 +17,8 @@ const subjects: Subject[] = [
   { id: 's2', name: 'CSC2032', color: '#2fb39a' },
   { id: 's3', name: 'Old module', color: '#ff5fa2', deletedAt: at(1, 9) },
 ]
-const session = (id: string, subjectId: string, startTime: number, duration: number): Session =>
-  ({ id, subjectId, startTime, endTime: startTime + duration * 1000, duration, source: null })
+const session = (id: string, subjectId: string, startTime: number, duration: number, source: string | null = null): Session =>
+  ({ id, subjectId, startTime, endTime: startTime + duration * 1000, duration, source })
 const sessions: Session[] = [
   session('a', 's1', at(6, 20), 3600), // the week before
   session('b', 's1', at(7, 10), 7200),
@@ -27,6 +27,9 @@ const sessions: Session[] = [
   session('e', 's1', at(9, 9), 2700),
   session('f', 's3', at(9, 11), 900),
   session('g', 'gone', at(9, 12), 600),
+  session('m', 's2', at(-5, 10), 1800, 'manual'), // 25 November, added by hand, long before the weeks under test
+  session('o', 's1', at(-5, 8), 2730), // 45.5 minutes
+  session('t', 's1', at(-5, 6), 20), // under a minute
 ]
 const me: User = {
   id: 'u1', username: 'sam.k', displayName: 'Sam', email: null, role: 'user', status: 'approved',
@@ -40,15 +43,20 @@ const study = (over: Partial<StudyState> = {}): StudyState => ({
 })
 
 let sessionsReply: { status: number; body: unknown }
+let served: StudyState
 const fetchMock = vi.fn()
 fetchMock.mockImplementation(async (url: string) => {
   const answer = url === '/api/me' ? { status: 200, body: { user: me } }
-    : url === '/api/state' ? { status: 200, body: study() }
-    : url === '/api/sessions' ? sessionsReply
+    : url === '/api/state' || url.startsWith('/api/state?') ? { status: 200, body: served }
+    : url === '/api/sessions' || url.startsWith('/api/sessions/') ? sessionsReply
     : { status: 404, body: { error: 'Not found.' } }
   return { ok: answer.status < 400, status: answer.status, json: async () => answer.body }
 })
 const posted = () => fetchMock.mock.calls.filter((c) => c[0] === '/api/sessions').map((c) => JSON.parse(c[1].body as string))
+/** What was sent to /api/sessions/:id, as method, id and body. */
+const changed = () => fetchMock.mock.calls
+  .filter((c) => (c[0] as string).startsWith('/api/sessions/'))
+  .map((c) => ({ method: c[1].method as string, id: (c[0] as string).slice('/api/sessions/'.length), body: c[1].body ? JSON.parse(c[1].body as string) : undefined }))
 
 let host: HTMLDivElement
 let root: Root
@@ -74,6 +82,7 @@ async function type(el: HTMLInputElement | HTMLSelectElement, value: string) {
 beforeEach(async () => {
   vi.useFakeTimers({ now: NOW, toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] })
   sessionsReply = { status: 200, body: study({ rev: 2 }) }
+  served = study()
   fetchMock.mockClear()
   vi.stubGlobal('fetch', fetchMock)
   resetStoreForTests()
@@ -181,6 +190,167 @@ test('a refused add keeps the sheet and what was typed, shows the server’s mes
   await settle()
   expect(posted()).toHaveLength(2)
   expect(onClose).toHaveBeenCalledTimes(1)
+})
+
+/* ---------- Edit a session ---------- */
+
+async function openEdit(sessionId: string) {
+  onClose.mockClear()
+  await act(async () => root.render(<><SessionSheet key={sessionId} sessionId={sessionId} onClose={onClose} /><Toast /></>))
+}
+
+test('the edit sheet is "Edit session" with Cancel and Save, seeded from the session', async () => {
+  await openEdit('b') // Monday 7 December, 10:00, 2h
+  expect(q('[role="dialog"] h2')?.textContent).toBe('Edit session')
+  expect(button('Cancel')).toBeDefined()
+  expect(button('Save')).toBeDefined()
+  expect(button('Add')).toBeUndefined()
+  expect(field<HTMLSelectElement>('Subject').value).toBe('s1')
+  expect(field('Date').value).toBe('2026-12-07')
+  expect(field('Start time').value).toBe('10:00')
+  expect(field('Hours').value).toBe('2')
+  expect(field('Minutes').value).toBe('0')
+})
+
+test('the length is seeded in whole minutes, at least one', async () => {
+  await openEdit('e') // 2700 seconds
+  expect([field('Hours').value, field('Minutes').value]).toEqual(['0', '45'])
+  await openEdit('c') // 5400 seconds
+  expect([field('Hours').value, field('Minutes').value]).toEqual(['1', '30'])
+  await openEdit('o') // 2730 seconds
+  expect([field('Hours').value, field('Minutes').value]).toEqual(['0', '46'])
+  await openEdit('t') // 20 seconds
+  expect([field('Hours').value, field('Minutes').value]).toEqual(['0', '1'])
+})
+
+test('a session of a deleted subject keeps showing that subject and sends nothing for it', async () => {
+  await openEdit('f') // Old module, deleted
+  expect(field<HTMLSelectElement>('Subject').value).toBe('s3')
+  expect(field<HTMLSelectElement>('Subject').selectedOptions[0].textContent).toBe('Old module')
+  await type(field('Minutes'), '20')
+  await click(button('Save'))
+  await settle()
+  expect(changed()).toEqual([{ method: 'PATCH', id: 'f', body: { durationMins: 20 } }])
+})
+
+test.each([
+  ['the subject', async () => type(field<HTMLSelectElement>('Subject'), 's2'), { subjectId: 's2' }],
+  ['the date', async () => type(field('Date'), '2026-12-08'), { startTime: at(8, 10) }],
+  ['the start time', async () => type(field('Start time'), '10:30'), { startTime: at(7, 10, 30) }],
+  ['the minutes', async () => type(field('Minutes'), '15'), { durationMins: 135 }],
+  ['the hours', async () => type(field('Hours'), '1'), { durationMins: 60 }],
+])('changing only %s sends only that field as PATCH, and closes', async (_name, change, body) => {
+  await openEdit('b')
+  await change()
+  await click(button('Save'))
+  await settle()
+  expect(changed()).toEqual([{ method: 'PATCH', id: 'b', body }])
+  expect(onClose).toHaveBeenCalledTimes(1)
+})
+
+test('changing several fields sends each changed one', async () => {
+  await openEdit('b')
+  await type(field<HTMLSelectElement>('Subject'), 's2')
+  await type(field('Start time'), '11:00')
+  await type(field('Minutes'), '30')
+  await click(button('Save'))
+  await settle()
+  expect(changed()).toEqual([{ method: 'PATCH', id: 'b', body: { subjectId: 's2', startTime: at(7, 11), durationMins: 150 } }])
+})
+
+test('a field changed and put back counts as unchanged', async () => {
+  await openEdit('b')
+  await type(field('Start time'), '10:30')
+  await type(field('Start time'), '10:00')
+  await click(button('Save'))
+  await settle()
+  expect(changed()).toEqual([])
+  expect(onClose).toHaveBeenCalledTimes(1)
+})
+
+test('Save with nothing changed just closes', async () => {
+  await openEdit('b')
+  await click(button('Save'))
+  await settle()
+  expect(changed()).toEqual([])
+  expect(onClose).toHaveBeenCalledTimes(1)
+})
+
+test('a changed field that is not valid says what is wrong and sends nothing', async () => {
+  await openEdit('b')
+  await type(field('Hours'), '0')
+  await type(field('Minutes'), '0')
+  await click(button('Save'))
+  await settle()
+  expect(toast()).toBe('Give it a length of at least a minute and at most 24 hours.')
+  expect(document.activeElement).toBe(field('Hours'))
+  expect(changed()).toEqual([])
+  expect(onClose).not.toHaveBeenCalled()
+})
+
+test('a refused save keeps the sheet and what was typed, shows the server’s message, and can be sent again', async () => {
+  sessionsReply = { status: 409, body: { error: 'That session overlaps another.' } }
+  await openEdit('b')
+  await type(field('Minutes'), '20')
+  await click(button('Save'))
+  await settle()
+  expect(toast()).toBe('That session overlaps another.')
+  expect(onClose).not.toHaveBeenCalled()
+  expect(field('Minutes').value).toBe('20')
+  expect(button('Save').disabled).toBe(false)
+  sessionsReply = { status: 200, body: study({ rev: 2 }) }
+  await click(button('Save'))
+  await settle()
+  expect(changed().map((c) => c.body)).toEqual([{ durationMins: 140 }, { durationMins: 140 }])
+  expect(onClose).toHaveBeenCalledTimes(1)
+})
+
+test('what was typed survives new data arriving', async () => {
+  await openEdit('b')
+  await type(field('Minutes'), '20')
+  served = study({ rev: 5, sessions: sessions.map((s) => (s.id === 'b' ? { ...s, duration: 600 } : s)) })
+  await act(async () => { await boot() })
+  expect(field('Minutes').value).toBe('20')
+  expect(field('Hours').value).toBe('2')
+})
+
+test('the islands line is under Length for a session that was not added by hand, and only then', async () => {
+  const line = "Islands count at most this session's original length."
+  await openEdit('b') // timed
+  expect(q('.sheet-form')?.textContent).toContain(line)
+  await openEdit('m') // by hand
+  expect(q('.sheet-form')?.textContent).not.toContain(line)
+  await openSessionSheet()
+  expect(q('.sheet-form')?.textContent).not.toContain(line)
+})
+
+test('Delete session asks with the existing question, and sends DELETE only on Delete, then closes', async () => {
+  await openEdit('b') // a timed session
+  await click(button('Delete session'))
+  const alert = q('[role="alertdialog"]')!
+  expect(alert.querySelector('h2')?.textContent).toBe('Delete this session?')
+  expect(alert.querySelector('p')?.textContent).toBe('CSC2031, 2h on 7 Dec. It comes out of your totals.')
+  await click([...q('[role="alertdialog"]')!.querySelectorAll('button')].find((b) => b.textContent === 'Cancel')!)
+  expect(q('[role="alertdialog"]')).toBeNull()
+  expect(changed()).toEqual([])
+  expect(onClose).not.toHaveBeenCalled()
+  await click(button('Delete session'))
+  await click([...q('[role="alertdialog"]')!.querySelectorAll('button')].find((b) => b.textContent === 'Delete')!)
+  await settle()
+  expect(changed()).toEqual([{ method: 'DELETE', id: 'b', body: {} }])
+  expect(onClose).toHaveBeenCalledTimes(1)
+})
+
+test('there is no Delete session button when adding', async () => {
+  await openSessionSheet()
+  expect(button('Delete session')).toBeUndefined()
+})
+
+test('the sheet closes itself when its session is deleted somewhere else', async () => {
+  await openEdit('b')
+  served = study({ rev: 6, sessions: sessions.filter((s) => s.id !== 'b') })
+  await act(async () => { await boot() })
+  expect(onClose).toHaveBeenCalled()
 })
 
 /* ---------- The week ---------- */

@@ -1,12 +1,11 @@
 import { useState } from 'react'
-import { CalendarDays, ChevronLeft, ChevronRight, Clock, Flame, Plus, Timer, X } from 'lucide-react'
-import { Alert } from '../components/Alert'
+import { CalendarDays, ChevronLeft, ChevronRight, Clock, Flame, Plus, Timer } from 'lucide-react'
 import { Card } from '../components/Card'
 import { PageHead } from '../components/PageHead'
-import { addDays, dayKey, fmtLongDate, fmtMonth, fmtShort, fmtShortDate, fmtWeekRange, monthStart, parseDayKey, weekStart } from '../lib/dates'
-import { allWeeks, bestStreak, byWeekday, dayMap, daysStudied, goalSecs, longestSession, month, subjectTotals, totalSecs, week } from '../lib/stats'
-import { mutate, useApp, useNow } from '../lib/store'
-import type { Session, StudyState } from '../lib/types'
+import { addDays, dayKey, fmtLongDate, fmtMonth, fmtShort, fmtWeekRange, monthStart, parseDayKey, weekStart } from '../lib/dates'
+import { allWeeks, bestStreak, byWeekday, dayMap, daysStudied, goalSecs, longestSession, month, subjectOf, subjectTotals, totalSecs, week } from '../lib/stats'
+import { useApp, useNow } from '../lib/store'
+import type { Session } from '../lib/types'
 import { SessionSheet } from '../sheets/SessionSheet'
 import { SubjectSheet } from '../sheets/SubjectSheet'
 import { WeekSheet } from '../sheets/WeekSheet'
@@ -14,18 +13,10 @@ import { WeekSheet } from '../sheets/WeekSheet'
 const DAY_NAMES = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
 const LETTERS = ['M', 'T', 'W', 'T', 'F', 'S', 'S']
 const SOURCE_WORDS: Record<string, string> = { notes: 'Notes', flashcards: 'GetFlashed' }
-const UNKNOWN_NAME = 'Deleted subject'
-const UNKNOWN_COLOR = '#8e8e93'
 
 const pad = (n: number) => String(n).padStart(2, '0')
 const days = (n: number) => (n === 1 ? '1 day' : `${n} days`)
 const clock = (ms: number) => `${pad(new Date(ms).getHours())}:${pad(new Date(ms).getMinutes())}`
-
-/** A subject by id, a deleted one under its own name; an id the state does not know is "Deleted subject". */
-function subjectOf(study: StudyState, id: string): { name: string; color: string } {
-  const subject = study.subjects.find((s) => s.id === id)
-  return subject ? { name: subject.name, color: subject.color } : { name: UNKNOWN_NAME, color: UNKNOWN_COLOR }
-}
 
 /** Where a session came from, in words: by hand, Notes or GetFlashed (with what it says), else Tidal's own timer. */
 function sourceWords(s: Session): string {
@@ -59,8 +50,7 @@ export function Stats() {
   // `view` is the first of a month other than this one (null follows this month); `picked` is a day (YYYY-MM-DD) the person chose.
   const [view, setView] = useState<number | null>(null)
   const [picked, setPicked] = useState<string | null>(null)
-  const [sheet, setSheet] = useState<{ kind: 'week'; weekStart: number } | { kind: 'session'; day: string } | { kind: 'subject' } | null>(null)
-  const [deleting, setDeleting] = useState<Session | null>(null)
+  const [sheet, setSheet] = useState<{ kind: 'week'; weekStart: number } | { kind: 'session'; day: string } | { kind: 'edit'; sessionId: string } | { kind: 'subject' } | null>(null)
   if (!study) return null
 
   const goal = goalSecs(study)
@@ -201,7 +191,7 @@ export function Stats() {
                     {daySessions.map((s) => {
                       const subject = subjectOf(study, s.subjectId)
                       return (
-                        <div key={s.id} className="day-session">
+                        <button key={s.id} type="button" className="day-session" onClick={() => setSheet({ kind: 'edit', sessionId: s.id })}>
                           <span className="session-time">{clock(s.startTime)}</span>
                           <span className="dot" style={{ background: subject.color }} aria-hidden="true" />
                           <span className="session-text">
@@ -209,14 +199,8 @@ export function Stats() {
                             <span className="session-source">{sourceWords(s)}</span>
                           </span>
                           <span className="session-length">{fmtShort(s.duration)}</span>
-                          {s.source === 'manual' ? (
-                            <button type="button" className="session-delete" aria-label="Delete session" title="Delete session" onClick={() => setDeleting(s)}>
-                              <X size={16} aria-hidden="true" />
-                            </button>
-                          ) : (
-                            <span className="session-delete-space" />
-                          )}
-                        </div>
+                          <ChevronRight size={16} className="session-chevron" aria-hidden="true" />
+                        </button>
                       )
                     })}
                   </div>
@@ -316,21 +300,8 @@ export function Stats() {
 
       {sheet?.kind === 'week' && <WeekSheet weekStart={sheet.weekStart} onClose={close} />}
       {sheet?.kind === 'session' && <SessionSheet day={sheet.day} onClose={close} />}
+      {sheet?.kind === 'edit' && <SessionSheet sessionId={sheet.sessionId} onClose={close} />}
       {sheet?.kind === 'subject' && <SubjectSheet onClose={close} />}
-      {deleting && (
-        <Alert
-          title="Delete this session?"
-          message={`${subjectOf(study, deleting.subjectId).name}, ${fmtShort(deleting.duration)} on ${fmtShortDate(deleting.startTime)}. It comes out of your totals.`}
-          confirmLabel="Delete"
-          danger
-          onCancel={() => setDeleting(null)}
-          onConfirm={() => {
-            // The alert closes at once; the server's reply (the whole state) brings the new numbers.
-            void mutate('DELETE', `/sessions/${encodeURIComponent(deleting.id)}`)
-            setDeleting(null)
-          }}
-        />
-      )}
     </>
   )
 }

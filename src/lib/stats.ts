@@ -12,6 +12,12 @@ const MAX_TIME = 8.64e15
 const UNKNOWN_NAME = 'Deleted subject'
 const UNKNOWN_COLOR = '#8e8e93'
 
+/** A subject by id, a deleted one under its own name; an id the state does not know is "Deleted subject". */
+export function subjectOf(study: StudyState, id: string): { name: string; color: string } {
+  const subject = study.subjects.find((s) => s.id === id)
+  return subject ? { name: subject.name, color: subject.color } : { name: UNKNOWN_NAME, color: UNKNOWN_COLOR }
+}
+
 /** Whether a session can be counted: its length is a number and its start a time a date can hold. */
 const countable = (s: Session) => Number.isFinite(s.duration) && Number.isFinite(s.startTime) && Math.abs(s.startTime) <= MAX_TIME
 

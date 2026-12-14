@@ -202,6 +202,20 @@ test('the living features count all study, as Stats does', () => {
   assert.equal(features.weeksActive, 3)
 })
 
+test('the journey says which day it was worked out on, in the server\'s time zone', () => {
+  const s = stateWith([])
+  assert.equal(journey(s).day, '2026-12-28')
+  // Half past eleven at night in London is already the next day fourteen hours ahead.
+  assert.equal(journey(s, { now: at(10, 23, 30) }).day, '2026-12-10')
+  assert.equal(journey(s, { now: at(10, 23, 30), timeZone: 'Pacific/Kiritimati' }).day, '2026-12-11')
+})
+
+test('a session with no end (only an older tidal.json could hold one) dates a finish by its start and counted time', () => {
+  const noEnd = (startTime) => { const { endTime, ...rest } = session(startTime, 7200); return rest }
+  const j = journey(stateWith([session(at(1, 9), 7200), noEnd(at(2, 9))]), { countsManual: true })
+  assert.equal(j.finished.length, 1); assert.equal(j.finished[0].at, at(2, 10))
+})
+
 test('the state remembers when the journey was last seen, and an older state starts with none', () => {
   assert.equal(emptyState(5).journeySeenAt, null)
   assert.equal(normaliseState({ sessions: [] }, 5).journeySeenAt, null)
@@ -216,9 +230,17 @@ test("the state carries the account's journey: the admin's hand-added time count
   const maths = (await t.api('POST', '/subjects', { name: 'Maths' })).body.subjects[0]
   const added = await t.api('POST', '/sessions', { subjectId: maths.id, startTime: Date.now() - 3 * HOUR, durationMins: 90 })
   assert.equal(added.body.journey.countedSecs, 90 * 60)
-  assert.equal((await t.api('GET', '/state')).body.journey.countedSecs, 90 * 60)
+  const before = (await t.api('GET', '/state')).body
+  assert.equal(before.journey.countedSecs, 90 * 60)
+  assert.match(before.journey.day, /^\d{4}-\d{2}-\d{2}$/)
+  // Turning the switch off saves his state again, so a poll with the rev his page knows gets the whole state, and the new journey.
   await t.api('PATCH', '/admin/config', { adminHandAddedCount: false })
-  assert.equal((await t.api('GET', '/state')).body.journey.countedSecs, 0)
+  const polled = (await t.api('GET', `/state?rev=${before.rev}`)).body
+  assert.equal(polled.unchanged, undefined); assert.equal(polled.rev, before.rev + 1)
+  assert.equal(polled.journey.countedSecs, 0)
+  // Setting it to what it already is changes nothing.
+  await t.api('PATCH', '/admin/config', { adminHandAddedCount: false })
+  assert.equal((await t.api('GET', `/state?rev=${polled.rev}`)).body.unchanged, true)
 
   const sam = await t.approved('sam')
   const biology = (await t.apiAs(sam.cookie, 'POST', '/subjects', { name: 'Biology' })).body.subjects[0]
@@ -226,10 +248,10 @@ test("the state carries the account's journey: the admin's hand-added time count
   assert.equal(samAdded.body.journey.countedSecs, 0); assert.equal(samAdded.body.journey.island, 0)
 
   // Seen: the time is kept and sent back with the state.
-  const before = Date.now()
+  const asked = Date.now()
   const seen = await t.api('POST', '/journey/seen', {})
   assert.equal(seen.status, 200)
-  assert.ok(seen.body.journey.seenAt >= before && seen.body.journey.seenAt <= Date.now())
+  assert.ok(seen.body.journey.seenAt >= asked && seen.body.journey.seenAt <= Date.now())
   assert.equal(t.readState().journeySeenAt, seen.body.journey.seenAt)
   assert.equal((await t.apiAs(sam.cookie, 'GET', '/state')).body.journey.seenAt, null, "another account's is its own")
 })
@@ -246,6 +268,7 @@ test("the preview carries the admin's journey with nothing hidden in it, and fol
   const { journey: j } = JSON.parse(text)
   for (const hidden of ['Secret Subject', 'Secret Exam', 'Room 9', '"timer"', '"seenAt"', subject.id]) assert.equal(text.includes(hidden), false, hidden)
   assert.equal(j.countedSecs, 3600); assert.deepEqual(j.features.subjectHours, [1]); assert.equal(j.features.examsPassed, 1)
+  assert.match(j.day, /^\d{4}-\d{2}-\d{2}$/)
   assert.ok(j.features.subjectHours.every((h) => typeof h === 'number'))
   await t.api('PATCH', '/admin/config', { adminHandAddedCount: false })
   assert.equal(JSON.parse(await read()).journey.countedSecs, 0)

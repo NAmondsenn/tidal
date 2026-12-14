@@ -28,6 +28,7 @@ const ISLAND_COUNT = 10
 /**
  * @typedef {object} Journey
  * @property {number} start            when the journey started (goalHistory[0].at)
+ * @property {string} day              the day (YYYY-MM-DD, in the server's time zone) it was worked out on, which boostsToday is for
  * @property {number} countedSecs      counted study, in seconds
  * @property {number} boostSecs        boosts, in seconds
  * @property {number} island           the island being built, 0 (Sandbar) to 9 (the Grand Isle)
@@ -213,7 +214,9 @@ export function journeyOf(s, { countsManual, now, timeZone = DEFAULT_TIME_ZONE }
     const secs = countedOf(session, afterStart, countsManual, capMins * 60)
     if (secs <= 0) continue
     countedSecs += secs
-    events.push({ t: session.startTime, order: 0, secs, study: true, end: session.endTime })
+    // A session from an older tidal.json may have no end: it then ends its counted time after its start.
+    const end = Number.isFinite(session.endTime) ? session.endTime : session.startTime + secs * 1000
+    events.push({ t: session.startTime, order: 0, secs, study: true, end })
     if (afterStart) afterStartByDay.set(day, (afterStartByDay.get(day) ?? 0) + secs)
   }
 
@@ -242,6 +245,7 @@ export function journeyOf(s, { countsManual, now, timeZone = DEFAULT_TIME_ZONE }
 
   return {
     start,
+    day: today,
     countedSecs,
     boostSecs,
     ...withoutFraction(placement(countedSecs + boostSecs)),

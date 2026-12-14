@@ -777,15 +777,21 @@ function adminCountsManual() {
 
 const adminConfig = () => ({ accountLimit: accountLimit(db), adminHandAddedCount: adminCountsManual() })
 
-/** Changes the account limit and/or whether the admin's hand-added sessions count. Both are checked before either is saved. */
+/**
+ * Changes the account limit and/or whether the admin's hand-added sessions count. Both are checked before either is saved.
+ * Turning the switch on or off changes the admin's island journey, so his state is saved again (one more rev): his page's next
+ * poll then gets the new journey instead of "unchanged".
+ */
 async function changeConfig(req) {
   const body = (await readJson(req, 10_000)) ?? {}
   const { accountLimit: limit, adminHandAddedCount: counts } = body
   if (counts !== undefined && typeof counts !== 'boolean') fail(400, 'Turn counting hand-added sessions on or off.')
+  const switched = counts !== undefined && counts !== adminCountsManual()
   inTransaction(db, () => {
     if (limit !== undefined) setAccountLimit(db, limit)
     if (counts !== undefined) setSetting(db, MANUAL_COUNTS, String(counts))
   })
+  if (switched) await store.change(adminId, () => {})
 }
 
 /** Routes for the admin, who has been checked by now. */

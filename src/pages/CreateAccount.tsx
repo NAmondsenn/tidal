@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { SOMETHING_WRONG, api } from '../lib/api'
+import { PASSWORD_RULE, newPasswordProblem } from '../lib/passwords'
 import { boot } from '../lib/store'
 import { PasswordField } from '../components/PasswordField'
 
@@ -8,12 +9,15 @@ export function CreateAccount() {
   const [username, setUsername] = useState('')
   const [displayName, setDisplayName] = useState('')
   const [password, setPassword] = useState('')
+  const [confirm, setConfirm] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
 
   async function submit(event: FormEvent) {
     event.preventDefault()
     if (busy) return
+    const problem = newPasswordProblem(password, confirm)
+    if (problem) return setError(problem)
     setBusy(true)
     setError('')
     try {
@@ -52,8 +56,9 @@ export function CreateAccount() {
       </div>
       <PasswordField id="signup-password" label="Password" value={password} onChange={setPassword} autoComplete="new-password" describedBy="signup-password-help" />
       <span id="signup-password-help" className="field-help field-help-after">
-        8 to 200 characters
+        {PASSWORD_RULE}
       </span>
+      <PasswordField id="signup-confirm" label="Confirm password" value={confirm} onChange={setConfirm} autoComplete="new-password" />
       <button type="submit" className="btn btn-primary btn-block" disabled={busy}>
         Create account
       </button>

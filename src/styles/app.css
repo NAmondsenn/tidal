@@ -1747,12 +1747,12 @@ kbd {
   cursor: default;
 }
 
-/* Four highlights in one row across the three columns. */
+/* One card across the three columns, so its edges line up with the cards below; the four highlights in it are split by 1px lines. */
 .stats-highlights {
   display: grid;
   grid-column: 1 / -1;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 20px;
+  overflow: hidden;
 }
 
 .highlight {
@@ -1760,6 +1760,10 @@ kbd {
   align-items: center;
   gap: 14px;
   padding: 20px 22px;
+}
+
+.highlight + .highlight {
+  border-left: 1px solid var(--card-border);
 }
 
 .highlight > div {
@@ -2177,9 +2181,17 @@ kbd {
 }
 
 @media (max-width: 880px) {
+  /* Two by two: a line down the middle and one across it. */
   .stats-highlights {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 14px;
+  }
+
+  .highlight:nth-child(odd) {
+    border-left: 0;
+  }
+
+  .highlight:nth-child(n + 3) {
+    border-top: 1px solid var(--card-border);
   }
 
   .stats-calendar {

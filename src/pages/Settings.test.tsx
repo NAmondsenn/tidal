@@ -433,19 +433,50 @@ test('changing the password sends the current and new ones, shows a refusal unde
   expect(button('Show password', account)).toBeTruthy()
   refusals['PATCH /me'] = { status: 403, error: "That isn't your current password." }
   await type(current, 'wrong one')
-  await type(next, 'a new password')
+  await type(next, 'A new password 1')
+  await type(field('Confirm password', account), 'A new password 1')
   await click(button('Change password', account)!)
-  expect(sent('/me')).toEqual([{ method: 'PATCH', body: { currentPassword: 'wrong one', newPassword: 'a new password' } }])
+  expect(sent('/me')).toEqual([{ method: 'PATCH', body: { currentPassword: 'wrong one', newPassword: 'A new password 1' } }])
   expect(account.querySelector('.password-form [role="alert"]')?.textContent).toBe("That isn't your current password.")
   expect(link('Sign in with Google', account)).toBeUndefined()
   delete refusals['PATCH /me']
   await type(current, 'right one')
   await click(button('Change password', account)!)
-  expect(sent('/me')[1].body).toEqual({ currentPassword: 'right one', newPassword: 'a new password' })
+  expect(sent('/me')[1].body).toEqual({ currentPassword: 'right one', newPassword: 'A new password 1' })
   expect(account.querySelector('.password-form [role="alert"]')?.textContent).toBe('')
   expect(field('Current password', account).value).toBe('')
   expect(field('New password', account).value).toBe('')
+  expect(field('Confirm password', account).value).toBe('')
   expect(toast()).toBe('Your password has been changed.')
+})
+
+test('a new password shows the rule, asks for it twice, and a mismatch or a broken rule is shown under the button without a request', async () => {
+  await open()
+  const account = section('Account')!
+  const rule = 'Use at least 8 characters, with a capital letter, a number and a special character.'
+  expect(account.textContent).toContain(rule)
+  expect(account.textContent).not.toContain('8 to 200 characters')
+  const confirm = field('Confirm password', account)
+  expect(confirm.type).toBe('password')
+  expect(confirm.autocomplete).toBe('new-password')
+  const alertText = () => account.querySelector('.password-form [role="alert"]')?.textContent
+  await type(field('Current password', account), 'right one')
+  await type(field('New password', account), 'A new password 1')
+  await type(confirm, 'A new password 2')
+  await click(button('Change password', account)!)
+  expect(alertText()).toBe("The passwords don't match.")
+  for (const weak of ['a new password 1', 'A new password x', 'Anewpassword11']) {
+    await type(field('New password', account), weak)
+    await type(confirm, weak)
+    await click(button('Change password', account)!)
+    expect(alertText()).toBe(rule)
+  }
+  expect(sent('/me')).toEqual([])
+  await type(field('New password', account), 'A new password 1')
+  await type(confirm, 'A new password 1')
+  await click(button('Change password', account)!)
+  expect(sent('/me')).toHaveLength(1)
+  expect(alertText()).toBe('')
 })
 
 test('a Google-only account sets a first password; told to sign in with Google again, it shows that with the link', async () => {
@@ -453,9 +484,10 @@ test('a Google-only account sets a first password; told to sign in with Google a
   const account = section('Account')!
   expect(field('Current password', account)).toBeNull()
   refusals['PATCH /me'] = { status: 403, error: 'Sign in with Google again to set a password.' }
-  await type(field('New password', account), 'first password')
+  await type(field('New password', account), 'First password 1')
+  await type(field('Confirm password', account), 'First password 1')
   await click(button('Set a password', account)!)
-  expect(sent('/me')).toEqual([{ method: 'PATCH', body: { newPassword: 'first password' } }])
+  expect(sent('/me')).toEqual([{ method: 'PATCH', body: { newPassword: 'First password 1' } }])
   expect(account.querySelector('.password-form [role="alert"]')?.textContent).toContain('Sign in with Google again to set a password.')
   expect(link('Sign in with Google', account)!.getAttribute('href')).toBe('/auth/google/start')
   delete refusals['PATCH /me']

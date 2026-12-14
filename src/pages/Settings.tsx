@@ -9,6 +9,7 @@ import { Sheet } from '../components/Sheet'
 import { Stepper } from '../components/Stepper'
 import { useGoogleOffered } from '../components/useGoogleOffered'
 import { ApiError, SOMETHING_WRONG, api } from '../lib/api'
+import { PASSWORD_RULE, newPasswordProblem } from '../lib/passwords'
 import { fmtGoal, fmtShort } from '../lib/dates'
 import { redirect } from '../lib/router'
 import { subjectTotals } from '../lib/stats'
@@ -243,6 +244,7 @@ function PasswordForm({ user }: { user: User }) {
   const id = useId()
   const [current, setCurrent] = useState('')
   const [next, setNext] = useState('')
+  const [confirm, setConfirm] = useState('')
   const [error, setError] = useState({ message: '', google: false })
   const [busy, setBusy] = useState(false)
   const first = !user.hasPassword
@@ -251,12 +253,15 @@ function PasswordForm({ user }: { user: User }) {
   const submit = async (e: FormEvent) => {
     e.preventDefault()
     if (busy || !ready) return
+    const problem = newPasswordProblem(next, confirm)
+    if (problem) return setError({ message: problem, google: false })
     setBusy(true)
     try {
       const reply = await api<MeReply>('PATCH', '/me', first ? { newPassword: next } : { currentPassword: current, newPassword: next })
       setUser(reply.user)
       setCurrent('')
       setNext('')
+      setConfirm('')
       setError({ message: '', google: false })
       showToast(first ? 'Your password has been set.' : 'Your password has been changed.')
     } catch (err) {
@@ -273,8 +278,9 @@ function PasswordForm({ user }: { user: User }) {
       {!first && <PasswordField id={`${id}-current`} label="Current password" value={current} onChange={setCurrent} autoComplete="current-password" />}
       <PasswordField id={`${id}-new`} label="New password" value={next} onChange={setNext} autoComplete="new-password" describedBy={`${id}-help`} />
       <span id={`${id}-help`} className="field-help field-help-after">
-        8 to 200 characters
+        {PASSWORD_RULE}
       </span>
+      <PasswordField id={`${id}-confirm`} label="Confirm password" value={confirm} onChange={setConfirm} autoComplete="new-password" />
       <button type="submit" className="btn btn-secondary" disabled={busy || !ready}>
         {first ? 'Set a password' : 'Change password'}
       </button>

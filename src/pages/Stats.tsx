@@ -27,7 +27,7 @@ function sourceWords(s: Session): string {
 
 function Highlight({ Icon, tone, label, value }: { Icon: typeof Clock; tone: string; label: string; value: string }) {
   return (
-    <Card className={`highlight ${tone}`}>
+    <div className={`highlight ${tone}`}>
       <span className="highlight-icon" aria-hidden="true">
         <Icon size={18} />
       </span>
@@ -35,12 +35,12 @@ function Highlight({ Icon, tone, label, value }: { Icon: typeof Clock; tone: str
         <div className="big-number">{value}</div>
         <div className="small-label">{label}</div>
       </div>
-    </Card>
+    </div>
   )
 }
 
 /**
- * Stats, on the Summary's three-column grid: four highlights; the calendar (two columns) with the chosen day's detail, Subjects
+ * Stats, on the Summary's three-column grid: the four highlights in one card; the calendar (two columns) with the chosen day's detail, Subjects
  * for all time and By weekday beside it; and every week back to the first, each opening its week. Everything is worked out from
  * one `now` (see lib/stats.ts), so a running timer moves the numbers and midnight moves "today".
  */
@@ -101,12 +101,12 @@ export function Stats() {
       <div className="summary-grid stats-grid">
         <PageHead eyebrow="All time" title="Stats" />
 
-        <div className="stats-highlights">
+        <Card className="stats-highlights">
           <Highlight Icon={Clock} tone="blue" label="Total time" value={fmtShort(total)} />
           <Highlight Icon={CalendarDays} tone="green" label="Days studied" value={days(daysStudied(study, now))} />
           <Highlight Icon={Flame} tone="orange" label="Best streak" value={days(bestStreak(study, now))} />
           <Highlight Icon={Timer} tone="indigo" label="Longest session" value={fmtShort(longestSession(study, now))} />
-        </div>
+        </Card>
 
         <Card className="stats-calendar span-2">
           <div className="cal-head">

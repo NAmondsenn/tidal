@@ -120,6 +120,8 @@ test('Stats is "All time" over the title, then four highlights, the calendar, Su
   expect([...grid.children].map((c) => ['page-head', 'stats-highlights', 'stats-calendar', 'stats-subjects', 'stats-weekday', 'stats-weeks'].find((n) => c.classList.contains(n)))).toEqual(
     ['page-head', 'stats-highlights', 'stats-calendar', 'stats-subjects', 'stats-weekday', 'stats-weeks'])
   expect(q('.stats-calendar')!.classList.contains('span-2')).toBe(true)
+  expect(q('.stats-highlights')!.classList.contains('card')).toBe(true)
+  expect(qa('.stats-highlights .card')).toHaveLength(0)
   const cards = qa('.stats-highlights .highlight')
   expect(cards.map((c) => c.querySelector('.small-label')?.textContent)).toEqual(['Total time', 'Days studied', 'Best streak', 'Longest session'])
   expect(cards.map((c) => c.querySelector('.big-number')?.textContent)).toEqual(['12h 10m', '6 days', '3 days', '3h'])
@@ -214,8 +216,18 @@ test('a chosen day does not outlive its month: when this month rolls over, the n
   expect(qa('.cal-day.selected')).toHaveLength(1)
 })
 
-test('the highlights keep each value on one line, and on a phone stack the icon above it', () => {
+test('the highlights are one card across the grid, split by thin lines, two by two on narrower widths, with values on one line', () => {
+  const rule = (css: string, selector: string) => css.match(new RegExp(`(?:^|\\n)\\s*${selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*{([^}]*)}`))?.[1] ?? ''
+  const media = (width: number) => appCss.slice(appCss.search(new RegExp(`@media \\(max-width: ${width}px\\)\\s*{\\s*(?:/\\*[^*]*\\*/\\s*)?\\.stats-highlights`)))
+  expect(rule(appCss, '.stats-highlights')).toMatch(/grid-column:\s*1 \/ -1/)
+  expect(rule(appCss, '.stats-highlights')).toMatch(/grid-template-columns:\s*repeat\(4, minmax\(0, 1fr\)\)/)
+  expect(rule(appCss, '.stats-highlights')).toMatch(/overflow:\s*hidden/)
+  expect(rule(appCss, '.highlight + .highlight')).toMatch(/border-left:\s*1px solid var\(--card-border\)/)
   expect(appCss).toMatch(/\.highlight \.big-number,\s*\.highlight \.small-label\s*{[^}]*white-space:\s*nowrap/)
+  const narrow = media(880)
+  expect(narrow).toMatch(/\.stats-highlights\s*{[^}]*grid-template-columns:\s*repeat\(2, minmax\(0, 1fr\)\)/)
+  expect(narrow).toMatch(/\.highlight:nth-child\(odd\)\s*{[^}]*border-left:\s*0/)
+  expect(narrow).toMatch(/\.highlight:nth-child\(n \+ 3\)\s*{[^}]*border-top:\s*1px solid var\(--card-border\)/)
   expect(appCss).toMatch(/@media \(max-width: 640px\)\s*{\s*[^{}]*\n\s*\.highlight\s*{[^}]*flex-direction:\s*column/)
 })
 

@@ -23,7 +23,7 @@ const session = (id: string, subjectId: string, startTime: number, duration: num
   ({ id, subjectId, startTime, endTime: startTime + duration * 1000, duration, source: null })
 const sessions: Session[] = [session('a', 's1', at(2, 10), 3600), session('b', 's1', at(8, 10), 1500), session('c', 's3', at(3, 9), 600)]
 const idle: Timer = { active: false, paused: false, subjectId: null, startedAt: null, elapsedMs: 0, source: null, detail: null, idle: false }
-const SETTINGS: Settings = { dailyGoalMins: 120, appearance: 'light', autoPauseMins: 10, promptEnabled: true, promptAfterMins: 2 }
+const SETTINGS: Settings = { dailyGoalMins: 120, appearance: 'light', autoPauseMins: 10, promptEnabled: true, promptAfterMins: 2, longSessionHours: 3 }
 const baseUser: User = {
   id: 'u1', username: 'sam.k', displayName: 'Sam Kerr', email: 'sam@example.com', role: 'user', status: 'approved',
   createdAt: 0, approvedAt: 0, lastSeenAt: null, hasPassword: true, hasGoogle: false,
@@ -38,6 +38,8 @@ let googleOn: boolean
 let refusals: Record<string, { status: number; error: string }>
 /** While set, PATCH /settings waits for it, so what shows before the reply can be seen. */
 let gate: Promise<void> | null
+/** While set, PATCH /me waits for it. */
+let meGate: Promise<void> | null
 const fetchMock = vi.fn()
 const reply = (status: number, body: unknown) => ({ ok: status < 400, status, json: async () => body })
 const bump = (patch: Partial<StudyState>) => (server = { ...server, ...patch, rev: server.rev + 1 })
@@ -52,6 +54,7 @@ fetchMock.mockImplementation(async (url: string, init: RequestInit = {}) => {
   if (path.startsWith('/state?rev=')) return Number(path.split('=')[1]) === server.rev ? reply(200, { rev: server.rev, unchanged: true }) : reply(200, server)
   if (path === '/auth-options') return reply(200, { google: googleOn })
   if (path === '/me' && method === 'PATCH') {
+    if (meGate) await meGate
     const { displayName, email, newPassword } = body
     me = { ...me, ...(displayName !== undefined && { displayName }), ...(email !== undefined && { email: email || null }), ...(newPassword && { hasPassword: true }) }
     return reply(200, { user: me })
@@ -146,6 +149,7 @@ beforeEach(() => {
   vi.useFakeTimers({ now: NOW, toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] })
   refusals = {}
   gate = null
+  meGate = null
   googleOn = true
   fetchMock.mockClear()
   vi.stubGlobal('fetch', fetchMock)
@@ -238,6 +242,48 @@ test('auto-pause steps through Off, 5, 10, 15, 20, 30, 45 and 60 minutes', async
   expect(sent('/settings')).toEqual([{ method: 'PATCH', body: { autoPauseMins: 60 } }])
   expect(detail('Pause when idle')).toBe('after 60 min')
   expect(button('Pause later')!.disabled).toBe(true)
+})
+
+test('Check long sessions steps through Off, 2, 3, 4 and 6 hours, and says what it does under the section', async () => {
+  await open()
+  expect(qa('.settings-foot', section('Auto-pause')!).map((p) => p.textContent).at(-1)).toBe(
+    'When a timer has run this long, Tidal asks whether you’re still studying.',
+  )
+  expect(detail('Check long sessions')).toBe('3 h')
+  await click(button('Check later')!)
+  expect(sent('/settings')).toEqual([{ method: 'PATCH', body: { longSessionHours: 4 } }])
+  expect(detail('Check long sessions')).toBe('4 h')
+  await click(button('Check later')!)
+  expect(sent('/settings')[1].body).toEqual({ longSessionHours: 6 })
+  expect(button('Check later')!.disabled).toBe(true)
+  await closePage()
+  await open({ settings: { ...SETTINGS, longSessionHours: 2 } })
+  expect(detail('Check long sessions')).toBe('2 h')
+  await click(button('Check sooner')!)
+  expect(sent('/settings')).toEqual([{ method: 'PATCH', body: { longSessionHours: 0 } }])
+  expect(detail('Check long sessions')).toBe('Off')
+  expect(button('Check sooner')!.disabled).toBe(true)
+})
+
+test('Check long sessions steps through Off, 2, 3, 4 and 6 hours, and says what it does under the section', async () => {
+  await open()
+  expect(qa('.settings-foot', section('Auto-pause')!).map((p) => p.textContent).at(-1)).toBe(
+    'When a timer has run this long, Tidal asks whether you’re still studying.',
+  )
+  expect(detail('Check long sessions')).toBe('3 h')
+  await click(button('Check later')!)
+  expect(sent('/settings')).toEqual([{ method: 'PATCH', body: { longSessionHours: 4 } }])
+  expect(detail('Check long sessions')).toBe('4 h')
+  await click(button('Check later')!)
+  expect(sent('/settings')[1].body).toEqual({ longSessionHours: 6 })
+  expect(button('Check later')!.disabled).toBe(true)
+  await closePage()
+  await open({ settings: { ...SETTINGS, longSessionHours: 2 } })
+  expect(detail('Check long sessions')).toBe('2 h')
+  await click(button('Check sooner')!)
+  expect(sent('/settings')).toEqual([{ method: 'PATCH', body: { longSessionHours: 0 } }])
+  expect(detail('Check long sessions')).toBe('Off')
+  expect(button('Check sooner')!.disabled).toBe(true)
 })
 
 test('the study question turns on and off, and while on its time steps through 1, 2, 3, 5 and 10 minutes', async () => {
@@ -477,6 +523,27 @@ test('a new password shows the rule, asks for it twice, and a mismatch or a brok
   await click(button('Change password', account)!)
   expect(sent('/me')).toHaveLength(1)
   expect(alertText()).toBe('')
+})
+
+test('a local problem under the password form goes as soon as the next submit passes the check', async () => {
+  await open()
+  const account = section('Account')!
+  const alertText = () => account.querySelector('.password-form [role="alert"]')?.textContent
+  await type(field('Current password', account), 'right one')
+  await type(field('New password', account), 'A new password 1')
+  await type(field('Confirm password', account), 'A new password 2')
+  await click(button('Change password', account)!)
+  expect(alertText()).toBe("The passwords don't match.")
+  // The next submit passes the check but the server is slow: the old message must not stand while the request is out.
+  let release!: () => void
+  meGate = new Promise<void>((r) => (release = r))
+  await type(field('Confirm password', account), 'A new password 1')
+  await click(button('Change password', account)!)
+  expect(sent('/me')).toHaveLength(1)
+  expect(alertText()).toBe('')
+  await act(async () => release())
+  await settle()
+  expect(toast()).toBe('Your password has been changed.')
 })
 
 test('a Google-only account sets a first password; told to sign in with Google again, it shows that with the link', async () => {

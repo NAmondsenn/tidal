@@ -85,7 +85,7 @@ const prev = () => q<HTMLButtonElement>('button[aria-label="Previous month"]')!
 const next = () => q<HTMLButtonElement>('button[aria-label="Next month"]')!
 
 async function open(state: Partial<StudyState> = {}) {
-  server = { rev: 1, subjects, exams: [], sessions, timer: idle, settings: { dailyGoalMins: 120, appearance: 'dark', autoPauseMins: 10, promptEnabled: true, promptAfterMins: 20 }, ...state }
+  server = { rev: 1, subjects, exams: [], sessions, timer: idle, settings: { dailyGoalMins: 120, appearance: 'dark', autoPauseMins: 10, promptEnabled: true, promptAfterMins: 20, longSessionHours: 3 }, ...state }
   window.history.replaceState(null, '', '/stats')
   await act(async () => root.render(<App />))
   await settle()

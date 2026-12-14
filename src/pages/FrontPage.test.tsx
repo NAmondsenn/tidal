@@ -196,7 +196,7 @@ test('"You were signed out." shows on the card after a session ends', async () =
   routes['GET /me'] = ok({ user: approvedUser })
   routes['GET /state'] = ok({
     rev: 1, subjects: [], exams: [], sessions: [], timer: { active: false, paused: false, subjectId: null, startedAt: null, elapsedMs: 0, source: null, detail: null, idle: false },
-    settings: { dailyGoalMins: 120, appearance: 'dark', autoPauseMins: 10, promptEnabled: true, promptAfterMins: 2 },
+    settings: { dailyGoalMins: 120, appearance: 'dark', autoPauseMins: 10, promptEnabled: true, promptAfterMins: 2, longSessionHours: 3 },
   })
   routes['POST /timer'] = { status: 401, body: { error: 'Sign in first.' } }
   await act(async () => { await boot() })

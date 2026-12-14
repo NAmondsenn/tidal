@@ -31,7 +31,7 @@ const user = (status: User['status'], displayName = 'Sam'): User => ({
 })
 const studyState = {
   rev: 1, subjects: [], exams: [], sessions: [], timer: { active: false, paused: false, subjectId: null, startedAt: null, elapsedMs: 0, source: null, detail: null, idle: false },
-  settings: { dailyGoalMins: 120, appearance: 'dark', autoPauseMins: 10, promptEnabled: true, promptAfterMins: 2 },
+  settings: { dailyGoalMins: 120, appearance: 'dark', autoPauseMins: 10, promptEnabled: true, promptAfterMins: 2, longSessionHours: 3 },
 }
 
 const WAITING_COPY =

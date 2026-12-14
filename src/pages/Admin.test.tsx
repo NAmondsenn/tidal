@@ -20,7 +20,7 @@ const STUDY: StudyState = {
   exams: [],
   sessions: [],
   timer: idle,
-  settings: { dailyGoalMins: 120, appearance: 'dark', autoPauseMins: 10, promptEnabled: true, promptAfterMins: 2 },
+  settings: { dailyGoalMins: 120, appearance: 'dark', autoPauseMins: 10, promptEnabled: true, promptAfterMins: 2, longSessionHours: 3 },
 }
 const account = (patch: Partial<AdminAccount>): AdminAccount => ({
   id: 'x', username: 'x', displayName: 'X', email: null, role: 'user', status: 'approved',

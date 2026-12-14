@@ -33,7 +33,7 @@ function make(sessions: Session[], timer: Partial<Timer> = {}, goalMins = 120): 
     exams: [],
     sessions,
     timer: { ...idle, ...timer },
-    settings: { dailyGoalMins: goalMins, appearance: 'auto', autoPauseMins: 10, promptEnabled: true, promptAfterMins: 2 },
+    settings: { dailyGoalMins: goalMins, appearance: 'auto', autoPauseMins: 10, promptEnabled: true, promptAfterMins: 2, longSessionHours: 3 },
   }
 }
 

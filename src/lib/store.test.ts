@@ -33,7 +33,7 @@ function study(rev = 1, timerPatch: Partial<Timer> = {}): StudyState {
     rev,
     subjects: [{ id: 'maths', name: 'Maths', color: '#4ea3ff' }, { id: 'hist', name: 'History', color: '#ff9f0a' }, { id: 'gone', name: 'Latin', color: '#bf5af2', deletedAt: 1 }],
     exams: [], sessions: [], timer: { ...idle, ...timerPatch },
-    settings: { dailyGoalMins: 120, appearance: 'dark', autoPauseMins: 10, promptEnabled: true, promptAfterMins: 2 },
+    settings: { dailyGoalMins: 120, appearance: 'dark', autoPauseMins: 10, promptEnabled: true, promptAfterMins: 2, longSessionHours: 3 },
   }
 }
 const running = (patch: Partial<Timer> = {}): Partial<Timer> => ({ active: true, subjectId: 'maths', startedAt: Date.now(), ...patch })

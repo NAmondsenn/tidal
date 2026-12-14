@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react'
-import { ChevronRight, MessageCircleQuestionMark, Palette, Pause, Plus, Target } from 'lucide-react'
+import { ChevronRight, Hourglass, MessageCircleQuestionMark, Palette, Pause, Plus, Target } from 'lucide-react'
 import { Alert } from '../components/Alert'
 import { Card } from '../components/Card'
 import { PageHead } from '../components/PageHead'
@@ -23,6 +23,7 @@ import { SubjectAvatar, SubjectSheet } from '../sheets/SubjectSheet'
 const GOAL = { min: 15, max: 720, step: 15 }
 const AUTO_PAUSE_STEPS = [0, 5, 10, 15, 20, 30, 45, 60]
 const PROMPT_AFTER_STEPS = [1, 2, 3, 5, 10]
+const LONG_SESSION_STEPS = [0, 2, 3, 4, 6]
 const ON_OFF = [
   { value: 'on', label: 'On' },
   { value: 'off', label: 'Off' },
@@ -58,13 +59,17 @@ export function takeGoogleReturn(): string | null {
 
 /* ---------- Layout ---------- */
 
-export function Section({ title, foot, children }: { title: string; foot?: string; children: ReactNode }) {
+export function Section({ title, foot, children }: { title: string; foot?: string | string[]; children: ReactNode }) {
   const id = useId()
   return (
     <section className="settings-section" aria-labelledby={id}>
       <h2 id={id}>{title}</h2>
       <Card className="settings-card">{children}</Card>
-      {foot && <p className="settings-foot">{foot}</p>}
+      {[foot ?? []].flat().map((line) => (
+        <p key={line} className="settings-foot">
+          {line}
+        </p>
+      ))}
     </section>
   )
 }
@@ -255,6 +260,8 @@ function PasswordForm({ user }: { user: User }) {
     if (busy || !ready) return
     const problem = newPasswordProblem(next, confirm)
     if (problem) return setError({ message: problem, google: false })
+    // An earlier problem of the form's own is out of date once this one passes the check.
+    setError({ message: '', google: false })
     setBusy(true)
     try {
       const reply = await api<MeReply>('PATCH', '/me', first ? { newPassword: next } : { currentPassword: current, newPassword: next })
@@ -533,6 +540,7 @@ function SettingsPage({ study, user }: { study: StudyState; user: User }) {
   const { shown, change } = useSettingChanges(study)
   const pause = neighbours(AUTO_PAUSE_STEPS, shown.autoPauseMins)
   const ask = neighbours(PROMPT_AFTER_STEPS, shown.promptAfterMins)
+  const long = neighbours(LONG_SESSION_STEPS, shown.longSessionHours)
   const close = () => setSheet(null)
 
   return (
@@ -553,7 +561,10 @@ function SettingsPage({ study, user }: { study: StudyState; user: User }) {
         </Section>
         <Section
           title="Auto-pause"
-          foot="A session started in Notes or GetFlashed pauses when there’s been no typing, clicking or scrolling in Notes, GetFlashed or Tidal for this long. The idle time isn’t counted, and it carries on by itself when you’re back. Sessions you start here never pause on their own, so you can study away from the screen."
+          foot={[
+            'A session started in Notes or GetFlashed pauses when there’s been no typing, clicking or scrolling in Notes, GetFlashed or Tidal for this long. The idle time isn’t counted, and it carries on by itself when you’re back. Sessions you start here never pause on their own, so you can study away from the screen.',
+            'When a timer has run this long, Tidal asks whether you’re still studying.',
+          ]}
         >
           <Row icon={<Pause size={16} />} tone="orange" title="Pause when idle" detail={shown.autoPauseMins === 0 ? 'Off' : `after ${shown.autoPauseMins} min`}>
             <Stepper
@@ -563,6 +574,16 @@ function SettingsPage({ study, user }: { study: StudyState; user: User }) {
               canIncrease={pause.higher !== null}
               onDecrease={() => pause.lower !== null && void change('autoPauseMins', pause.lower)}
               onIncrease={() => pause.higher !== null && void change('autoPauseMins', pause.higher)}
+            />
+          </Row>
+          <Row icon={<Hourglass size={16} />} tone="orange" title="Check long sessions" detail={shown.longSessionHours === 0 ? 'Off' : `${shown.longSessionHours} h`}>
+            <Stepper
+              decreaseLabel="Check sooner"
+              increaseLabel="Check later"
+              canDecrease={long.lower !== null}
+              canIncrease={long.higher !== null}
+              onDecrease={() => long.lower !== null && void change('longSessionHours', long.lower)}
+              onIncrease={() => long.higher !== null && void change('longSessionHours', long.higher)}
             />
           </Row>
         </Section>

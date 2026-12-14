@@ -25,7 +25,7 @@ const study = (over: Partial<StudyState> = {}): StudyState => ({
   exams: [],
   sessions: [],
   timer: { active: false, paused: false, subjectId: null, startedAt: null, elapsedMs: 0, source: null, detail: null, idle: false },
-  settings: { dailyGoalMins: 120, appearance: 'dark', autoPauseMins: 5, promptEnabled: false, promptAfterMins: 20 },
+  settings: { dailyGoalMins: 120, appearance: 'dark', autoPauseMins: 5, promptEnabled: false, promptAfterMins: 20, longSessionHours: 3 },
   ...over,
 })
 const runningTimer = (paused = false, elapsedMs = 75_000) => ({

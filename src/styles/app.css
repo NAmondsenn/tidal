@@ -2465,6 +2465,13 @@ a.btn {
   color: var(--text-3);
 }
 
+/* "Still studying?": the three answers, one under another so each reads whole at 360px. */
+.long-check-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
 /* A field inside an alert (the current password): left-aligned like any form. */
 .alert-field {
   display: flex;

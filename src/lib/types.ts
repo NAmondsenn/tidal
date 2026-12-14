@@ -48,6 +48,8 @@ export interface Settings {
   autoPauseMins: number
   promptEnabled: boolean
   promptAfterMins: number
+  /** Hours a timer may run before Tidal asks whether you are still studying: 0 (off), 2, 3, 4 or 6. */
+  longSessionHours: number
 }
 
 export interface Timer {

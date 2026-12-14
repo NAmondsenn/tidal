@@ -87,7 +87,7 @@ async function type(el: HTMLInputElement | HTMLSelectElement | HTMLTextAreaEleme
 }
 
 async function open(state: Partial<StudyState> = {}, path = '/exams') {
-  server = { rev: 1, subjects, exams, sessions: [], timer: idle, settings: { dailyGoalMins: 120, appearance: 'dark', autoPauseMins: 10, promptEnabled: true, promptAfterMins: 20 }, ...state }
+  server = { rev: 1, subjects, exams, sessions: [], timer: idle, settings: { dailyGoalMins: 120, appearance: 'dark', autoPauseMins: 10, promptEnabled: true, promptAfterMins: 20, longSessionHours: 3 }, ...state }
   window.history.replaceState(null, '', path)
   await act(async () => root.render(<App />))
   await settle()

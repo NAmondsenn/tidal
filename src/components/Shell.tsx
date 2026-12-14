@@ -7,6 +7,7 @@ import { applyAppearance } from '../lib/theme'
 import type { AdminAccountsReply, StudyState } from '../lib/types'
 import { onRefreshWaiting } from '../lib/waiting'
 import { Header } from './Header'
+import { LongSessionCheck } from './LongSessionCheck'
 import { ShellContext } from './PageHead'
 import { Admin } from '../pages/Admin'
 import { Exams } from '../pages/Exams'
@@ -127,6 +128,7 @@ export function Shell() {
     <ShellContext.Provider value={{ user, waiting, phone }}>
       <div className={phone ? 'shell is-phone' : 'shell'}>
         <DocumentTitle />
+        <LongSessionCheck />
         {!phone && <Header user={user} waiting={waiting} />}
         <main className="page">
           <Page />

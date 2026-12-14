@@ -99,7 +99,7 @@ function setMedia(phone: boolean) {
 }
 
 async function open(state: Partial<StudyState> = {}) {
-  server = { rev: 1, subjects, exams, sessions, timer: idle, settings: { dailyGoalMins: 120, appearance: 'dark', autoPauseMins: 10, promptEnabled: true, promptAfterMins: 20 }, ...state }
+  server = { rev: 1, subjects, exams, sessions, timer: idle, settings: { dailyGoalMins: 120, appearance: 'dark', autoPauseMins: 10, promptEnabled: true, promptAfterMins: 20, longSessionHours: 3 }, ...state }
   await act(async () => root.render(<App />))
   await settle()
   await settle()
@@ -165,7 +165,7 @@ test('Today shows the day against the goal with what is left; This week, the tot
 })
 
 test('Today says Goal reached once the goal is met', async () => {
-  await open({ settings: { dailyGoalMins: 60, appearance: 'dark', autoPauseMins: 10, promptEnabled: true, promptAfterMins: 20 } })
+  await open({ settings: { dailyGoalMins: 60, appearance: 'dark', autoPauseMins: 10, promptEnabled: true, promptAfterMins: 20, longSessionHours: 3 } })
   expect(q('.today-card .today-status')?.textContent).toBe('Goal reached')
   expect(q('.today-card .today-status')?.classList.contains('met')).toBe(true)
 })

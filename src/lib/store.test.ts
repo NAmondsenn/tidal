@@ -4,6 +4,7 @@ import { act, createElement } from 'react'
 import { OfflineError } from './api'
 import { boot, elapsedSecs, mutate, resetStoreForTests, selectSubject, showToast, signOut, startLiveUpdates, timer, useApp, useNow } from './store'
 import type { StudyState, Timer, User } from './types'
+import { NEW_JOURNEY } from './journeyFixture'
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -31,6 +32,7 @@ const user = (status: User['status'] = 'approved'): User => ({
 function study(rev = 1, timerPatch: Partial<Timer> = {}): StudyState {
   return {
     rev,
+    journey: NEW_JOURNEY,
     subjects: [{ id: 'maths', name: 'Maths', color: '#4ea3ff' }, { id: 'hist', name: 'History', color: '#ff9f0a' }, { id: 'gone', name: 'Latin', color: '#bf5af2', deletedAt: 1 }],
     exams: [], sessions: [], timer: { ...idle, ...timerPatch },
     settings: { dailyGoalMins: 120, appearance: 'dark', autoPauseMins: 10, promptEnabled: true, promptAfterMins: 2, longSessionHours: 3 },

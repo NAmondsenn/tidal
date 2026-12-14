@@ -42,6 +42,51 @@ export interface Session {
   originalDuration?: number
 }
 
+/**
+ * The all-time numbers behind each island's living feature (server/journey.mjs). Subject hours are sizes only, with no names, so
+ * the front page can show them.
+ */
+export interface FeatureFigures {
+  totalHours: number
+  /** The longest run of days in a row at or over today's goal. */
+  bestStreak: number
+  goalDays: number
+  /** Weeks with a session, this week counted even when it has none. */
+  weeksActive: number
+  /** Hours per subject that has any, most first. */
+  subjectHours: number[]
+  longestSessionMins: number
+  sessions: number
+  months20h: number
+  examsPassed: number
+}
+
+/**
+ * Where an account is on the ten islands (server/journey.mjs, journeyOf), sent inside GET /api/state and beside the preview
+ * in GET /api/preview. Seconds are progress seconds; `island` is 0 (Sandbar) to 9 (the Grand Isle).
+ */
+export interface Journey {
+  /** When the journey started (the first goal history entry), in ms. */
+  start: number
+  /** The day (YYYY-MM-DD, server time zone) it was worked out on, which boostsToday is for. */
+  day: string
+  /** Counted study, not including a timer that is running. */
+  countedSecs: number
+  boostSecs: number
+  island: number
+  upgrades: number
+  /** How many upgrades the island has, or null for the Grand Isle. */
+  upgradesTotal: number | null
+  /** Progress still needed for the next upgrade. */
+  nextInSecs: number | null
+  /** Each finished island, oldest first: when (ms) it was finished and the counted study done while it was the one being built. */
+  finished: { island: number; at: number; studySecs: number }[]
+  boostsToday: { daily: boolean; weekly: boolean }
+  features: FeatureFigures
+  /** When the account last saw its journey (ms), or null. */
+  seenAt: number | null
+}
+
 export interface Settings {
   dailyGoalMins: number
   appearance: 'light' | 'dark' | 'auto'
@@ -76,6 +121,7 @@ export interface StudyState {
   sessions: Session[]
   timer: Timer
   settings: Settings
+  journey: Journey
   /**
    * Added by the page, not the server: when (Date.now()) this reply arrived. The running timer's elapsed time counts on from
    * here (see liveSecs in stats.ts). Without it the elapsed time is taken as of "now".
@@ -118,11 +164,17 @@ export interface Preview {
   week: { start: string; days: number[]; goalDays: number }
   streakDays: number
   weeksActive: number
+  /**
+   * Added by the page, not in the server's `preview` object: GET /api/preview sends the journey beside it, and the page puts it
+   * here when it loads the preview (see usePreview), so everything it draws from the preview reaches it in one value.
+   */
+  journey: Journey
 }
 
-/** GET /api/preview. */
+/** GET /api/preview. The journey is a sibling of `preview`, not inside it. */
 export interface PreviewReply {
-  preview: Preview
+  preview: Omit<Preview, 'journey'>
+  journey: Journey
   generatedAt: number
 }
 

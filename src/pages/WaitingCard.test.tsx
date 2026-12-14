@@ -6,6 +6,7 @@ import { App } from '../App'
 import { DeclinedCard, OfflineCard, WaitingCard } from './WaitingCard'
 import { resetStoreForTests, useApp } from '../lib/store'
 import type { Preview, User } from '../lib/types'
+import { NEW_JOURNEY } from '../lib/journeyFixture'
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -25,7 +26,7 @@ const calls = (key: string) => fetchMock.mock.calls.filter(([url, init]) => `${i
 const ok = (body: unknown): Answer => ({ status: 200, body })
 
 const NOON = new Date(2026, 11, 13, 12, 0, 0).getTime()
-const preview: Preview = { totalSecs: 3600, todaySecs: 0, goalSecs: 7200, week: { start: '2026-12-07', days: [0, 0, 0, 0, 0, 0, 0], goalDays: 0 }, streakDays: 0, weeksActive: 1 }
+const preview: Omit<Preview, 'journey'> = { totalSecs: 3600, todaySecs: 0, goalSecs: 7200, week: { start: '2026-12-07', days: [0, 0, 0, 0, 0, 0, 0], goalDays: 0 }, streakDays: 0, weeksActive: 1 }
 const user = (status: User['status'], displayName = 'Sam'): User => ({
   id: 'u1', username: 'sam.k', displayName, email: null, role: 'user', status, createdAt: 0, approvedAt: null, lastSeenAt: null, hasPassword: true, hasGoogle: false,
 })
@@ -54,7 +55,7 @@ async function mountApp() {
 
 beforeEach(() => {
   vi.useFakeTimers({ now: NOON, toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] })
-  routes = { 'GET /preview': ok({ preview, generatedAt: NOON }), 'GET /auth-options': ok({ google: false }) }
+  routes = { 'GET /preview': ok({ preview, journey: NEW_JOURNEY, generatedAt: NOON }), 'GET /auth-options': ok({ google: false }) }
   fetchMock.mockClear()
   vi.stubGlobal('fetch', fetchMock)
   resetStoreForTests()

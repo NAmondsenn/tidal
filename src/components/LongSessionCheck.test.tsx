@@ -4,6 +4,7 @@ import { act } from 'react'
 import { App } from '../App'
 import { resetStoreForTests } from '../lib/store'
 import type { Session, Settings, StudyState, Subject, Timer, User } from '../lib/types'
+import { NEW_JOURNEY } from '../lib/journeyFixture'
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -80,7 +81,7 @@ const timerPosts = () =>
 const checked = () => localStorage.getItem('tidal_long_checked')
 
 async function open(state: Partial<StudyState> = {}) {
-  server = { rev: 1, subjects, exams: [], sessions: [], timer: idle, settings: SETTINGS, ...state }
+  server = { rev: 1, journey: NEW_JOURNEY, subjects, exams: [], sessions: [], timer: idle, settings: SETTINGS, ...state }
   stoppedFrom = Date.now()
   window.history.replaceState(null, '', '/')
   await act(async () => root.render(<App />))
@@ -175,7 +176,7 @@ test('time spent paused does not count towards the setting', async () => {
 
 test('the question shows on any page, not only the Summary', async () => {
   window.history.replaceState(null, '', '/stats')
-  server = { rev: 1, subjects, exams: [], sessions: [], timer: running(3 * H + 5000), settings: SETTINGS }
+  server = { rev: 1, journey: NEW_JOURNEY, subjects, exams: [], sessions: [], timer: running(3 * H + 5000), settings: SETTINGS }
   await act(async () => root.render(<App />))
   await settle()
   await settle()

@@ -8,6 +8,7 @@ import type { Session, StudyState, Timer } from './types'
 // The server's own preview numbers: the page's must agree with them for the same data. (Plain JS, so it has no types.)
 // @ts-expect-error the server is not typed
 import { previewSummary } from '../../server/stats.mjs'
+import { NEW_JOURNEY } from './journeyFixture'
 
 // Sunday 13 December 2026, 12:00 London time (the test script fixes TZ=Europe/London). Its week is 7-13 December.
 const at = (y: number, m: number, d: number, h = 0, min = 0) => new Date(y, m - 1, d, h, min).getTime()
@@ -25,6 +26,7 @@ function session(subjectId: string, startTime: number, duration: number, over: P
 function make(sessions: Session[], timer: Partial<Timer> = {}, goalMins = 120): StudyState {
   return {
     rev: 1,
+    journey: NEW_JOURNEY,
     subjects: [
       { id: 'maths', name: 'Maths', color: '#4ea3ff' },
       { id: 'hist', name: 'History', color: '#ff9f0a' },

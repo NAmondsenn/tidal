@@ -5,6 +5,7 @@ import { App } from '../App'
 import appCss from '../styles/app.css?raw'
 import { resetStoreForTests } from '../lib/store'
 import type { Session, StudyState, Subject, Timer, User } from '../lib/types'
+import { NEW_JOURNEY } from '../lib/journeyFixture'
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -85,7 +86,7 @@ const prev = () => q<HTMLButtonElement>('button[aria-label="Previous month"]')!
 const next = () => q<HTMLButtonElement>('button[aria-label="Next month"]')!
 
 async function open(state: Partial<StudyState> = {}) {
-  server = { rev: 1, subjects, exams: [], sessions, timer: idle, settings: { dailyGoalMins: 120, appearance: 'dark', autoPauseMins: 10, promptEnabled: true, promptAfterMins: 20, longSessionHours: 3 }, ...state }
+  server = { rev: 1, journey: NEW_JOURNEY, subjects, exams: [], sessions, timer: idle, settings: { dailyGoalMins: 120, appearance: 'dark', autoPauseMins: 10, promptEnabled: true, promptAfterMins: 20, longSessionHours: 3 }, ...state }
   window.history.replaceState(null, '', '/stats')
   await act(async () => root.render(<App />))
   await settle()

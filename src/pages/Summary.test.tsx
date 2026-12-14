@@ -4,6 +4,7 @@ import { act } from 'react'
 import { App } from '../App'
 import { resetStoreForTests } from '../lib/store'
 import type { Exam, Session, StudyState, Subject, Timer, User } from '../lib/types'
+import { NEW_JOURNEY } from '../lib/journeyFixture'
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -99,7 +100,7 @@ function setMedia(phone: boolean) {
 }
 
 async function open(state: Partial<StudyState> = {}) {
-  server = { rev: 1, subjects, exams, sessions, timer: idle, settings: { dailyGoalMins: 120, appearance: 'dark', autoPauseMins: 10, promptEnabled: true, promptAfterMins: 20, longSessionHours: 3 }, ...state }
+  server = { rev: 1, journey: NEW_JOURNEY, subjects, exams, sessions, timer: idle, settings: { dailyGoalMins: 120, appearance: 'dark', autoPauseMins: 10, promptEnabled: true, promptAfterMins: 20, longSessionHours: 3 }, ...state }
   await act(async () => root.render(<App />))
   await settle()
   await settle()

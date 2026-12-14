@@ -44,7 +44,7 @@ function usePreview(): { preview: Preview | null; failed: boolean } {
         const reply = await api<PreviewReply>('GET', '/preview')
         if (!reply.preview) throw new Error('No preview.')
         if (live) {
-          setPreview(reply.preview)
+          setPreview({ ...reply.preview, journey: reply.journey })
           setFailed(false)
         }
       } catch {

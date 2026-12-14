@@ -6,6 +6,7 @@ import { FrontPage } from './FrontPage'
 import { SignInCard } from './SignInCard'
 import { boot, mutate, resetStoreForTests } from '../lib/store'
 import type { Preview, User } from '../lib/types'
+import { NEW_JOURNEY } from '../lib/journeyFixture'
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -32,7 +33,7 @@ const ok = (body: unknown): Answer => ({ status: 200, body })
 
 // Sunday 13 December 2026, 12:00 London time; the week began on Monday 7 December.
 const NOON = new Date(2026, 11, 13, 12, 0, 0).getTime()
-const preview: Preview = {
+const preview: Omit<Preview, 'journey'> = {
   totalSecs: 36 * 3600 + 5 * 60,
   todaySecs: 6 * 3600 + 44 * 60,
   goalSecs: 2 * 3600,
@@ -71,7 +72,7 @@ const submit = () => click(host.querySelector('form button[type="submit"]')!)
 
 beforeEach(() => {
   vi.useFakeTimers({ now: NOON, toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] })
-  routes = { 'GET /preview': ok({ preview, generatedAt: NOON }), 'GET /auth-options': ok({ google: false }) }
+  routes = { 'GET /preview': ok({ preview, journey: NEW_JOURNEY, generatedAt: NOON }), 'GET /auth-options': ok({ google: false }) }
   fetchMock.mockClear()
   vi.stubGlobal('fetch', fetchMock)
   resetStoreForTests()
@@ -121,7 +122,7 @@ test('the island slot says the journey is still to come', async () => {
 test('the preview is read again every 30 seconds, but not while the page is hidden', async () => {
   await mount()
   expect(calls('GET /preview')).toHaveLength(1)
-  routes['GET /preview'] = ok({ preview: { ...preview, totalSecs: 40 * 3600 }, generatedAt: NOON + 30_000 })
+  routes['GET /preview'] = ok({ preview: { ...preview, totalSecs: 40 * 3600 }, journey: NEW_JOURNEY, generatedAt: NOON + 30_000 })
   await advance(30_000)
   expect(calls('GET /preview')).toHaveLength(2)
   expect(host.textContent).toContain('40h')
@@ -139,7 +140,7 @@ test('a preview that cannot be read says so, and one that fails later keeps the 
   routes['GET /preview'] = 'offline'
   await mount()
   expect(host.textContent).toContain('The live preview is not available right now.')
-  routes['GET /preview'] = ok({ preview, generatedAt: NOON })
+  routes['GET /preview'] = ok({ preview, journey: NEW_JOURNEY, generatedAt: NOON })
   await advance(30_000)
   expect(host.textContent).toContain('36h 5m')
   routes['GET /preview'] = 'offline'

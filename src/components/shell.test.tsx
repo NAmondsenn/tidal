@@ -6,6 +6,7 @@ import { resetStoreForTests, showToast } from '../lib/store'
 import type { StudyState, User } from '../lib/types'
 import tokensCss from '../styles/tokens.css?raw'
 import appCss from '../styles/app.css?raw'
+import { NEW_JOURNEY } from '../lib/journeyFixture'
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -21,6 +22,7 @@ const user = (over: Partial<User> = {}): User => ({
 })
 const study = (over: Partial<StudyState> = {}): StudyState => ({
   rev: 1,
+  journey: NEW_JOURNEY,
   subjects: [{ id: 's1', name: 'CSC2031', color: '#34c759' }],
   exams: [],
   sessions: [],
@@ -315,7 +317,7 @@ test('a toast shows on the signed-in page and, being at App level, on the front 
   me = user()
   fetchMock.mockImplementation(async (url: string) => {
     if (url === '/api/me') return reply(401, { error: 'Sign in first.' })
-    if (url === '/api/preview') return reply(200, { preview: { totalSecs: 0, todaySecs: 0, goalSecs: 7200, week: { start: '2026-12-07', days: [0, 0, 0, 0, 0, 0, 0], goalDays: 0 }, streakDays: 0, weeksActive: 0 }, generatedAt: 0 })
+    if (url === '/api/preview') return reply(200, { preview: { totalSecs: 0, todaySecs: 0, goalSecs: 7200, week: { start: '2026-12-07', days: [0, 0, 0, 0, 0, 0, 0], goalDays: 0 }, streakDays: 0, weeksActive: 0 }, journey: NEW_JOURNEY, generatedAt: 0 })
     return reply(200, { google: false })
   })
   await open()
@@ -359,7 +361,7 @@ test('a 401 on the admin’s waiting count signs the page out with the notice', 
   const normal = fetchMock.getMockImplementation()!
   fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
     if (url === '/api/admin/accounts') return reply(401, { error: 'Sign in first.' })
-    if (url === '/api/preview') return reply(200, { preview: { totalSecs: 0, todaySecs: 0, goalSecs: 7200, week: { start: '2026-12-07', days: [0, 0, 0, 0, 0, 0, 0], goalDays: 0 }, streakDays: 0, weeksActive: 0 }, generatedAt: 0 })
+    if (url === '/api/preview') return reply(200, { preview: { totalSecs: 0, todaySecs: 0, goalSecs: 7200, week: { start: '2026-12-07', days: [0, 0, 0, 0, 0, 0, 0], goalDays: 0 }, streakDays: 0, weeksActive: 0 }, journey: NEW_JOURNEY, generatedAt: 0 })
     if (url === '/api/auth-options') return reply(200, { google: false })
     return normal(url, init)
   })
@@ -384,7 +386,7 @@ test('the toast sits above the tab bar only where there is one', async () => {
   resetStoreForTests()
   fetchMock.mockImplementation(async (url: string) => {
     if (url === '/api/me') return reply(401, { error: 'Sign in first.' })
-    if (url === '/api/preview') return reply(200, { preview: { totalSecs: 0, todaySecs: 0, goalSecs: 7200, week: { start: '2026-12-07', days: [0, 0, 0, 0, 0, 0, 0], goalDays: 0 }, streakDays: 0, weeksActive: 0 }, generatedAt: 0 })
+    if (url === '/api/preview') return reply(200, { preview: { totalSecs: 0, todaySecs: 0, goalSecs: 7200, week: { start: '2026-12-07', days: [0, 0, 0, 0, 0, 0, 0], goalDays: 0 }, streakDays: 0, weeksActive: 0 }, journey: NEW_JOURNEY, generatedAt: 0 })
     return reply(200, { google: false })
   })
   await open()

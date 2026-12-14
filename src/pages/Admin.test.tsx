@@ -4,6 +4,7 @@ import { act } from 'react'
 import { App } from '../App'
 import { resetStoreForTests } from '../lib/store'
 import type { AdminAccount, StudyState, Timer, User } from '../lib/types'
+import { NEW_JOURNEY } from '../lib/journeyFixture'
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -16,6 +17,7 @@ const TEMPORARY = 'Zx9-temp-Qk3vLm2w'
 const idle: Timer = { active: false, paused: false, subjectId: null, startedAt: null, elapsedMs: 0, source: null, detail: null, idle: false }
 const STUDY: StudyState = {
   rev: 1,
+  journey: NEW_JOURNEY,
   subjects: [{ id: 's1', name: 'CSC2031', color: '#007aff' }],
   exams: [],
   sessions: [],

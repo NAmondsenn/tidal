@@ -6,6 +6,7 @@ import { navigate } from '../lib/router'
 import { resetStoreForTests } from '../lib/store'
 import { applyAppearance, rememberedAppearance } from '../lib/theme'
 import type { Session, Settings, StudyState, Subject, Timer, User } from '../lib/types'
+import { NEW_JOURNEY } from '../lib/journeyFixture'
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -129,7 +130,7 @@ async function type(el: HTMLInputElement | HTMLTextAreaElement, value: string) {
 }
 
 async function open(state: Partial<StudyState> = {}, user: Partial<User> = {}, path = '/settings') {
-  server = { rev: 1, subjects, exams: [], sessions, timer: idle, settings: SETTINGS, ...state }
+  server = { rev: 1, journey: NEW_JOURNEY, subjects, exams: [], sessions, timer: idle, settings: SETTINGS, ...state }
   me = { ...baseUser, ...user }
   window.history.replaceState(null, '', path)
   await act(async () => root.render(<App />))

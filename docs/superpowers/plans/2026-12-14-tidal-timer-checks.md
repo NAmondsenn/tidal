@@ -44,12 +44,12 @@
 
 **Interfaces:**
 - `Timer.checkedMs`, `Timer.checkEveryMs`. `liveJourney` adds min(live elapsed, checkedMs + checkEveryMs) for a running timer (no 240-minute cap for live time any more); `timerCountsNow` true while live elapsed ≤ checkedMs + checkEveryMs. Agreement test with the server's counting for a running timer.
-- "Still studying?" opens whenever live elapsed passes checkedMs + checkEveryMs and isn't answered for this checked point (remember the answered point, not once per run); "Keep going" and Escape send `POST /api/timer {action:'confirm'}`; "Stop now" and "Stop and fix the length" as now. Copy: "This timer has been running for <fmtShort>. Time after <fmtShort of checked point + interval> counts towards your islands once you say you're still studying."
-- TimerCard note while not counting: "Not counting: are you still studying?".
+- "Still studying?" opens whenever live elapsed passes checkedMs + checkEveryMs and isn't answered for this checked point (remember the answered point, not once per run); "Keep going" sends `POST /api/timer {action:'confirm'}`; Escape and the scrim only close it (no confirm), and it reopens when the next interval passes or the page reloads; "Stop now" and "Stop and fix the length" as now. Copy: "This timer has been running for <fmtShort>. Time after <fmtShort of checked point + interval> counts towards your islands once you say you're still studying."
+- TimerCard note while not counting: "Not counting: are you still studying?" with an "I'm still studying" button that sends the same confirm.
 - Settings: Check long sessions steps 1 h, 2 h, 3 h, 4 h (no Off); footer: "When a timer has run this long with no typing, clicking or scrolling in Tidal, Notes or GetFlashed, Tidal asks whether you're still studying. Until you answer, the time after that doesn't count towards your islands."
 - The toast after an unanswered long stop stays.
 
-- [ ] Steps: failing tests (live counted stops at the limit and resumes after a confirm; the question reopens after another interval; Escape confirms; the note; the settings steps; the agreement test); implement; full `npm test` once and `npm run build`; commit "Ask again each interval and show when timer time stops counting".
+- [ ] Steps: failing tests (live counted stops at the limit and resumes after a confirm; the question reopens after another interval; Escape closes without confirming; the timer card button confirms; the note; the settings steps; the agreement test); implement; full `npm test` once and `npm run build`; commit "Ask again each interval and show when timer time stops counting".
 
 ## After the tasks (controller)
 Push `rebuild` and fast-forward `main`; deploy to live only on his word (bench `deploy.sh tidal`).

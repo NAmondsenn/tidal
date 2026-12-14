@@ -2050,10 +2050,16 @@ kbd {
   color: #8b7cff;
 }
 
-/* The calendar takes two columns and both rows beside Subjects and By weekday. */
+/* The calendar takes two columns; beside it one column holds Subjects (as tall as its content) and By weekday (the rest of the height). */
 .stats-calendar {
-  grid-row: span 2;
   padding: 24px;
+}
+
+.stats-side {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  min-width: 0;
 }
 
 .stats-subjects,
@@ -2063,6 +2069,21 @@ kbd {
   flex-direction: column;
   gap: 14px;
   padding: 24px;
+}
+
+.stats-subjects {
+  flex: none;
+}
+
+.stats-side .stats-weekday {
+  flex: 1 1 auto;
+}
+
+/* The bars grow with the card, never shorter than 120px. */
+.stats-weekday .weekday-chart {
+  flex: 1 1 120px;
+  min-height: 120px;
+  height: auto;
 }
 
 .stats-weeks {
@@ -2441,8 +2462,9 @@ kbd {
     border-top: 1px solid var(--card-border);
   }
 
-  .stats-calendar {
-    grid-row: auto;
+  /* One column again: the wrapper steps aside so the cards sit in the grid as before. */
+  .stats-side {
+    display: contents;
   }
 }
 

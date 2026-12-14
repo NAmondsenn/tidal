@@ -40,8 +40,8 @@ function Highlight({ Icon, tone, label, value }: { Icon: typeof Clock; tone: str
 }
 
 /**
- * Stats, on the Summary's three-column grid: the four highlights in one card; the calendar (two columns) with the chosen day's detail, Subjects
- * for all time and By weekday beside it; and every week back to the first, each opening its week. Everything is worked out from
+ * Stats, on the Summary's three-column grid: the four highlights in one card; the calendar (two columns) with the chosen day's detail, and beside it one column
+ * holding Subjects for all time (sized to its content) and By weekday (the rest of the height); and every week back to the first, each opening its week. Everything is worked out from
  * one `now` (see lib/stats.ts), so a running timer moves the numbers and midnight moves "today".
  */
 export function Stats() {
@@ -222,54 +222,56 @@ export function Stats() {
           </div>
         </Card>
 
-        <Card className="stats-subjects">
-          <div className="card-title-row">
-            <h3>Subjects</h3>
-            <span className="card-aside">All time</span>
-          </div>
-          {everything.length === 0 ? (
-            <p className="card-empty">No study time logged yet.</p>
-          ) : (
-            everything.map((t) => (
-              <div key={t.subjectId} className="subject-row">
-                <div className="subject-line">
-                  <span className="subject-label">
-                    <span className="dot" style={{ background: t.color }} aria-hidden="true" />
-                    <span className="subject-name">{t.name}</span>
-                  </span>
-                  <span className="subject-figures">
-                    <b className="subject-time">{fmtShort(t.secs)}</b>
-                    <span className="subject-share">{Math.round((t.secs / total) * 100)}%</span>
-                  </span>
+        <div className="stats-side">
+          <Card className="stats-subjects">
+            <div className="card-title-row">
+              <h3>Subjects</h3>
+              <span className="card-aside">All time</span>
+            </div>
+            {everything.length === 0 ? (
+              <p className="card-empty">No study time logged yet.</p>
+            ) : (
+              everything.map((t) => (
+                <div key={t.subjectId} className="subject-row">
+                  <div className="subject-line">
+                    <span className="subject-label">
+                      <span className="dot" style={{ background: t.color }} aria-hidden="true" />
+                      <span className="subject-name">{t.name}</span>
+                    </span>
+                    <span className="subject-figures">
+                      <b className="subject-time">{fmtShort(t.secs)}</b>
+                      <span className="subject-share">{Math.round((t.secs / total) * 100)}%</span>
+                    </span>
+                  </div>
+                  <div className="subject-bar">
+                    <div className="subject-fill" style={{ width: `${(t.secs / mostOnASubject) * 100}%`, background: t.color }} />
+                  </div>
                 </div>
-                <div className="subject-bar">
-                  <div className="subject-fill" style={{ width: `${(t.secs / mostOnASubject) * 100}%`, background: t.color }} />
-                </div>
-              </div>
-            ))
-          )}
-        </Card>
+              ))
+            )}
+          </Card>
 
-        <Card className="stats-weekday">
-          <div className="card-title-row">
-            <h3>By weekday</h3>
-            {topDay >= 0 && <span className="card-aside">Most on {DAY_NAMES[topDay]}s</span>}
-          </div>
-          <div className="weekday-chart">
-            {weekdays.map((secs, i) => (
-              <div key={i} className="weekday-bar" title={`${DAY_NAMES[i]}: ${fmtShort(secs)}`}>
-                <div className="weekday-fill" style={{ height: `${mostOnADay > 0 ? (secs / mostOnADay) * 100 : 0}%` }} />
-              </div>
-            ))}
-          </div>
-          <div className="weekday-letters">
-            {LETTERS.map((letter, i) => (
-              <span key={i} className={i === topDay ? 'top' : undefined}>
-                {letter}
-              </span>
-            ))}
-          </div>
-        </Card>
+          <Card className="stats-weekday">
+            <div className="card-title-row">
+              <h3>By weekday</h3>
+              {topDay >= 0 && <span className="card-aside">Most on {DAY_NAMES[topDay]}s</span>}
+            </div>
+            <div className="weekday-chart">
+              {weekdays.map((secs, i) => (
+                <div key={i} className="weekday-bar" title={`${DAY_NAMES[i]}: ${fmtShort(secs)}`}>
+                  <div className="weekday-fill" style={{ height: `${mostOnADay > 0 ? (secs / mostOnADay) * 100 : 0}%` }} />
+                </div>
+              ))}
+            </div>
+            <div className="weekday-letters">
+              {LETTERS.map((letter, i) => (
+                <span key={i} className={i === topDay ? 'top' : undefined}>
+                  {letter}
+                </span>
+              ))}
+            </div>
+          </Card>
+        </div>
 
         <Card className="stats-weeks">
           <div className="card-title-row">

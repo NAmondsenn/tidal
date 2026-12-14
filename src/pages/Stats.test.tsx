@@ -118,8 +118,10 @@ test('Stats is "All time" over the title, then four highlights, the calendar, Su
   expect(text('.page-head .eyebrow')).toBe('All time')
   expect(text('.page-head h1')).toBe('Stats')
   const grid = q('.summary-grid')!
-  expect([...grid.children].map((c) => ['page-head', 'stats-highlights', 'stats-calendar', 'stats-subjects', 'stats-weekday', 'stats-weeks'].find((n) => c.classList.contains(n)))).toEqual(
-    ['page-head', 'stats-highlights', 'stats-calendar', 'stats-subjects', 'stats-weekday', 'stats-weeks'])
+  expect([...grid.children].map((c) => ['page-head', 'stats-highlights', 'stats-calendar', 'stats-side', 'stats-weeks'].find((n) => c.classList.contains(n)))).toEqual(
+    ['page-head', 'stats-highlights', 'stats-calendar', 'stats-side', 'stats-weeks'])
+  // Subjects and By weekday share one right-hand column wrapper, in that order.
+  expect([...q('.stats-side')!.children].map((c) => ['stats-subjects', 'stats-weekday'].find((n) => c.classList.contains(n)))).toEqual(['stats-subjects', 'stats-weekday'])
   expect(q('.stats-calendar')!.classList.contains('span-2')).toBe(true)
   expect(q('.stats-highlights')!.classList.contains('card')).toBe(true)
   expect(qa('.stats-highlights .card')).toHaveLength(0)
@@ -230,6 +232,24 @@ test('the highlights are one card across the grid, split by thin lines, two by t
   expect(narrow).toMatch(/\.highlight:nth-child\(odd\)\s*{[^}]*border-left:\s*0/)
   expect(narrow).toMatch(/\.highlight:nth-child\(n \+ 3\)\s*{[^}]*border-top:\s*1px solid var\(--card-border\)/)
   expect(appCss).toMatch(/@media \(max-width: 640px\)\s*{\s*[^{}]*\n\s*\.highlight\s*{[^}]*flex-direction:\s*column/)
+})
+
+test('beside the calendar Subjects keeps to its content and By weekday takes the rest of one right-hand column, which is plain flow on narrow widths', () => {
+  const rule = (css: string, selector: string) => css.match(new RegExp(`(?:^|\\n)\\s*${selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*{([^}]*)}`))?.[1] ?? ''
+  const calendar = rule(appCss, '.stats-calendar')
+  expect(calendar).not.toMatch(/grid-row:\s*span/)
+  const side = rule(appCss, '.stats-side')
+  expect(side).toMatch(/display:\s*flex/)
+  expect(side).toMatch(/flex-direction:\s*column/)
+  expect(side).toMatch(/gap:\s*20px/)
+  expect(rule(appCss, '.stats-subjects')).toMatch(/flex:\s*none/)
+  expect(rule(appCss, '.stats-side .stats-weekday')).toMatch(/flex:\s*1 1 auto/)
+  const chart = rule(appCss, '.stats-weekday .weekday-chart')
+  expect(chart).toMatch(/flex:\s*1 1 120px/)
+  expect(chart).toMatch(/min-height:\s*120px/)
+  expect(chart).toMatch(/height:\s*auto/)
+  const narrow = appCss.slice(appCss.search(/@media \(max-width: 880px\)\s*{\s*(?:\/\*[^*]*\*\/\s*)?\.stats-highlights/))
+  expect(narrow).toMatch(/\.stats-side\s*{[^}]*display:\s*contents/)
 })
 
 /* ---------- A day's detail ---------- */

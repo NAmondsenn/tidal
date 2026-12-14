@@ -4,7 +4,6 @@ import { act, type ReactNode } from 'react'
 import { TodayCard } from './TodayCard'
 import { WeekStrip } from './WeekStrip'
 import { TotalsCard } from './TotalsCard'
-import { IslandSlot } from './IslandSlot'
 import { Ring } from './Ring'
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
@@ -81,10 +80,17 @@ test('TotalsCard shows three numbers, and the islands row only when it is given 
   expect(host.textContent).toContain('Islands finished')
 })
 
-test('IslandSlot says what is coming, and gives its frame to whatever it is handed', async () => {
-  await show(<IslandSlot />)
-  expect(host.textContent).toBe('The island journey arrives in the next part of the build.')
-  await show(<IslandSlot><p id="child">An island</p></IslandSlot>)
-  expect(host.querySelector('#child')).not.toBeNull()
-  expect(host.textContent).not.toContain('next part of the build')
+test('TodayCard puts the island boost line in place of the status: earned in the accent, needing timer time muted', async () => {
+  await show(<TodayCard todaySecs={3 * 3600} goalSecs={7200} showStatus boost={{ text: '+15 min island boost', earned: true }} />)
+  expect(host.querySelector('.today-status')?.textContent).toBe('+15 min island boost')
+  expect(host.querySelector('.today-status')?.classList.contains('met')).toBe(true)
+  expect(host.textContent).not.toContain('Goal reached')
+  await show(<TodayCard todaySecs={3 * 3600} goalSecs={7200} showStatus boost={{ text: 'The boost needs timer time', earned: false }} />)
+  expect(host.querySelector('.today-status')?.textContent).toBe('The boost needs timer time')
+  expect(host.querySelector('.today-status')?.classList.contains('met')).toBe(false)
+  // Without the status (the front page) the boost line still shows; with neither, nothing does.
+  await show(<TodayCard todaySecs={3 * 3600} goalSecs={7200} boost={{ text: '+15 min island boost', earned: true }} />)
+  expect(host.querySelector('.today-status')?.textContent).toBe('+15 min island boost')
+  await show(<TodayCard todaySecs={3 * 3600} goalSecs={7200} boost={null} />)
+  expect(host.querySelector('.today-status')).toBeNull()
 })

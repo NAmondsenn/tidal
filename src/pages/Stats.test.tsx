@@ -343,10 +343,10 @@ test('every session row is a button, and there is no × any more', async () => {
   expect(q('.session-delete')).toBeNull()
 })
 
-test('a row’s name says when, which subject and how long, and that it opens an editor', async () => {
+test('a row’s name says when, which subject, where it came from and how long, and that it opens an editor', async () => {
   await open()
   expect(qa('.day-session').map((r) => r.getAttribute('aria-label'))).toEqual([
-    '09:00 CSC2031, 45m, edit', '11:00 Old module, 15m, edit', '12:00 Deleted subject, 10m, edit',
+    '09:00 CSC2031, Added by hand, 45m, edit', '11:00 Old module, Notes, 15m, edit', '12:00 Deleted subject, Tidal, 10m, edit',
   ])
 })
 

@@ -1,7 +1,7 @@
 // @vitest-environment node
 // (The server reads shared/islands.json with fs and a file URL, which jsdom's URL does not allow; this file needs no DOM.)
 import { describe, expect, test } from 'vitest'
-import { ISLANDS, justFinished, liveJourney, placeAt } from './journey'
+import { ISLANDS, boostLine, justFinished, liveJourney, placeAt } from './journey'
 import type { Journey, StudyState, Timer } from './types'
 // The server's own placement: the page's must agree with it for the same progress. (Plain JS, so it has no types.)
 // @ts-expect-error the server is not typed
@@ -252,5 +252,34 @@ describe('justFinished', () => {
     const reply = journeyAt(11 * HOUR + 120) // the session saved
     expect(justFinished(server, live)).toBe(1) // Jungle Falls, finished mid-session
     expect(justFinished(live, reply)).toBeNull()
+  })
+})
+
+describe('boostLine (the line under Today)', () => {
+  const GOAL = 2 * HOUR
+  const line = (boosts: Partial<Journey['boostsToday']>, todaySecs: number, over: Partial<Journey> = {}, counting = false, goalSecs = GOAL) =>
+    boostLine(journeyAt(30 * HOUR, { boostsToday: { daily: false, weekly: false, ...boosts }, ...over }), { todaySecs, goalSecs, now: NOW, counting })
+
+  test("names today's daily boost, an eighth of the goal", () => {
+    expect(line({ daily: true }, 3 * HOUR)).toEqual({ text: '+15 min island boost', earned: true })
+    expect(line({ daily: true }, 3 * HOUR, {}, false, 90 * 60)).toEqual({ text: '+11 min island boost', earned: true })
+  })
+
+  test('adds the weekly boost, half the goal, on the day it lands', () => {
+    expect(line({ daily: true, weekly: true }, 3 * HOUR)?.text).toBe('+1h 15m island boost')
+  })
+
+  test('says the boost needs timer time when the ring is full but the counted time is not', () => {
+    expect(line({}, 2 * HOUR)).toEqual({ text: 'The boost needs timer time', earned: false })
+  })
+
+  test("takes a journey worked out on another day as no boost today (it would be yesterday's)", () => {
+    expect(line({ daily: true }, 3 * HOUR, { day: '2026-12-12' })).toEqual({ text: 'The boost needs timer time', earned: false })
+  })
+
+  test('says nothing below the goal, with a goal too small for boosts, or while a counting timer may still earn it', () => {
+    expect(line({}, GOAL - 1)).toBeNull()
+    expect(line({}, HOUR, {}, false, 45 * 60)).toBeNull()
+    expect(line({}, 3 * HOUR, {}, true)).toBeNull()
   })
 })

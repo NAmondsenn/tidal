@@ -5,6 +5,7 @@
  * they change only on the next reply.
  */
 import table from '../../shared/islands.json'
+import { dayKey, fmtShort } from './dates'
 import { liveSecs } from './stats'
 import type { Journey, StudyState } from './types'
 
@@ -97,4 +98,52 @@ export function liveJourney(journey: Journey, study: StudyState, now: number): J
 export function justFinished(prev: Journey | null, next: Journey): number | null {
   if (!prev || next.island <= prev.island) return null
   return next.island - 1
+}
+
+/** A whole number of minutes as the island lines say it: "24 min" under an hour, else "1h 30m" or "2h". */
+export function fmtIslandMins(mins: number): string {
+  const m = Math.max(0, Math.round(mins))
+  return m < 60 ? `${m} min` : fmtShort(m * 60)
+}
+
+/**
+ * When the next upgrade lands, for "next in ...": rounded up to whole minutes ("24 min"), and "under a minute" for less than
+ * one. Progress seconds can be halves (a boost is an eighth of the goal), hence the rounding.
+ */
+export function fmtNextIn(secs: number): string {
+  return secs < 60 ? 'under a minute' : fmtIslandMins(Math.ceil(secs / 60 - 1e-9))
+}
+
+export interface BoostLine {
+  text: string
+  /** True for a boost earned today (shown in the accent); false for "The boost needs timer time". */
+  earned: boolean
+}
+
+/**
+ * The island line under Today, or null: "+15 min island boost" once today has earned the daily boost (an eighth of the goal,
+ * plus half the goal when the weekly one lands today too), or "The boost needs timer time" when the ring is full but the
+ * counted study is not (time added by hand fills the ring and earns no boost). The journey's boosts are for `journey.day`, so a
+ * journey worked out on another day than the browser's today counts as no boost. A goal under the boost minimum never earns
+ * one, so it says nothing; neither does it while a counting timer runs (the boost may land with the next reply).
+ */
+export function boostLine(
+  journey: Journey,
+  { todaySecs, goalSecs, now, counting }: { todaySecs: number; goalSecs: number; now: number; counting: boolean },
+): BoostLine | null {
+  const today = journey.day === dayKey(now)
+  const daily = today && journey.boostsToday.daily
+  const weekly = today && journey.boostsToday.weekly
+  const goalMins = goalSecs / 60
+  if (daily || weekly) {
+    const mins = (daily ? goalMins / table.boost.dailyDivisor : 0) + (weekly ? goalMins / table.boost.weeklyDivisor : 0)
+    return { text: `+${fmtIslandMins(mins)} island boost`, earned: true }
+  }
+  if (goalMins >= table.boost.minGoalMins && todaySecs >= goalSecs && !counting) return { text: 'The boost needs timer time', earned: false }
+  return null
+}
+
+/** Whether the running timer adds to the journey: it runs (paused or not) and is not one added by hand. */
+export function timerCounts(study: StudyState): boolean {
+  return study.timer.active && study.timer.source !== 'manual'
 }

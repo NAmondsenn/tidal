@@ -1,10 +1,13 @@
 import { useEffect, useState } from 'react'
 import { api } from '../lib/api'
 import { addDays, dayKey, parseDayKey } from '../lib/dates'
+import { boostLine } from '../lib/journey'
+import { navigate } from '../lib/router'
 import { signOut, useApp, useNow } from '../lib/store'
 import type { Preview, PreviewReply } from '../lib/types'
 import { Brand } from '../components/Brand'
-import { IslandSlot } from '../components/IslandSlot'
+import { IslandCard } from '../components/IslandCard'
+import { JourneyStrip } from '../components/JourneyStrip'
 import { TodayCard } from '../components/TodayCard'
 import { TotalsCard } from '../components/TotalsCard'
 import { WeekStrip } from '../components/WeekStrip'
@@ -65,6 +68,12 @@ function usePreview(): { preview: Preview | null; failed: boolean } {
     }
   }, [])
   return { preview, failed }
+}
+
+/** Today's island boost, once earned. "The boost needs timer time" is advice for the owner, so the preview leaves it out. */
+function earnedBoost(preview: Preview, now: number) {
+  const line = boostLine(preview.journey, { todaySecs: preview.todaySecs, goalSecs: preview.goalSecs, now, counting: false })
+  return line?.earned ? line : null
 }
 
 /** Which day of the preview's week is today (0 is Monday): -1 if the week has not started, 7 if it is over. */
@@ -128,13 +137,28 @@ export function FrontPage() {
           </div>
           <h1>Tidal</h1>
         </div>
-        <IslandSlot />
+        {/* The admin's island, from the preview's journey alone: no names, and nothing about a timer. */}
+        {preview ? (
+          <IslandCard className="span-2" journey={preview.journey} figures={preview.journey.features} onMap={() => navigate('/map')} preview />
+        ) : (
+          <section className="card island-card island-card-waiting span-2" aria-hidden="true" />
+        )}
         {card}
         {preview ? (
           <>
-            <TodayCard todaySecs={preview.todaySecs} goalSecs={preview.goalSecs} />
+            <TodayCard
+              todaySecs={preview.todaySecs}
+              goalSecs={preview.goalSecs}
+              boost={earnedBoost(preview, now)}
+            />
             <WeekStrip days={preview.week.days} goalSecs={preview.goalSecs} todayIndex={todayIndex(preview.week.start, now)} />
-            <TotalsCard totalSecs={preview.totalSecs} streakDays={preview.streakDays} weeksActive={preview.weeksActive} />
+            <TotalsCard
+              totalSecs={preview.totalSecs}
+              streakDays={preview.streakDays}
+              islandsFinished={preview.journey.island}
+              weeksActive={preview.weeksActive}
+            />
+            <JourneyStrip journey={preview.journey} />
           </>
         ) : (
           <section className="card preview-note" aria-live="polite">

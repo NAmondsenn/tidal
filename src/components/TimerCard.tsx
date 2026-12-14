@@ -8,10 +8,11 @@ import { usePhone } from './usePhone'
 const SOURCES: Record<string, string> = { notes: 'in Notes', flashcards: 'in GetFlashed' }
 
 /**
- * The timer: what it is doing, the time, the subject chips (fixed while it runs), End and Start, Pause or Resume, the Space hint
- * (not on a phone) and "Add a session". `now` comes from the page, which re-reads it every second while the timer runs.
+ * The timer: what it is doing (while it runs, "Counts towards" the island named `island`), the time, the subject chips (fixed
+ * while it runs), End and Start, Pause or Resume, the Space hint (not on a phone) and "Add a session". `now` comes from the page,
+ * which re-reads it every second while the timer runs.
  */
-export function TimerCard({ now, onAddSession }: { now: number; onAddSession: () => void }) {
+export function TimerCard({ now, onAddSession, island }: { now: number; onAddSession: () => void; island?: string }) {
   const { study, selectedSubjectId } = useApp()
   const phone = usePhone()
   const [busy, setBusy] = useState(false)
@@ -19,7 +20,9 @@ export function TimerCard({ now, onAddSession }: { now: number; onAddSession: ()
   const t = study.timer
   const kept = study.subjects.filter((s) => !s.deletedAt)
 
-  const note = !t.active ? '' : t.idle ? 'Paused · no activity' : [t.paused ? 'Paused' : 'Studying', SOURCES[t.source ?? '']].filter(Boolean).join(' · ')
+  // Running, a timer that counts (any but one added by hand, which a timer never is) says which island it builds.
+  const running = island && t.source !== 'manual' ? `Counts towards ${island}` : 'Studying'
+  const note = !t.active ? '' : t.idle ? 'Paused · no activity' : [t.paused ? 'Paused' : running, SOURCES[t.source ?? '']].filter(Boolean).join(' · ')
   const next = !t.active ? 'start' : t.paused ? 'resume' : 'pause'
 
   const run = async (action: 'start' | 'pause' | 'resume' | 'stop') => {

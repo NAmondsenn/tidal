@@ -5,6 +5,15 @@ import { App } from '../App'
 import { resetStoreForTests } from '../lib/store'
 import type { Exam, Session, StudyState, Subject, Timer, User } from '../lib/types'
 import { NEW_JOURNEY } from '../lib/journeyFixture'
+import { placeAt } from '../lib/journey'
+import type { Journey } from '../lib/types'
+import * as scenes from '../islands/scenes'
+
+// The island picture's builder, wrapped so a test can count how often it draws.
+vi.mock('../islands/scenes', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../islands/scenes')>()
+  return { ...real, islandCard: vi.fn(real.islandCard) }
+});
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -132,10 +141,10 @@ test('the Summary is the date and title, then the island, timer, today, this wee
   const grid = q('.summary-grid')!
   expect(grid).not.toBeNull()
   const order = [...grid.children].map((c) =>
-    ['page-head', 'island-slot', 'timer-card', 'today-card', 'week-card', 'totals-card', 'exams-card', 'subjects-card'].find((name) => c.classList.contains(name)))
-  expect(order).toEqual(['page-head', 'island-slot', 'timer-card', 'today-card', 'week-card', 'totals-card', 'exams-card', 'subjects-card'])
+    ['page-head', 'island-card', 'timer-card', 'today-card', 'week-card', 'totals-card', 'exams-card', 'subjects-card'].find((name) => c.classList.contains(name)))
+  expect(order).toEqual(['page-head', 'island-card', 'timer-card', 'today-card', 'week-card', 'totals-card', 'exams-card', 'subjects-card'])
   // Two columns wide: the island and the exams; the rest one each.
-  expect(qa('.summary-grid > .span-2').map((c) => c.classList.contains('island-slot') || c.classList.contains('exams-card'))).toEqual([true, true])
+  expect(qa('.summary-grid > .span-2').map((c) => c.classList.contains('island-card') || c.classList.contains('exams-card'))).toEqual([true, true])
   expect(q('.page-head .eyebrow')?.textContent).toBe('Wednesday 9 December')
   expect(q('.page-head h1')?.textContent).toBe('Summary')
 })
@@ -165,10 +174,77 @@ test('Today shows the day against the goal with what is left; This week, the tot
   expect(q('.subjects-card')?.textContent).toContain('This week')
 })
 
-test('Today says Goal reached once the goal is met', async () => {
-  await open({ settings: { dailyGoalMins: 60, appearance: 'dark', autoPauseMins: 10, promptEnabled: true, promptAfterMins: 20, longSessionHours: 3 } })
+test('Today says Goal reached once a goal too small for island boosts is met', async () => {
+  await open({ settings: { dailyGoalMins: 45, appearance: 'dark', autoPauseMins: 10, promptEnabled: true, promptAfterMins: 20, longSessionHours: 3 } })
   expect(q('.today-card .today-status')?.textContent).toBe('Goal reached')
   expect(q('.today-card .today-status')?.classList.contains('met')).toBe(true)
+})
+
+/* ---------- The island ---------- */
+
+/** A journey at `progress` seconds, placed the page's way, worked out today (Wednesday 9 December). */
+function journeyAt(progress: number, over: Partial<Journey> = {}): Journey {
+  const { fraction: _f, ...placed } = placeAt(progress)
+  void _f
+  const finished = Array.from({ length: placed.island }, (_, island) => ({ island, at: at(1, 9), studySecs: 3600 }))
+  return { ...NEW_JOURNEY, day: '2026-12-09', countedSecs: progress, ...placed, finished, ...over }
+}
+// His account on switch-over day: Frost Isle, 20 of 50, next in 24 min.
+const FROST = journeyAt((1560 + 606) * 60)
+
+async function reopen(state: Partial<StudyState>) {
+  await act(async () => root.unmount())
+  root = createRoot(host)
+  resetStoreForTests()
+  await open(state)
+}
+
+test('the island card shows where the journey is; Open the map goes to the map and Replay journey is offered', async () => {
+  await open({ journey: FROST })
+  const card = q('.island-card')!
+  expect(card.querySelector('h2')?.textContent).toBe('Frost Isle')
+  expect(card.querySelector('.island-count')?.textContent).toBe('Island 4 of 10')
+  expect(card.querySelector('.island-upgrades')?.textContent).toBe('20 of 50 upgrades')
+  expect(card.querySelector('.island-next')?.textContent).toBe('next in 24 min')
+  expect(card.querySelector('[role="img"]')?.getAttribute('aria-label')).toBe('Frost Isle, 20 of 50 upgrades')
+  expect(q('.totals-card')?.textContent).toContain('3Islands finished')
+  // Idle, the timer says nothing about the island.
+  expect(q('.timer-note')?.textContent ?? '').toBe('')
+  await click(button('Replay journey')!)
+  const push = vi.spyOn(window.history, 'pushState')
+  await click(button('Open the map')!)
+  expect(push).toHaveBeenCalledWith(null, '', '/map')
+  push.mockRestore()
+})
+
+test('a running timer moves "next in" and the upgrades live and says where it counts; the picture is drawn again only when an upgrade lands (Review Focus 2 and 4)', async () => {
+  const draw = vi.mocked(scenes.islandCard)
+  draw.mockClear()
+  const ran = 23.5 * 60_000
+  await open({ journey: FROST, timer: { ...idle, active: true, subjectId: 's1', startedAt: NOW - ran, elapsedMs: ran, from: NOW } as Timer })
+  expect(q('.timer-note')?.textContent).toBe('Counts towards Frost Isle')
+  expect(q('.island-next')?.textContent).toBe('next in under a minute')
+  await advance(5000)
+  expect(q('.island-upgrades')?.textContent).toBe('20 of 50 upgrades')
+  expect(draw).toHaveBeenCalledTimes(1)
+  await advance(25_000)
+  expect(q('.island-upgrades')?.textContent).toBe('21 of 50 upgrades')
+  expect(q('.island-next')?.textContent).toBe('next in 30 min')
+  expect(draw).toHaveBeenCalledTimes(2)
+  await advance(60_000)
+  expect(q('.island-next')?.textContent).toBe('next in 29 min')
+  expect(draw).toHaveBeenCalledTimes(2)
+})
+
+test("Today names the island boost once today has earned it, and says the boost needs timer time when the ring is full without it", async () => {
+  const twoHours = [...sessions, session('g', 's1', at(9, 12), 3600)]
+  await open({ sessions: twoHours, journey: { ...FROST, boostsToday: { daily: true, weekly: false } } })
+  expect(q('.today-card .today-status')?.textContent).toBe('+15 min island boost')
+  await reopen({ sessions: [...sessions, session('g', 's1', at(9, 12), 3600, 'manual')], journey: FROST })
+  expect(q('.today-card .today-status')?.textContent).toBe('The boost needs timer time')
+  // A journey worked out yesterday says nothing about today's boost.
+  await reopen({ sessions: twoHours, journey: { ...FROST, day: '2026-12-08', boostsToday: { daily: true, weekly: false } } })
+  expect(q('.today-card .today-status')?.textContent).toBe('The boost needs timer time')
 })
 
 /* ---------- The timer ---------- */
@@ -194,7 +270,7 @@ test('start, pause, resume and stop send the timer the actions, with the chosen 
   await click(timerButton('Start'))
   await settle()
   expect(timerBodies()).toEqual([{ action: 'start', subjectId: 's2' }])
-  expect(q('.timer-note')?.textContent).toBe('Studying')
+  expect(q('.timer-note')?.textContent).toBe('Counts towards Sandbar')
   expect(timerButton('End').disabled).toBe(false)
   expect(timerButton('End').classList.contains('danger')).toBe(true)
   expect(q('.timer-hint')?.textContent).toBe('Press Space to pause')
@@ -222,7 +298,7 @@ test('start, pause, resume and stop send the timer the actions, with the chosen 
 test('the timer note says where a timer runs from, and when it paused for no activity', async () => {
   const running = (over: Partial<Timer>): Timer => ({ ...idle, active: true, subjectId: 's1', startedAt: NOW - 60_000, elapsedMs: 60_000, ...over })
   await open({ timer: running({ source: 'notes' }) })
-  expect(q('.timer-note')?.textContent).toBe('Studying · in Notes')
+  expect(q('.timer-note')?.textContent).toBe('Counts towards Sandbar · in Notes')
   await act(async () => root.unmount())
   root = createRoot(host)
   resetStoreForTests()

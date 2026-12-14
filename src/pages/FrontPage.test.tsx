@@ -7,6 +7,8 @@ import { SignInCard } from './SignInCard'
 import { boot, mutate, resetStoreForTests } from '../lib/store'
 import type { Preview, User } from '../lib/types'
 import { NEW_JOURNEY } from '../lib/journeyFixture'
+import { placeAt } from '../lib/journey'
+import type { Journey } from '../lib/types'
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -111,12 +113,64 @@ test('the preview numbers render from /api/preview and nothing else is read', as
 test('the front page never shows subjects, exams, the timer, stats, settings or the Review link', async () => {
   await mount()
   const text = host.textContent ?? ''
-  for (const word of ['Subjects', 'Exams', 'Timer', 'Stats', 'Settings', 'Review', 'Islands finished']) expect(text).not.toContain(word)
+  for (const word of ['Subjects', 'Exams', 'Timer', 'Stats', 'Settings', 'Review', 'Counts towards']) expect(text).not.toContain(word)
 })
 
-test('the island slot says the journey is still to come', async () => {
+// The admin's journey as the preview sends it: Frost Isle, 20 of 50, three islands finished, subject sizes as numbers only.
+const { fraction: _f, ...placed } = placeAt((1560 + 606) * 60)
+void _f
+const FROST: Journey = {
+  ...NEW_JOURNEY,
+  day: '2026-12-13',
+  countedSecs: (1560 + 606) * 60,
+  ...placed,
+  finished: [0, 1, 2].map((island) => ({ island, at: NOON - 86_400_000, studySecs: 3600 })),
+  boostsToday: { daily: true, weekly: false },
+  features: { ...NEW_JOURNEY.features, subjectHours: [20, 10, 6], weeksActive: 7, totalHours: 36 },
+}
+
+test("the admin's island card, the boost line, the islands finished and the journey strip come from the preview's journey", async () => {
+  routes['GET /preview'] = ok({ preview, journey: FROST, generatedAt: NOON })
   await mount()
-  expect(host.textContent).toContain('The island journey arrives in the next part of the build.')
+  const card = host.querySelector('.island-card')!
+  expect(card.querySelector('h2')?.textContent).toBe('Frost Isle')
+  expect(card.querySelector('.island-upgrades')?.textContent).toBe('20 of 50 upgrades')
+  expect(card.querySelector('.island-next')?.textContent).toBe('next in 24 min')
+  expect([...card.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['View the map'])
+  expect(host.querySelector('.today-card .today-status')?.textContent).toBe('+15 min island boost')
+  expect(host.querySelector('.totals-card')?.textContent).toContain('3Islands finished')
+  const strip = host.querySelector('.journey-card')!
+  expect(strip.querySelector('h3')?.textContent).toBe('The journey')
+  expect(strip.querySelector('.journey-count')?.textContent).toBe('3 of 10 islands finished')
+  expect(strip.querySelector('[role="img"]')?.getAttribute('aria-label')).toBe('All ten islands in a row: 3 finished, Frost Isle being built, 6 still locked')
+  // The strip comes after the second row (Today, This week, the totals).
+  const order = [...host.querySelector('.front-grid')!.children].map((c) => c.className)
+  expect(order.findIndex((c) => c.includes('journey-card'))).toBeGreaterThan(order.findIndex((c) => c.includes('totals-card')))
+  // Read from /api/preview alone, and nothing hidden shows: no subject or exam names, no timer.
+  const paths = fetchMock.mock.calls.map(([url]) => url as string).sort()
+  expect(paths).toEqual(['/api/auth-options', '/api/preview'])
+  const text = host.textContent ?? ''
+  for (const word of ['CSC', 'Exam', 'Timer', 'Counts towards', 'Replay']) expect(text).not.toContain(word)
+  expect(host.querySelectorAll('.journey-card svg text, .island-card svg text')).toHaveLength(0)
+})
+
+test('View the map goes to the map', async () => {
+  routes['GET /preview'] = ok({ preview, journey: FROST, generatedAt: NOON })
+  await mount()
+  const push = vi.spyOn(window.history, 'pushState')
+  await click(button('View the map'))
+  expect(push).toHaveBeenCalledWith(null, '', '/map')
+  push.mockRestore()
+})
+
+test('the card and the strip follow the preview when it is read again', async () => {
+  await mount()
+  expect(host.querySelector('.island-card h2')?.textContent).toBe('Sandbar')
+  expect(host.querySelector('.journey-count')?.textContent).toBe('0 of 10 islands finished')
+  routes['GET /preview'] = ok({ preview, journey: FROST, generatedAt: NOON + 30_000 })
+  await advance(30_000)
+  expect(host.querySelector('.island-card h2')?.textContent).toBe('Frost Isle')
+  expect(host.querySelector('.journey-count')?.textContent).toBe('3 of 10 islands finished')
 })
 
 test('the preview is read again every 30 seconds, but not while the page is hidden', async () => {

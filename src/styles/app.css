@@ -225,24 +225,156 @@ button {
   padding: 22px;
 }
 
-/* The island's frame: the sea. */
-.island-slot {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 430px;
-  padding: 24px;
+/* ---------- The island card (board summaryC row one, p1 on a phone) and the journey strip (board landing) ---------- */
+
+/* The picture and the words side by side, the words dropping under the picture when there is no room for both. */
+.island-card {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr));
   overflow: hidden;
-  background: var(--sea);
-  text-align: center;
 }
 
-.island-slot-note {
-  max-width: 28ch;
+/* The card's frame on the front page while the preview loads: the sea. */
+.island-card-waiting {
+  min-height: 320px;
+  background: var(--sea);
+}
+
+.island-card .island-picture {
+  position: relative;
+  min-height: 320px;
+  background: var(--sea);
+}
+
+/* The picture fills its box, its sides cropped (the SVG's preserveAspectRatio is slice). */
+.island-card .island-picture svg {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.island-info {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 18px;
+  min-width: 0;
+  padding: 28px 30px;
+}
+
+.island-count,
+.island-short {
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.island-title-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+}
+
+.island-title-row h2 {
+  margin: 6px 0;
+  font-size: 30px;
+  line-height: 36px;
+  font-weight: 700;
+}
+
+/* "4 OF 10" beside the name is the phone's; wider screens have it above. */
+.island-short {
+  display: none;
+  flex: none;
+  letter-spacing: 0.06em;
+}
+
+.island-line {
   margin: 0;
   font-size: 15px;
   line-height: 22px;
-  color: var(--on-sea);
+  color: var(--text-3);
+}
+
+.island-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.island-bar {
+  height: 10px;
+  border-radius: 5px;
+  background: var(--track);
+  overflow: hidden;
+}
+
+.island-bar-fill {
+  height: 100%;
+  border-radius: 5px;
+  background: var(--accent);
+}
+
+.island-figures {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 13px;
+  color: var(--text-3);
+}
+
+.island-figures b {
+  color: var(--text);
+}
+
+.island-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.island-actions .btn {
+  padding: 11px 18px;
+}
+
+.journey-card {
+  grid-column: 1 / -1;
+  overflow: hidden;
+}
+
+.journey-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 18px 24px;
+}
+
+.journey-head h3 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.journey-count {
+  font-size: 13px;
+  color: var(--text-muted);
+  text-align: right;
+}
+
+.journey-picture {
+  background: var(--sea);
+}
+
+.journey-picture svg {
+  display: block;
+  width: 100%;
+  height: auto;
 }
 
 /* ---------- The front page ---------- */
@@ -284,10 +416,6 @@ button {
   line-height: 38px;
   font-weight: 700;
   letter-spacing: -0.02em;
-}
-
-.island-slot {
-  grid-column: span 2;
 }
 
 .preview-note {
@@ -983,11 +1111,6 @@ body:has(.scrim) {
   grid-column: span 2;
 }
 
-/* The island fills its own height once Part 3 draws it; until then the timer sets the row's. */
-.summary-grid .island-slot {
-  min-height: 320px;
-}
-
 .card-title-row {
   display: flex;
   justify-content: space-between;
@@ -1566,11 +1689,6 @@ kbd {
   .span-2 {
     grid-column: auto;
   }
-
-  .island-slot {
-    grid-column: auto;
-    min-height: 320px;
-  }
 }
 
 @media (max-width: 640px) {
@@ -1649,6 +1767,53 @@ kbd {
 
   .summary-grid .totals-card {
     padding: 18px;
+  }
+
+  /* The island card on a phone (board p1): the picture on top, then the name with "4 OF 10", the bar, the figures and the
+     buttons side by side; the eyebrow and the line about upgrades are left out. */
+  .island-card .island-picture,
+  .island-card-waiting {
+    min-height: 236px;
+  }
+
+  .island-info {
+    gap: 12px;
+    padding: 18px;
+  }
+
+  .island-count,
+  .island-line {
+    display: none;
+  }
+
+  .island-short {
+    display: inline;
+  }
+
+  .island-title-row h2 {
+    margin: 0;
+    font-size: 24px;
+    line-height: 30px;
+  }
+
+  .island-bar,
+  .island-bar-fill {
+    height: 8px;
+    border-radius: 4px;
+  }
+
+  .island-actions {
+    display: grid;
+    grid-auto-columns: minmax(0, 1fr);
+    grid-auto-flow: column;
+  }
+
+  .island-actions .btn {
+    padding: 11px;
+  }
+
+  .journey-head {
+    padding: 16px 18px;
   }
 
   .timer-card {

@@ -19,7 +19,8 @@ import { journeyOf } from './journey.mjs'
  * @property {{ notes: string[], flashcards: string[] }} removing    per app, items it was told to remove and has yet to confirm gone
  * @property {{ notes: string[], flashcards: string[] }} ignored     per app, items kept on purpose after their subject was deleted
  * @property {object[]} sessions           { id, subjectId, startTime, endTime, duration (seconds), source, detail }, in end-time order;
- *                                         a timed session changed by hand also keeps originalDuration, its length (seconds) before then
+ *                                         a timed session changed by hand also keeps originalDuration, its length (seconds) before then,
+ *                                         and one stopped since the timer checks keeps countedMax, how much of it builds islands (seconds)
  * @property {object} timer                the study timer, as idleTimer() gives it when nothing is running
  * @property {object} settings             { dailyGoalMins, appearance, autoPauseMins, promptEnabled, promptAfterMins, longSessionHours }
  * @property {number} promptSnoozedUntil   the "Are you studying?" pop-up is snoozed until this time, for every device and app
@@ -42,8 +43,11 @@ const TOMBSTONE_KEEP_MS = 90 * 24 * 3600 * 1000
 const AUTO_PAUSE_STEPS = [0, 5, 10, 15, 20, 30, 45, 60]
 const PROMPT_AFTER_STEPS = [1, 2, 3, 5, 10]
 const PROMPT_SNOOZE_MS = 30 * 60_000
-// After how many hours of one timer the page asks whether you're still studying; 0 never asks.
-const LONG_SESSION_STEPS = [0, 2, 3, 4, 6]
+// How many hours of a timer count past its checked point (see idleTimer) before the page asks whether you're still studying.
+const LONG_SESSION_STEPS = [1, 2, 3, 4]
+const LONG_SESSION_DEFAULT = 3
+// Activity moves the checked point only once it has moved this far, so a stream of activity pings saves about once a minute.
+const CHECK_SAVE_MS = 60_000
 
 /* ---------- State ---------- */
 
@@ -52,7 +56,22 @@ const idleTimer = () => ({
   source: null, detail: null,
   // When someone last typed, clicked or scrolled in Tidal, Notes or GetFlashed; `idle` marks a pause made for them.
   lastActivity: null, idle: false,
+  // The checked point: how much of the timer's time (ms, as elapsedMs counts it) the person has shown they were there for, by
+  // activity or by answering "Still studying?". Time counts towards islands up to this plus the check interval.
+  checkedMs: 0,
 })
+
+/**
+ * The check interval in hours from `settings`: its longSessionHours when that is one of the steps, else what an older saved
+ * value now means (Off, 0, is 3 hours; 6 hours is 4), else the default. A stored state is used as it was saved, so this is
+ * read through here rather than trusted.
+ */
+function longSessionHoursOf(settings) {
+  const hours = settings?.longSessionHours
+  if (LONG_SESSION_STEPS.includes(hours)) return hours
+  return hours === 6 ? 4 : LONG_SESSION_DEFAULT
+}
+const checkEveryMs = (s) => longSessionHoursOf(s.settings) * 3_600_000
 
 /**
  * The state of a new account: nothing studied yet, the timer idle and the settings as they start. The daily goal's history
@@ -61,7 +80,7 @@ const idleTimer = () => ({
  */
 export function emptyState(now) {
   // A new account follows the device (light or dark) until the person picks one.
-  const settings = { dailyGoalMins: 120, appearance: 'auto', autoPauseMins: 10, promptEnabled: true, promptAfterMins: 2, longSessionHours: 3 }
+  const settings = { dailyGoalMins: 120, appearance: 'auto', autoPauseMins: 10, promptEnabled: true, promptAfterMins: 2, longSessionHours: LONG_SESSION_DEFAULT }
   return {
     rev: 0,
     subjects: [],
@@ -94,6 +113,8 @@ export function normaliseState(saved, now) {
   const base = emptyState(now)
   // Data saved before there was an appearance setting showed light, so it stays light; only a new account starts on auto.
   const s = { ...base, ...saved, settings: { ...base.settings, appearance: 'light', ...saved.settings } }
+  // The check interval has no Off now it guards island time, and stops at 4 hours.
+  s.settings.longSessionHours = longSessionHoursOf(s.settings)
   s.exams ??= []
   for (const app of APPS) {
     s.links[app] ??= {}
@@ -515,7 +536,9 @@ export function clearSessions(s) {
 }
 
 /**
- * Starts, pauses, resumes or stops the timer.
+ * Starts, pauses, resumes or stops the timer, or confirms it (the answer to "Still studying?": the checked point moves up to
+ * now). Pausing and resuming keep the checked point. Stopping saves the session with countedMax, the time it counted up to:
+ * its checked point plus the check interval, and never more than its length.
  * `source` is the app that started the session ('notes', 'flashcards'; null for Tidal), `detail` what was open there.
  */
 export function timerAction(s, action, subjectId, { source = null, detail = null } = {}, now) {
@@ -540,19 +563,24 @@ export function timerAction(s, action, subjectId, { source = null, detail = null
     if (!t.active) return
     const elapsed = elapsedMs(t, now)
     if (elapsed >= MIN_SESSION_MS) {
+      const countedMax = Math.round(Math.min(elapsed, (t.checkedMs ?? 0) + checkEveryMs(s)) / 1000)
       insertSession(s, {
         id: crypto.randomUUID(), subjectId: t.subjectId, startTime: t.startedAt, endTime: now, duration: Math.round(elapsed / 1000),
-        source: t.source ?? null, detail: t.detail ?? null,
+        source: t.source ?? null, detail: t.detail ?? null, countedMax,
       })
     }
     s.timer = idleTimer()
+  } else if (action === 'confirm') {
+    if (!t.active) return
+    t.checkedMs = Math.max(t.checkedMs ?? 0, elapsedMs(t, now))
   } else {
     fail(400, 'Unknown timer action.')
   }
 }
 
 /**
- * The state as the page is sent it after every change: the lists, the timer as it stands at `now`, the settings, and the
+ * The state as the page is sent it after every change: the lists, the timer as it stands at `now` (with its checked point and
+ * the check interval, both in ms, so the page can tell how much of it counts), the settings, and the
  * island journey (journey.mjs), worked out with `journeyOptions` ({ countsManual, timeZone }; hand-added sessions don't count
  * unless countsManual is true). The timer carries `startedAt`, the start time the session it becomes will have (null when it
  * is not running), so the page can count its seconds on the day they began.
@@ -567,8 +595,10 @@ export function publicState(s, now, journeyOptions = {}) {
     timer: {
       active: t.active, paused: t.paused, subjectId: t.subjectId, startedAt: t.active ? (t.startedAt ?? null) : null,
       elapsedMs: elapsedMs(t, now), source: t.source ?? null, detail: t.detail ?? null, idle: Boolean(t.idle),
+      checkedMs: t.active ? (t.checkedMs ?? 0) : 0, checkEveryMs: checkEveryMs(s),
     },
-    settings: s.settings,
+    // An older saved interval (Off, or 6 hours) is shown as what it now means.
+    settings: { ...s.settings, longSessionHours: longSessionHoursOf(s.settings) },
     journey: journeyOf(s, { countsManual: false, ...journeyOptions, now }),
   }
 }
@@ -582,16 +612,27 @@ export function publicState(s, now, journeyOptions = {}) {
  * activity. Sessions started in Tidal never pause on their own (study away from the screen).
  */
 
-/** Someone just did something in one of the apps. Returns true when that ended an idle pause, so the state needs saving. */
+/**
+ * Someone just did something in one of the apps: the idle clock starts again, an idle pause ends, and a running timer's
+ * checked point moves up to now (a timer paused by hand keeps its own, so a break spent in the apps adds nothing to it).
+ * Returns true when the state needs saving: when it ended an idle pause, or moved the checked point a minute or more. A
+ * smaller move is left until it adds up to a minute, so the checked point in memory is always the saved one.
+ */
 export function noteActivity(s, now) {
   const t = s.timer
   if (!t.active) return false
   t.lastActivity = now
+  let woke = false
   if (t.paused && t.idle) {
     Object.assign(t, { paused: false, idle: false, runningSince: now })
-    return true
+    woke = true
   }
-  return false
+  if (t.paused) return false
+  const checked = t.checkedMs ?? 0
+  const elapsed = elapsedMs(t, now)
+  if (!woke && elapsed - checked < CHECK_SAVE_MS) return false
+  t.checkedMs = Math.max(checked, elapsed)
+  return true
 }
 
 /**
@@ -658,8 +699,8 @@ export function appTimerState(s, app, { publicUrl, flashcardsUrl }, now) {
       id: each.id, name: each.name, color: each.color, itemId: itemOf(each.id),
       ...(app === 'notes' && { deckId: s.links.flashcards?.[each.id] ?? null }),
     })),
-    // As they always were: what Tidal keeps about a changed session's length is its own.
-    sessions: s.sessions.slice(-40).map(({ originalDuration, ...session }) => ({ ...session, ...named(session.subjectId) })),
+    // As they always were: what Tidal keeps about a session's length (changed by hand, or counted) is its own.
+    sessions: s.sessions.slice(-40).map(({ originalDuration, countedMax, ...session }) => ({ ...session, ...named(session.subjectId) })),
     url: publicUrl || null,
     ...(app === 'notes' && { flashcardsUrl: flashcardsUrl || null }),
   }

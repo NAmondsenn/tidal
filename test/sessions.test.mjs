@@ -293,13 +293,90 @@ test('PATCH can\'t move a short timed session into the running timer by starting
   assert.deepEqual(t.readState().sessions, [short])
 })
 
-test('the long-session setting starts at 3 hours, takes its steps and refuses others', async () => {
+test('the long-session setting starts at 3 hours, takes 1 to 4 hours and refuses others, Off and 6 included', async () => {
   assert.equal((await t.api('GET', '/state')).body.settings.longSessionHours, 3)
-  const off = await t.api('PATCH', '/settings', { longSessionHours: 0 })
-  assert.equal(off.status, 200); assert.equal(off.body.settings.longSessionHours, 0)
-  const odd = await t.api('PATCH', '/settings', { longSessionHours: 5 })
-  assert.equal(odd.status, 400); assert.equal(odd.body.error, 'Pick one of the long session times.')
-  assert.equal(t.readState().settings.longSessionHours, 0)
+  for (const hours of [1, 2, 4]) {
+    const res = await t.api('PATCH', '/settings', { longSessionHours: hours })
+    assert.equal(res.status, 200); assert.equal(res.body.settings.longSessionHours, hours); assert.equal(res.body.timer.checkEveryMs, hours * HOUR)
+  }
+  for (const odd of [0, 5, 6]) {
+    const res = await t.api('PATCH', '/settings', { longSessionHours: odd })
+    assert.equal(res.status, 400); assert.equal(res.body.error, 'Pick one of the long session times.')
+  }
+  assert.equal(t.readState().settings.longSessionHours, 4)
+})
+
+test('an imported Off becomes 3 hours and an imported 6 hours becomes 4', async () => {
+  for (const [saved, hours] of [[0, 3], [6, 4]]) {
+    await t.stop()
+    t = await startServer({ seed: { rev: 1, subjects: [SUBJECT], settings: { dailyGoalMins: 60, longSessionHours: saved } } })
+    assert.equal((await t.api('GET', '/state')).body.settings.longSessionHours, hours, String(saved))
+  }
+})
+
+/** Restarts the server with the admin's timer on Maths, started `ago` ms ago, from `source` (null for Tidal). */
+async function timerStarted(ago, source = null) {
+  const startedAt = Date.now() - ago
+  await t.stop()
+  t = await startServer({
+    seed: {
+      rev: 1,
+      subjects: [SUBJECT],
+      links: { notes: { s1: 'nb-maths' }, flashcards: {} },
+      timer: { active: true, paused: false, subjectId: 's1', startedAt, runningSince: startedAt, accumulated: 0, source, detail: null },
+    },
+  })
+  return startedAt
+}
+
+test('a forgotten timer stopped after 9 hours, checking every 3, saves countedMax of 3 hours and its whole length', async () => {
+  await timerStarted(9 * HOUR)
+  const state = (await t.api('GET', '/state')).body
+  assert.equal(state.timer.checkedMs, 0); assert.equal(state.timer.checkEveryMs, 3 * HOUR)
+  const res = await t.api('POST', '/timer', { action: 'stop' })
+  assert.equal(res.status, 200)
+  const [saved] = t.readState().sessions
+  assert.equal(saved.countedMax, 3 * 3600); assert.ok(Math.abs(saved.duration - 9 * 3600) <= 2, String(saved.duration))
+  assert.equal(res.body.journey.countedSecs, 3 * 3600)
+})
+
+test('POST /api/timer confirm moves the checked point up to now and saves it; all of an answered 9 hours counts', async () => {
+  await timerStarted(9 * HOUR)
+  const res = await t.api('POST', '/timer', { action: 'confirm' })
+  assert.equal(res.status, 200)
+  assert.ok(Math.abs(res.body.timer.checkedMs - 9 * HOUR) < 5000, String(res.body.timer.checkedMs))
+  assert.equal(t.readState().timer.checkedMs, res.body.timer.checkedMs, 'saved before the reply')
+  await t.api('POST', '/timer', { action: 'stop' })
+  const [saved] = t.readState().sessions
+  assert.equal(saved.countedMax, saved.duration)
+})
+
+test('confirm with no timer running changes nothing', async () => {
+  const res = await t.api('POST', '/timer', { action: 'confirm' })
+  assert.equal(res.status, 200); assert.equal(res.body.timer.active, false); assert.equal(res.body.timer.checkedMs, 0)
+})
+
+test('activity in Tidal or in Notes moves the checked point and saves it, and Notes is sent what it always was', async () => {
+  await timerStarted(2 * HOUR)
+  await t.api('POST', '/timer', { action: 'activity' })
+  const first = t.readState().timer.checkedMs
+  assert.ok(Math.abs(first - 2 * HOUR) < 5000, String(first))
+  await t.stop()
+  await timerStarted(5 * HOUR, 'notes')
+  const reply = await t.internal('/timer', { app: 'notes', action: 'activity' })
+  assert.equal(reply.status, 200)
+  assert.ok(Math.abs(t.readState().timer.checkedMs - 5 * HOUR) < 5000)
+  assert.deepEqual(Object.keys(reply.body), ['timer', 'goalSecs', 'prompt', 'subjects', 'sessions', 'url', 'flashcardsUrl'])
+  assert.deepEqual(Object.keys(reply.body.timer), ['active', 'paused', 'idle', 'elapsedMs', 'source', 'detail', 'subject'])
+  const stopped = await t.internal('/timer', { app: 'notes', action: 'stop' })
+  assert.equal(t.readState().sessions[0].countedMax, t.readState().sessions[0].duration)
+  assert.deepEqual(Object.keys(stopped.body.sessions[0]).sort(), ['color', 'detail', 'duration', 'endTime', 'id', 'name', 'source', 'startTime', 'subjectId'])
+})
+
+test('Notes and GetFlashed cannot confirm: their timer routes refuse it as before', async () => {
+  await timerStarted(HOUR, 'notes')
+  const res = await t.internal('/timer', { app: 'notes', action: 'confirm' })
+  assert.equal(res.status, 400); assert.equal(res.body.error, 'Unknown timer action.')
 })
 
 test('unknown id 404', async () => {
@@ -339,7 +416,9 @@ test('a hand-added session has the same keys as a timer session, so an older ver
   const manual = sessions.find((s) => s.source === 'manual')
   const timer = sessions.find((s) => s.source === null)
   assert.ok(manual && timer)
-  assert.deepEqual(Object.keys(manual).sort(), Object.keys(timer).sort())
+  // A timer session also keeps countedMax, which an older version leaves alone.
+  assert.deepEqual(Object.keys(manual).sort(), Object.keys(timer).filter((key) => key !== 'countedMax').sort())
+  assert.equal(timer.countedMax, timer.duration)
 })
 
 test('survives a restart', async () => {

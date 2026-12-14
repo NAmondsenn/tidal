@@ -4,8 +4,9 @@
  *
  * The islands are in shared/islands.json, which the page reads too. Progress is counted study plus boosts:
  * - Counted study: timer sessions (any source but 'manual'), and hand-added ones only when `countsManual` (the admin, while the
- *   admin switch is on). A timer session counts at most its originalDuration (its length before it was changed by hand), and,
- *   from the journey's start on, at most capMins.
+ *   admin switch is on). A timer session counts at most its originalDuration (its length before it was changed by hand), and
+ *   at most its countedMax (its checked point plus the check interval when it stopped; see timerAction in study.mjs). One
+ *   saved before there was a countedMax counts, from the journey's start on, at most capMins, and in full before it.
  * - Boosts, from the journey's start on: a day whose counted study (from sessions that started after the start) meets the daily
  *   goal adds goal / dailyDivisor; the weeklyDays-th such day in a Monday-to-Sunday week adds goal / weeklyDivisor as well. Only
  *   a goal of at least minGoalMins earns either, and each day is judged by the goal in force that day: the last one set on or
@@ -174,7 +175,8 @@ function countedOf(session, afterStart, countsManual, capSecs) {
   const secs = Math.max(0, session.duration)
   if (session.source === 'manual') return countsManual ? secs : 0
   let counted = Number.isFinite(session.originalDuration) ? Math.min(secs, Math.max(0, session.originalDuration)) : secs
-  if (afterStart) counted = Math.min(counted, capSecs)
+  if (Number.isFinite(session.countedMax)) counted = Math.min(counted, Math.max(0, session.countedMax))
+  else if (afterStart) counted = Math.min(counted, capSecs)
   return counted
 }
 

@@ -124,6 +124,31 @@ test('an edited timed session counts at most its original length', () => {
   assert.equal(journey(s).countedSecs, 30 * 60)
 })
 
+test('a timer session saved with countedMax counts up to it instead of the four-hour cap, and never more than its length', () => {
+  const steady = stateWith([session(at(10, 8), 6 * 3600, 'notes', { countedMax: 6 * 3600 })])
+  assert.equal(journey(steady).countedSecs, 6 * 3600, 'six hours of steady typing all count')
+  const forgotten = stateWith([session(at(10, 8), 9 * 3600, null, { countedMax: 3 * 3600 })])
+  assert.equal(journey(forgotten).countedSecs, 3 * 3600, 'a forgotten timer counts to its last check and the interval')
+  const answered = stateWith([session(at(10, 8), 9 * 3600, null, { countedMax: 9 * 3600 })])
+  assert.equal(journey(answered).countedSecs, 9 * 3600, 'answered at hour 9: all of it')
+  const odd = stateWith([session(at(10, 8), 3600, null, { countedMax: 2 * 3600 })])
+  assert.equal(journey(odd).countedSecs, 3600)
+})
+
+test('countedMax and an edit together: a session counts the least of its length, countedMax and its original length', () => {
+  const shortened = stateWith([session(at(10, 8), 2 * 3600, null, { countedMax: 3 * 3600, originalDuration: 9 * 3600 })])
+  assert.equal(journey(shortened).countedSecs, 2 * 3600)
+  const lengthened = stateWith([session(at(10, 8), 5 * 3600, null, { countedMax: 4 * 3600, originalDuration: 3 * 3600 })])
+  assert.equal(journey(lengthened).countedSecs, 3 * 3600)
+  const capped = stateWith([session(at(10, 8), 8 * 3600, null, { countedMax: 5 * 3600, originalDuration: 8 * 3600 })])
+  assert.equal(journey(capped).countedSecs, 5 * 3600)
+})
+
+test('sessions saved without countedMax count as before: in full before the start, at most four hours after it', () => {
+  const s = stateWith([session(at(9, 5), 6 * 3600), session(at(10, 8), 6 * 3600, 'flashcards'), session(at(11, 8), 3 * 3600)])
+  assert.equal(journey(s).countedSecs, (6 + 4 + 3) * 3600)
+})
+
 test('a daily boost: an eighth of a goal of an hour or more, from the start on, with the goal in force that day', () => {
   const twoHours = (day) => session(at(day, 9), 7200)
   assert.equal(journey(stateWith([twoHours(10)])).boostSecs, 15 * 60, 'a 2 h goal met')

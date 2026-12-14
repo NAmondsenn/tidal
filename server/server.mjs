@@ -173,7 +173,10 @@ setInterval(() => {
   })
 }, 20_000).unref()
 
-/** Activity changes nothing on disk unless it ends an idle pause. */
+/**
+ * Activity changes nothing on disk unless it ends an idle pause or moves the running timer's checked point by a minute or more
+ * (noteActivity), so a stream of pings saves about once a minute.
+ */
 const activity = (userId) => store.maybeChange(userId, (s) => ({ changed: noteActivity(s, Date.now()) }))
 
 /* ---------- Signing up and signing in ---------- */

@@ -57,7 +57,7 @@ test('emptyState is the defaults of today, plus a goal history and the import ti
   assert.deepEqual([s.subjects, s.exams, s.sessions], [[], [], []])
   assert.deepEqual(s.links, { notes: {}, flashcards: {} }); assert.deepEqual(s.removing, { notes: [], flashcards: [] }); assert.deepEqual(s.ignored, { notes: [], flashcards: [] })
   assert.deepEqual(s.settings, { dailyGoalMins: 120, appearance: 'auto', autoPauseMins: 10, promptEnabled: true, promptAfterMins: 2, longSessionHours: 3 })
-  assert.deepEqual(s.timer, { active: false, paused: false, subjectId: null, startedAt: null, runningSince: null, accumulated: 0, source: null, detail: null, lastActivity: null, idle: false })
+  assert.deepEqual(s.timer, { active: false, paused: false, subjectId: null, startedAt: null, runningSince: null, accumulated: 0, source: null, detail: null, lastActivity: null, idle: false, checkedMs: 0 })
   assert.deepEqual(s.goalHistory, [{ at: 7, mins: 120 }])
 })
 
@@ -88,10 +88,12 @@ test('an existing account keeps its appearance, and one saved before there was a
   assert.equal(normaliseState({ rev: 1, subjects: [] }, 1).settings.appearance, 'light')
 })
 
-test('the long-session check starts at 3 hours for a new or imported account, and a saved choice is kept, off included', () => {
+test('the long-session check starts at 3 hours for a new or imported account; a saved Off becomes 3 hours and 6 hours becomes 4', () => {
   assert.equal(emptyState(0).settings.longSessionHours, 3)
   assert.equal(normaliseState({ rev: 1, settings: { dailyGoalMins: 60 } }, 1).settings.longSessionHours, 3)
-  for (const longSessionHours of [0, 6]) assert.equal(normaliseState({ rev: 1, settings: { longSessionHours } }, 1).settings.longSessionHours, longSessionHours)
+  for (const [saved, kept] of [[0, 3], [6, 4], [1, 1], [2, 2], [3, 3], [4, 4], [5, 3], ['3', 3], [null, 3]]) {
+    assert.equal(normaliseState({ rev: 1, settings: { longSessionHours: saved } }, 1).settings.longSessionHours, kept, String(saved))
+  }
 })
 
 test('normaliseState adds the apps that saved links, removals or ignored items lack, and keeps the rest of what it was given', () => {
@@ -619,7 +621,7 @@ test('pauseIfIdle pauses a session from an app once it is quiet for long enough,
   const { s, subject } = withSubject()
   startFromNotes(s, subject, 0)                                  // autoPauseMins is 10
   assert.equal(pauseIfIdle(s, 10 * MIN - 1), false)
-  assert.equal(noteActivity(s, 4 * MIN), false)                  // typing in an app moves the idle clock on
+  assert.equal(noteActivity(s, 4 * MIN), true)                   // typing in an app moves the idle clock on (and the checked point, so it saves)
   assert.equal(pauseIfIdle(s, 14 * MIN - 1), false)
   assert.equal(pauseIfIdle(s, 14 * MIN), true)
   assert.deepEqual([s.timer.paused, s.timer.idle, s.timer.runningSince, s.timer.accumulated], [true, true, null, 4 * MIN])
@@ -810,7 +812,7 @@ test('updateSettings accepts each setting in its range and changes only what it 
   for (const autoPauseMins of [0, 5, 10, 15, 20, 30, 45, 60]) { updateSettings(s, { autoPauseMins }, 1); assert.equal(s.settings.autoPauseMins, autoPauseMins) }
   for (const promptAfterMins of [1, 2, 3, 5, 10]) { updateSettings(s, { promptAfterMins }, 1); assert.equal(s.settings.promptAfterMins, promptAfterMins) }
   for (const promptEnabled of [false, true]) { updateSettings(s, { promptEnabled }, 1); assert.equal(s.settings.promptEnabled, promptEnabled) }
-  for (const longSessionHours of [0, 2, 3, 4, 6]) { updateSettings(s, { longSessionHours }, 1); assert.equal(s.settings.longSessionHours, longSessionHours) }
+  for (const longSessionHours of [1, 2, 3, 4]) { updateSettings(s, { longSessionHours }, 1); assert.equal(s.settings.longSessionHours, longSessionHours) }
   updateSettings(s, { dailyGoalMins: 120, appearance: 'auto', autoPauseMins: 10, promptAfterMins: 2, longSessionHours: 3 }, 1)
   assert.deepEqual(s.settings, defaults)
   updateSettings(s, {}, 2)
@@ -826,7 +828,7 @@ test('updateSettings refuses what is not allowed, in these words, and changes no
     ['autoPauseMins', [7, '5', null, -1, 61], 'Pick one of the auto-pause times.'],
     ['promptEnabled', ['yes', 1, 0, null, 'false'], 'Turn the study question on or off.'],
     ['promptAfterMins', [0, 4, 11, -1, 2.5, '5', null, 'soon'], 'Pick one of the study question times.'],
-    ['longSessionHours', [1, 5, 8, -2, 2.5, '3', null, true], 'Pick one of the long session times.'],
+    ['longSessionHours', [0, 5, 6, 8, -2, 2.5, '3', null, true], 'Pick one of the long session times.'],
   ]
   for (const [key, values, message] of refused) {
     for (const value of values) assert.throws(() => updateSettings(s, { [key]: value }, 1), refuse(400, message), `${key} ${String(value)}`)
@@ -858,18 +860,146 @@ test('publicState is what the page gets: the lists, the timer as it stands, and 
   assert.equal(state.rev, 7)
   assert.deepEqual(Object.keys(state.subjects[0]), ['id', 'name', 'color', 'createdAt', 'updatedAt', 'deletedAt'])
   assert.deepEqual(state.exams.map((e) => e.name), ['Live']); assert.equal(state.sessions.length, 1)
-  assert.deepEqual(state.timer, { active: true, paused: false, subjectId: subject.id, startedAt: 1000, elapsedMs: 30_000, source: 'flashcards', detail: 'Deck 2', idle: false })
+  assert.deepEqual(state.timer, {
+    active: true, paused: false, subjectId: subject.id, startedAt: 1000, elapsedMs: 30_000, source: 'flashcards', detail: 'Deck 2', idle: false,
+    checkedMs: 0, checkEveryMs: 3 * HOUR,
+  })
   assert.deepEqual(state.settings, s.settings); assert.equal(state.settings.longSessionHours, 3)
 })
 
 test('publicState counts a paused timer by what it had run, and an idle one as nothing', () => {
   const { s, subject } = withSubject()
-  assert.deepEqual(publicState(s, 5000).timer, { active: false, paused: false, subjectId: null, startedAt: null, elapsedMs: 0, source: null, detail: null, idle: false })
+  assert.deepEqual(publicState(s, 5000).timer, {
+    active: false, paused: false, subjectId: null, startedAt: null, elapsedMs: 0, source: null, detail: null, idle: false, checkedMs: 0, checkEveryMs: 3 * HOUR,
+  })
   timerAction(s, 'start', subject.id, {}, 7 * SEC); timerAction(s, 'pause', null, {}, 47 * SEC)
   const { timer } = publicState(s, 500 * SEC)
   assert.deepEqual([timer.active, timer.paused, timer.elapsedMs, timer.startedAt], [true, true, 40 * SEC, 7 * SEC])
   timerAction(s, 'stop', null, {}, 60 * SEC)
   assert.equal(publicState(s, 70 * SEC).timer.startedAt, null)
+})
+
+/* ---------- The checked point ---------- */
+
+// A timer started in Tidal at 0 on a fresh account (checks every 3 hours unless `hours` is given).
+function running(hours = 3) {
+  const { s, subject } = withSubject()
+  if (hours !== 3) updateSettings(s, { longSessionHours: hours }, 0)
+  timerAction(s, 'start', subject.id, {}, 0)
+  return { s, subject }
+}
+
+test('a timer starts with nothing checked, and activity moves the checked point up to now once it has moved a minute or more', () => {
+  const { s } = running()
+  assert.equal(s.timer.checkedMs, 0)
+  assert.equal(noteActivity(s, 59 * SEC), false, 'under a minute: nothing to save'); assert.equal(s.timer.checkedMs, 0)
+  assert.equal(noteActivity(s, MIN), true, 'a minute: saved'); assert.equal(s.timer.checkedMs, MIN)
+  assert.equal(noteActivity(s, MIN + 30 * SEC), false); assert.equal(s.timer.checkedMs, MIN)
+  assert.equal(noteActivity(s, 2 * HOUR), true); assert.equal(s.timer.checkedMs, 2 * HOUR)
+})
+
+test('activity that wakes an idle pause moves the checked point and is saved, however little it moved', () => {
+  const { s, subject } = withSubject()
+  startFromNotes(s, subject, 0)
+  assert.equal(noteActivity(s, 9 * MIN + 30 * SEC), true); assert.equal(s.timer.checkedMs, 9 * MIN + 30 * SEC)
+  assert.equal(pauseIfIdle(s, 19 * MIN + 30 * SEC), true)           // paused as of 9.5 minutes
+  assert.equal(noteActivity(s, 25 * MIN), true, 'woke it'); assert.equal(s.timer.paused, false)
+  assert.equal(s.timer.checkedMs, 9 * MIN + 30 * SEC, 'the idle minutes are not counted, so there is nothing new to check')
+})
+
+test('confirm moves the checked point up to now, does nothing without a timer, and a paused timer checks what it ran', () => {
+  const { s, subject } = withSubject()
+  timerAction(s, 'confirm', null, {}, HOUR)
+  assert.equal(s.timer.active, false); assert.equal(s.timer.checkedMs, 0)
+  timerAction(s, 'start', subject.id, {}, 0)
+  timerAction(s, 'confirm', null, {}, 5 * HOUR + 10 * SEC)
+  assert.equal(s.timer.checkedMs, 5 * HOUR + 10 * SEC, 'to the millisecond: an answer is always saved')
+  timerAction(s, 'pause', null, {}, 6 * HOUR)
+  timerAction(s, 'confirm', null, {}, 8 * HOUR)
+  assert.equal(s.timer.checkedMs, 6 * HOUR)
+})
+
+test('pausing and resuming keep the checked point, and a paused timer never creeps past its limit', () => {
+  const { s } = running()
+  timerAction(s, 'confirm', null, {}, HOUR)
+  timerAction(s, 'pause', null, {}, 5 * HOUR)
+  assert.equal(s.timer.checkedMs, HOUR)
+  assert.equal(noteActivity(s, 6 * HOUR), false, 'a break spent in the apps moves nothing'); assert.equal(s.timer.checkedMs, HOUR)
+  timerAction(s, 'resume', null, {}, 20 * HOUR)
+  assert.equal(s.timer.checkedMs, HOUR, 'resume keeps it')
+  timerAction(s, 'stop', null, {}, 20 * HOUR + MIN)
+  assert.equal(s.sessions[0].duration, 5 * 3600 + 60); assert.equal(s.sessions[0].countedMax, 4 * 3600, 'checked 1 h, plus the 3 h interval')
+})
+
+test('a forgotten 9-hour timer checking every 3 hours counts 3 hours; answered Keep going at hour 9, all 9 count', () => {
+  const forgotten = running().s
+  timerAction(forgotten, 'stop', null, {}, 9 * HOUR)
+  assert.equal(forgotten.sessions[0].duration, 9 * 3600); assert.equal(forgotten.sessions[0].countedMax, 3 * 3600)
+  const answered = running().s
+  timerAction(answered, 'confirm', null, {}, 9 * HOUR)
+  timerAction(answered, 'stop', null, {}, 9 * HOUR + 20 * SEC)
+  assert.equal(answered.sessions[0].countedMax, 9 * 3600 + 20)
+})
+
+test('six hours in Notes with steady typing all count, and the time never passes the checked point and the interval', () => {
+  const { s, subject } = withSubject()
+  updateSettings(s, { longSessionHours: 1 }, 0)
+  startFromNotes(s, subject, 0)
+  for (let at = 20 * SEC; at <= 6 * HOUR; at += 20 * SEC) {
+    noteActivity(s, at)
+    assert.ok(at < s.timer.checkedMs + HOUR, `limit passed at ${at / MIN} min`)
+  }
+  timerAction(s, 'stop', null, {}, 6 * HOUR)
+  assert.equal(s.sessions[0].countedMax, 6 * 3600)
+})
+
+test('countedMax follows the interval set when the timer stops, rounded to whole seconds like the length', () => {
+  for (const hours of [1, 2, 3, 4]) {
+    const { s } = running(hours)
+    timerAction(s, 'stop', null, {}, 10 * HOUR)
+    assert.equal(s.sessions[0].countedMax, hours * 3600, String(hours))
+  }
+  const { s } = running()
+  timerAction(s, 'stop', null, {}, 2 * HOUR + 1500)
+  assert.deepEqual([s.sessions[0].duration, s.sessions[0].countedMax], [7202, 7202])
+})
+
+test('a saved Off or 6 hours that was never normalised checks as 3 and 4 hours, and the page is shown those', () => {
+  for (const [saved, hours] of [[0, 3], [6, 4], [undefined, 3]]) {
+    const { s, subject } = withSubject()
+    s.settings.longSessionHours = saved
+    timerAction(s, 'start', subject.id, {}, 0)
+    const state = publicState(s, HOUR)
+    assert.equal(state.timer.checkEveryMs, hours * HOUR, String(saved)); assert.equal(state.settings.longSessionHours, hours, String(saved))
+    timerAction(s, 'stop', null, {}, 10 * HOUR)
+    assert.equal(s.sessions[0].countedMax, hours * 3600, String(saved))
+  }
+})
+
+test('publicState shows the checked point of the running timer and the interval', () => {
+  const { s } = running(2)
+  timerAction(s, 'confirm', null, {}, 90 * MIN)
+  const { timer } = publicState(s, 2 * HOUR)
+  assert.deepEqual([timer.checkedMs, timer.checkEveryMs], [90 * MIN, 2 * HOUR])
+})
+
+test('an app stopping the timer, or switching subjects, saves countedMax too, and the apps are never sent it', () => {
+  const { s, maths } = linked()
+  appTimerAction(s, 'notes', { action: 'start', itemId: 'nb-maths' }, 0)
+  appTimerAction(s, 'notes', { action: 'start', itemId: 'nb-physics' }, 5 * HOUR)
+  appTimerAction(s, 'flashcards', { action: 'stop' }, 10 * HOUR)
+  assert.deepEqual(s.sessions.map((x) => x.countedMax), [3 * 3600, 3 * 3600]); assert.equal(s.sessions[0].subjectId, maths.id)
+  const reply = appTimerState(s, 'notes', NO_URLS, 10 * HOUR)
+  for (const sent of reply.sessions) assert.deepEqual(Object.keys(sent).sort(), ['color', 'detail', 'duration', 'endTime', 'id', 'name', 'source', 'startTime', 'subjectId'])
+  appTimerAction(s, 'notes', { action: 'start', itemId: 'nb-maths' }, 11 * HOUR)
+  assert.deepEqual(Object.keys(appTimerState(s, 'notes', NO_URLS, 12 * HOUR).timer), ['active', 'paused', 'idle', 'elapsedMs', 'source', 'detail', 'subject'])
+})
+
+test('normaliseState gives a timer saved before the checks nothing checked, and keeps a saved checked point', () => {
+  const old = normaliseState({ timer: { active: true, paused: false, subjectId: 'x', startedAt: 1, runningSince: 1, accumulated: 0 } }, 50)
+  assert.equal(old.timer.checkedMs, 0)
+  const kept = normaliseState({ timer: { active: true, paused: true, subjectId: 'x', startedAt: 1, runningSince: null, accumulated: HOUR, checkedMs: 30 * MIN } }, 50)
+  assert.equal(kept.timer.checkedMs, 30 * MIN)
 })
 
 /* ---------- The module itself ---------- */

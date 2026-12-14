@@ -11,7 +11,7 @@ import { fmtLongDate, weekStart } from '../lib/dates'
 import { ISLANDS, boostLine, liveJourney, timerCounts } from '../lib/journey'
 import { navigate } from '../lib/router'
 import { goalSecs, streak, todaySecs, totalSecs, week, weeksActive } from '../lib/stats'
-import { useApp, useNow } from '../lib/store'
+import { replayJourney, useApp, useNow } from '../lib/store'
 import { ExamSheet } from '../sheets/ExamSheet'
 import { SessionSheet } from '../sheets/SessionSheet'
 import { SubjectSheet } from '../sheets/SubjectSheet'
@@ -42,8 +42,7 @@ export function Summary() {
     <>
       <div className="summary-grid">
         <PageHead eyebrow={fmtLongDate(now)} title="Summary" />
-        {/* Replay journey does nothing yet: Task 9 gives it the replay. */}
-        <IslandCard className="span-2" journey={journey} figures={study.journey.features} onMap={() => navigate('/map')} />
+        <IslandCard className="span-2" journey={journey} figures={study.journey.features} onMap={() => navigate('/map')} onReplay={replayJourney} />
         {/* With no subject to add a session to, the way on is making one. */}
         <TimerCard now={now} island={ISLANDS[journey.island].name} onAddSession={() => setSheet(hasSubjects ? 'session' : 'subject')} />
         <TodayCard

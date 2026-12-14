@@ -2958,3 +2958,200 @@ a.btn {
     display: none;
   }
 }
+
+/* ---------- The journey's overlays: a finished island, the walkthrough, the intro ---------- */
+
+/* Over everything: the page, the tab bar (30) and any sheet or alert (50); under the toast (60). Centred on a phone too. */
+.moment-scrim {
+  z-index: 55;
+  align-items: center;
+  padding: 16px;
+  background: rgba(5, 8, 12, 0.8);
+  animation: moment-fade 0.3s ease-out;
+}
+
+.moment {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: 520px;
+  max-height: calc(100dvh - 32px);
+  overflow: auto;
+  background: var(--card);
+  border: 1px solid var(--card-border);
+  border-radius: var(--radius-card);
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.5);
+  animation: moment-pop 0.35s ease-out;
+}
+
+.moment:focus {
+  outline: none;
+}
+
+/* The picture on its sea, the SVG filling the box (its viewBox is 440 by 340; the celebration's is 440 by 300). */
+.moment-picture {
+  position: relative;
+  flex: none;
+  aspect-ratio: 44 / 34;
+  overflow: hidden;
+  background: var(--sea);
+}
+
+.moment-picture-wide {
+  aspect-ratio: 44 / 30;
+}
+
+.moment-picture svg {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* Each walkthrough frame rises out of the sea as it comes in. */
+.moment-frame svg {
+  animation: moment-rise 0.7s ease-out;
+}
+
+.moment-text {
+  padding: 20px 24px 4px;
+}
+
+.moment-eyebrow {
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.moment h2 {
+  margin: 4px 0 0;
+  font-size: 22px;
+  line-height: 28px;
+  font-weight: 700;
+  color: var(--text-strong);
+}
+
+.moment-detail,
+.moment-line {
+  margin: 8px 0 0;
+  font-size: 15px;
+  line-height: 22px;
+  color: var(--text-3);
+}
+
+.moment-dots {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 16px 24px 0;
+  padding: 0;
+  list-style: none;
+}
+
+.moment-dots li {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--track);
+}
+
+.moment-dots .is-done {
+  background: var(--accent);
+  opacity: 0.55;
+}
+
+.moment-dots .is-now {
+  background: var(--accent);
+}
+
+.moment-actions {
+  display: flex;
+  justify-content: flex-end;
+  padding: 16px 24px 20px;
+}
+
+/* The celebration: the finished island is there, the bridge is drawn across, then the next island rises as a floe. */
+.moment-finished {
+  animation: moment-fade 0.5s ease-out both;
+}
+
+.moment-bridge > * {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  animation: moment-draw 0.9s 0.5s ease-out forwards;
+}
+
+.moment-next {
+  transform-box: fill-box;
+  transform-origin: 50% 70%;
+  animation: moment-grow 0.8s 1.3s ease-out both;
+}
+
+/* The intro's two lines come in one after the other while the island is built up. */
+.moment-intro .moment-line-1 {
+  animation: moment-fade 0.6s 0.3s ease-out both;
+}
+
+.moment-intro .moment-line-2 {
+  animation: moment-fade 0.6s 3s ease-out both;
+}
+
+@keyframes moment-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes moment-pop {
+  from {
+    opacity: 0;
+    transform: translateY(16px) scale(0.97);
+  }
+}
+
+@keyframes moment-rise {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.96);
+  }
+}
+
+@keyframes moment-draw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes moment-grow {
+  from {
+    opacity: 0;
+    transform: translateY(18px) scale(0.4);
+  }
+}
+
+/* Reduced motion (the device's setting, or `is-still` from the page): no movement, everything in its end state at once. */
+.moment.is-still,
+.moment.is-still * {
+  animation: none !important;
+}
+
+.moment.is-still .moment-bridge > * {
+  stroke-dasharray: none;
+  stroke-dashoffset: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .moment-scrim,
+  .moment,
+  .moment * {
+    animation: none !important;
+  }
+
+  .moment-bridge > * {
+    stroke-dasharray: none;
+    stroke-dashoffset: 0;
+  }
+}

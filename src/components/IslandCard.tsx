@@ -17,7 +17,7 @@ interface Props {
   journey: Journey
   figures: FeatureFigures
   onMap: () => void
-  /** What Replay journey does (Task 9 wires it); without it the button does nothing yet. */
+  /** What Replay journey does: play the walkthrough again. */
   onReplay?: () => void
   /** The front page's card: "View the map" and no replay. */
   preview?: boolean

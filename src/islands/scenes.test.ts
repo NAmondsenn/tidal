@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { placeAt } from '../lib/journey'
 import { NEW_JOURNEY } from '../lib/journeyFixture'
 import type { FeatureFigures, Journey } from '../lib/types'
-import { cardKey, islandCard, journeyStrip, mapKey, mapScene, stripKey } from './scenes'
+import { cardKey, celebrationScene, islandCard, islandFrame, journeyStrip, mapKey, mapScene, stripKey } from './scenes'
 
 const count = (s: string, sub: string) => s.split(sub).length - 1
 /** The islands drawn: each is one scaled group (drawIsland's wrapper). */
@@ -171,5 +171,39 @@ describe('the map scene', () => {
     expect(mapKey(FROST, figures({ totalHours: 50 }))).not.toBe(k)
     // A feature of an island that is still locked cannot change the picture, so it does not change the key.
     expect(mapKey(FROST, figures({ examsPassed: 10 }))).toBe(k)
+  })
+})
+
+describe('the walkthrough and celebration scenes', () => {
+  it('islandFrame draws one island on the sea, built to the fraction, the same size as the card', () => {
+    const half = islandFrame(3, 0.5, figures())
+    const whole = islandFrame(3, 1, figures())
+    expect(half.startsWith('<svg')).toBe(true)
+    expect(islandsIn(half)).toBe(1)
+    expect(viewBox(half)).toEqual([440, 340])
+    expect(whole.length).toBeGreaterThan(half.length)
+    expect(whole).not.toMatch(/style[=>]/)
+  })
+
+  it('the card scene is the frame of the current island at its fraction', () => {
+    expect(islandCard(FROST, figures())).toBe(islandFrame(3, placeAt(FROST.countedSecs).fraction, figures(), FROST.countedSecs))
+  })
+
+  it('the celebration has the finished island, the bridge and the next island as a floe, in groups the page can animate', () => {
+    const m = celebrationScene(2, figures())
+    expect(m.startsWith('<svg')).toBe(true)
+    expect(islandsIn(m)).toBe(2)
+    expect(lockedIn(m)).toBe(0)
+    expect(count(m, 'class="moment-finished"')).toBe(1)
+    expect(count(m, 'class="moment-bridge"')).toBe(1)
+    expect(count(m, 'class="moment-next"')).toBe(1)
+    expect(m).not.toMatch(/style[=>]/)
+    expect(m).not.toMatch(/<svg[^>]* width=/)
+    // The next island is only a floe: far less drawn than a finished one.
+    expect(celebrationScene(2, figures()).length).toBeLessThan(islandFrame(2, 1, figures()).length * 2)
+  })
+
+  it('draws a celebration for every island that can finish', () => {
+    for (let k = 0; k < 9; k++) expect(islandsIn(celebrationScene(k, figures()))).toBe(2)
   })
 })

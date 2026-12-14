@@ -61,17 +61,62 @@ export function cardKey(journey: Journey, figures: FeatureFigures): string {
   return `${journey.island}|${journey.upgrades}|${JSON.stringify(featureLayerFor(journey.island, figures, progressOf(journey)))}`
 }
 
-/** The island card's picture: the current island, built as far as its upgrades, with its living feature. */
-export function islandCard(journey: Journey, figures: FeatureFigures): string {
+/**
+ * One island on the sea at the card's size, built to `fraction` (1 is whole), with its living feature: the picture of the island
+ * card, the walkthrough's frames and the intro's. `progressSecs` is the Grand Isle's feature's measure (the other features come from
+ * the figures).
+ */
+export function islandFrame(index: number, fraction: number, figures: FeatureFigures, progressSecs?: number): string {
   const c = new Canvas()
   open(c, CARD_W, CARD_H, ' preserveAspectRatio="xMidYMid slice"')
   sea(c, CARD_W, CARD_H, 44, 2)
-  const i = journey.island
-  drawIsland(c, DESIGNS[i], CARD_W / 2, CARD_Y, {
-    scale: i === GRAND ? 0.84 : 1.05,
-    progress: fractionOf(journey),
-    extras: [featureLayerFor(i, figures, progressOf(journey))],
+  drawIsland(c, DESIGNS[index], CARD_W / 2, CARD_Y, {
+    scale: index === GRAND ? 0.84 : 1.05,
+    progress: fraction,
+    extras: [featureLayerFor(index, figures, progressSecs)],
   })
+  c.emit('</svg>')
+  return c.markup()
+}
+
+/** The island card's picture: the current island, built as far as its upgrades, with its living feature. */
+export function islandCard(journey: Journey, figures: FeatureFigures): string {
+  return islandFrame(journey.island, fractionOf(journey), figures, progressOf(journey))
+}
+
+// The celebration: the finished island on the left, whole; the bridge; the next island on the right as a floe, a little higher.
+const CELE_W = 440
+const CELE_H = 300
+const CELE_SCALE = 0.8
+const CELE_FROM = { x: 142, y: 200 }
+const CELE_TO = { x: 346, y: 128 }
+
+/**
+ * The celebration's picture: island `finished` in full, the bridge to the next and the next island as a small floe. Three groups
+ * (moment-finished, moment-bridge, moment-next) so the page's stylesheet can bring them in one after the other; the markup itself
+ * stands still and complete (reduced motion shows it as it is).
+ */
+export function celebrationScene(finished: number, figures: FeatureFigures): string {
+  const c = new Canvas()
+  open(c, CELE_W, CELE_H, ' preserveAspectRatio="xMidYMid slice"')
+  sea(c, CELE_W, CELE_H, 40, 6)
+  c.emit('<g class="moment-finished">')
+  drawIsland(c, DESIGNS[finished], CELE_FROM.x, CELE_FROM.y, { scale: CELE_SCALE, extras: [featureLayerFor(finished, figures)] })
+  c.emit('</g>')
+  // From the finished island's front right corner to the floe's front left one: a deck with its two rails.
+  const reach = (DESIGNS[finished].kinds.length * S * CELE_SCALE) / 2
+  const x1 = CELE_FROM.x + reach * 0.92
+  const y1 = CELE_FROM.y + 12
+  const x2 = CELE_TO.x - 38
+  const y2 = CELE_TO.y + 20
+  c.emit('<g class="moment-bridge">')
+  c.line(x1, y1, x2, y2, '#8a6236', 9, ' stroke-linecap="round" pathLength="1"')
+  c.line(x1, y1, x2, y2, '#e8d3a8', 6, ' stroke-linecap="round" pathLength="1"')
+  c.line(x1, y1 - 1.5, x2, y2 - 1.5, '#fff6e0', 1.2, ' stroke-linecap="round" opacity="0.8" pathLength="1"')
+  c.emit('</g>')
+  c.emit('<g class="moment-next">')
+  drawIsland(c, DESIGNS[finished + 1], CELE_TO.x, CELE_TO.y, { scale: CELE_SCALE, progress: 0.02 })
+  c.emit('</g>')
   c.emit('</svg>')
   return c.markup()
 }

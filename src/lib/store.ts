@@ -22,6 +22,8 @@ export interface AppState {
   /** A line for the front page, set when the page has just been signed out ("You were signed out."). */
   notice: string | null
   selectedSubjectId: string | null
+  /** How many times Replay journey has been pressed: the walkthrough plays when it goes up. */
+  replays: number
 }
 
 const POLL_MS = 5000
@@ -30,7 +32,7 @@ const TOAST_MS = 4000
 const ACTIVITY_EVENTS = ['keydown', 'pointerdown', 'pointermove', 'wheel', 'touchstart', 'scroll'] as const
 
 const initial = (): AppState => ({
-  phase: 'loading', user: null, study: null, syncedAt: 0, toast: null, notice: null, selectedSubjectId: null,
+  phase: 'loading', user: null, study: null, syncedAt: 0, toast: null, notice: null, selectedSubjectId: null, replays: 0,
 })
 
 let state: AppState = initial()
@@ -209,6 +211,16 @@ export async function mutate(method: string, path: string, body?: unknown): Prom
     showToast(err instanceof Error ? err.message : SOMETHING_WRONG)
     return false
   }
+}
+
+/** Replay journey was pressed (on the island card): the journey's overlay plays the walkthrough again, without telling the server. */
+export function replayJourney(): void {
+  set({ replays: state.replays + 1 })
+}
+
+/** The first walkthrough has been seen (it ended or was skipped): the server remembers, so it is not shown again. */
+export async function markJourneySeen(): Promise<void> {
+  await mutate('POST', '/journey/seen')
 }
 
 /** Start (on `subjectId`, else the chosen subject), pause, resume or stop the timer. */

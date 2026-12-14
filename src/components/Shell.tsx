@@ -7,6 +7,7 @@ import { applyAppearance } from '../lib/theme'
 import type { AdminAccountsReply, StudyState } from '../lib/types'
 import { onRefreshWaiting } from '../lib/waiting'
 import { Header } from './Header'
+import { JourneyMoments } from './JourneyMoments'
 import { LongSessionCheck } from './LongSessionCheck'
 import { ShellContext } from './PageHead'
 import { Admin } from '../pages/Admin'
@@ -137,6 +138,8 @@ export function Shell() {
         {phone && <TabBar />}
         {/* After the page, so its question is drawn over any sheet the page has open (both sit at the same z-index). */}
         <LongSessionCheck />
+        {/* The journey's overlays (a finished island, the walkthrough): above the page, the tab bar and any sheet. */}
+        <JourneyMoments />
       </div>
     </ShellContext.Provider>
   )

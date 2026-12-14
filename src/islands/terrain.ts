@@ -227,11 +227,19 @@ export function drawTile(c: Canvas, ox: number, oy: number, i: number, j: number
  * extras from 60%. `locked` draws it in greys with the sea ring left off.
  */
 export function drawIsland(c: Canvas, design: IslandDesign, cx: number, cy: number, opts: DrawOpts = {}): Placed {
+  const before = c.filter
+  c.filter = opts.locked ? grey : null
+  try {
+    return drawIslandBody(c, design, cx, cy, opts)
+  } finally {
+    c.filter = before
+  }
+}
+
+function drawIslandBody(c: Canvas, design: IslandDesign, cx: number, cy: number, opts: DrawOpts): Placed {
   const { scale = 1, locked = false, progress, extras = [] } = opts
   const { kinds, heights } = design
   const n = kinds.length
-  const before = c.filter
-  c.filter = locked ? grey : null
   c.emit(
     `<g transform="translate(${f1(cx)} ${f1(cy)}) scale(${scale}) translate(${f1(-cx)} ${f1(-cy)})"${locked ? ' opacity="0.92"' : ''}>`,
   )
@@ -311,6 +319,5 @@ export function drawIsland(c: Canvas, design: IslandDesign, cx: number, cy: numb
     for (const o of design.sky ?? []) drawSprite(c, o[0], ...at(o[1], o[2], 0))
   }
   c.emit('</g>')
-  c.filter = before
   return { ox, oy, n, scale, cx, cy }
 }

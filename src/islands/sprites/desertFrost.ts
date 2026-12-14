@@ -1,0 +1,174 @@
+/**
+ * Pharaoh's Sands and Frost Isle. A port of sprites_desert_frost.py from the island mockups (.superpowers/island-mockups).
+ * Registered under the Python names when this module is imported.
+ */
+import { Canvas, K, f1, shade, sprite } from '../svg'
+
+const STONE = '#e9c27a'
+const STONE_SIDE = '#c99f58'
+const STONE_DARK = '#a9854a'
+const GOLD = '#f2c94c'
+const GOLD_D = '#c99a1f'
+
+export function pyramid(c: Canvas, x: number, y: number, w = 30, ht = 40): void {
+  const dd = w * K
+  c.poly([[x + w, y - dd], [x + w + 20, y + dd + 5], [x + w, y + dd]], '#000000', ' opacity="0.16"')
+  c.roof(x, y, w, ht, STONE, STONE_SIDE, dd)
+  for (let k = 1; k < 8; k++) {
+    const t = k / 8
+    const yy = y + dd - (dd + ht) * t
+    c.line(x - w + w * t, yy, x + w - w * t, yy, shade(STONE, -0.16), 0.7)
+  }
+  const f = 0.2
+  const yf = y - ht + f * (dd + ht)
+  const yb = y - ht + f * (ht - dd)
+  c.poly([[x - w * f, yf], [x - w * f, yb], [x, y - ht]], '#d9ad2c')
+  c.poly([[x + w * f, yf], [x + w * f, yb], [x, y - ht]], GOLD_D)
+  c.poly([[x - w * f, yf], [x + w * f, yf], [x, y - ht]], GOLD)
+  c.circ(x - 1, y - ht + 3.5, 1, '#ffffff', ' opacity="0.85"')
+}
+sprite('pyramid', (c, x, y, o) => pyramid(c, x, y, o.w, o.ht))
+sprite('pyramid_s', (c, x, y) => pyramid(c, x, y, 15, 21))
+
+sprite('sphinx', (c, x, y) => {
+  const cols = [STONE, STONE_SIDE, STONE_DARK] as const
+  c.shadow(x + 5, y + 2, 15, 4)
+  c.box(x + 4, y - 5, 9, 5, cols, 5)
+  c.box(x - 3, y + 2, 2.2, 2.5, cols, 3)
+  c.box(x + 2, y + 2, 2.2, 2.5, cols, 3)
+  c.box(x - 3, y - 12, 4.4, 9, cols, 3.2)
+  for (let k = 0; k < 4; k++) {
+    const col = k % 2 ? '#2f6fd6' : GOLD
+    c.rect(x - 8.6, y - 13 + k * 2.2, 1.8, 1.1, col)
+    c.rect(x + 1.6, y - 13 + k * 2.2, 1.8, 1.1, col)
+  }
+  c.rect(x - 5.4, y - 12.5, 4.8, 5, '#dcb36c')
+  c.circ(x - 4.3, y - 10.6, 0.5, '#3a2a1a')
+  c.circ(x - 1.7, y - 10.6, 0.5, '#3a2a1a')
+  c.rect(x - 4, y - 8.6, 2.2, 0.6, '#8a6a3a')
+})
+
+sprite('obelisk', (c, x, y, o) => {
+  const h: number = o.h ?? 30
+  c.shadow(x + 6, y + 1, 7, 2.2)
+  c.box(x, y - 2, 4.5, 2, ['#d9b06a', '#b88f4a', '#9a743a'], 3)
+  c.rect(x - 2.6, y - h, 5.2, h - 2, STONE)
+  c.rect(x + 0.9, y - h, 1.7, h - 2, STONE_SIDE)
+  c.roof(x, y - h, 2.6, 5, GOLD, GOLD_D, 1.6)
+  for (let k = 0; k < 5; k++) c.rect(x - 1.4, y - h + 5 + k * 4.4, 1.6, 1.2, '#8a6a3a')
+})
+
+sprite('tent', (c, x, y, o) => {
+  const col: string = o.c ?? '#f5efe0'
+  const stripe: string = o.stripe ?? '#e5483e'
+  c.shadow(x + 5, y + 1, 11, 3.5)
+  c.poly([[x - 9, y + 3], [x, y - 11], [x, y - 18], [x - 9, y - 4]], shade(col, -0.05))
+  c.poly([[x + 9, y + 3], [x, y - 11], [x, y - 18], [x + 9, y - 4]], shade(col, -0.15))
+  c.poly([[x - 9, y + 3], [x + 9, y + 3], [x, y - 11]], col)
+  c.poly([[x - 6.4, y - 0.6], [x + 6.4, y - 0.6], [x + 5.4, y - 2.2], [x - 5.4, y - 2.2]], stripe)
+  c.poly([[x - 2.6, y + 3], [x + 2.6, y + 3], [x, y - 4]], '#6b4423')
+})
+
+sprite('camel', (c, x, y) => {
+  const col = '#c99a5a'
+  c.shadow(x + 2, y + 1, 9, 2.5)
+  for (const dx of [-5, -2, 3, 6]) c.line(x + dx, y, x + dx, y - 7, '#a87a42', 1.4)
+  c.ell(x, y - 9, 7.5, 3.6, col)
+  c.ell(x - 1, y - 12, 3.4, 3, col)
+  c.path(`M${f1(x + 6)} ${f1(y - 10)} Q${f1(x + 10)} ${f1(y - 12)} ${f1(x + 10)} ${f1(y - 17)}`, { stroke: col, sw: 2.4 })
+  c.ell(x + 11.5, y - 17.5, 2.6, 1.6, col)
+  c.circ(x + 12.5, y - 18.2, 0.4, '#3a2a1a')
+  c.rect(x - 4, y - 13.5, 6, 2, '#e5483e')
+})
+
+sprite('gate', (c, x, y) => {
+  c.shadow(x + 6, y + 1, 18, 4)
+  c.rect(x - 4, y - 15, 8, 3, '#e6c584')
+  c.rect(x - 3, y - 12, 6, 14, '#6b4a2a', ' opacity="0.55"')
+  for (const dx of [-10, 10]) {
+    c.poly([[x + dx - 7, y + 2], [x + dx + 7, y + 2], [x + dx + 5, y - 22], [x + dx - 5, y - 22]], '#e6c584')
+    c.poly([[x + dx + 2.5, y + 2], [x + dx + 7, y + 2], [x + dx + 5, y - 22], [x + dx + 1.5, y - 22]], '#c9a15a')
+    c.rect(x + dx - 5.5, y - 24.5, 11, 2.6, '#c9a15a')
+    for (let k = 0; k < 3; k++) c.rect(x + dx - 4, y - 18 + k * 5, 8, 1.2, ['#2f6fd6', GOLD, '#c2362c'][k])
+  }
+})
+
+sprite('igloo', (c, x, y, o) => {
+  const r: number = o.r ?? 11
+  c.shadow(x + 4, y + 2, r + 3, 4)
+  c.dome(x, y, r, r * 0.95, '#f4f8fc', false)
+  for (const k of [1, 2]) {
+    const hy = y - (r * 0.95 * k) / 3
+    const hw = r * Math.sqrt(1 - (k / 3) ** 2)
+    c.path(`M${f1(x - hw)} ${f1(hy)} Q${f1(x)} ${f1(hy + 2.2)} ${f1(x + hw)} ${f1(hy)}`, { stroke: '#c3d2df', sw: 0.7 })
+  }
+  for (const dx of [-5, 0, 5]) c.line(x + dx, y - r * 0.3, x + dx + 1, y - r * 0.6, '#c3d2df', 0.6)
+  c.path(`M${f1(x - 4.5)} ${f1(y + 4)} L${f1(x - 4.5)} ${f1(y)} A4.5 4.5 0 0 1 ${f1(x + 4.5)} ${f1(y)} L${f1(x + 4.5)} ${f1(y + 4)} Z`, '#e7eef5')
+  c.path(`M${f1(x - 2.6)} ${f1(y + 4)} L${f1(x - 2.6)} ${f1(y + 1)} A2.6 2.6 0 0 1 ${f1(x + 2.6)} ${f1(y + 1)} L${f1(x + 2.6)} ${f1(y + 4)} Z`, '#4a5d70')
+})
+
+sprite('snowman', (c, x, y) => {
+  c.shadow(x + 3, y + 1, 7, 2.6)
+  for (const [cy, r] of [[y - 4.5, 5], [y - 12, 3.8], [y - 18, 2.8]]) {
+    c.circ(x, cy, r, '#ffffff')
+    c.circ(x + r * 0.35, cy + r * 0.25, r * 0.7, '#e3ecf4', ' opacity="0.8"')
+  }
+  c.path(`M${f1(x - 3.5)} ${f1(y - 14.6)} Q${f1(x)} ${f1(y - 13)} ${f1(x + 3.5)} ${f1(y - 14.6)}`, { stroke: '#e5483e', sw: 1.8 })
+  c.line(x + 2.6, y - 14, x + 3.4, y - 10, '#e5483e', 1.6)
+  c.rect(x - 2.6, y - 23.5, 5.2, 3.5, '#26262b')
+  c.rect(x - 3.8, y - 20.4, 7.6, 1.1, '#26262b')
+  c.poly([[x + 0.6, y - 18.2], [x + 5, y - 17.4], [x + 0.6, y - 16.8]], '#ff8a2a')
+  c.circ(x - 1, y - 18.8, 0.45, '#26262b')
+  c.circ(x + 1, y - 18.8, 0.45, '#26262b')
+  for (const dy of [-11, -13.5]) c.circ(x, y + dy, 0.5, '#26262b')
+  c.line(x - 3.6, y - 12, x - 9, y - 15, '#7a5230', 0.9)
+  c.line(x + 3.6, y - 12, x + 9, y - 16, '#7a5230', 0.9)
+})
+
+export function penguin(c: Canvas, x: number, y: number): void {
+  c.shadow(x + 1, y + 0.5, 3.4, 1.2)
+  c.ell(x, y - 4.5, 3, 4.5, '#1f2430')
+  c.ell(x + 0.5, y - 4, 1.9, 3.3, '#ffffff')
+  c.poly([[x + 1.5, y - 7.2], [x + 4, y - 6.6], [x + 1.5, y - 6]], '#ff9a2a')
+  c.circ(x + 1, y - 7.8, 0.5, '#ffffff')
+  c.circ(x + 1.1, y - 7.8, 0.25, '#1f2430')
+  c.ell(x - 1, y + 0.2, 1.2, 0.5, '#ff9a2a')
+  c.ell(x + 1.6, y + 0.2, 1.2, 0.5, '#ff9a2a')
+}
+sprite('penguin', (c, x, y) => penguin(c, x, y))
+
+sprite('penguins', (c, x, y) => {
+  penguin(c, x - 5, y - 1)
+  penguin(c, x + 1, y + 1.5)
+  penguin(c, x + 6, y - 2)
+})
+
+sprite('icecrystal', (c, x, y) => {
+  c.shadow(x + 3, y + 1, 8, 2.5, 0.15)
+  for (const [dx, h, w] of [[-4, 12, 2.4], [3, 17, 2.8], [0, 22, 3.2], [6, 10, 2]]) {
+    c.poly([[x + dx - w, y], [x + dx - w, y - h + w], [x + dx, y - h], [x + dx + w, y - h + w], [x + dx + w, y]], '#c9f1ff', ' opacity="0.95"')
+    c.poly([[x + dx, y], [x + dx, y - h], [x + dx + w, y - h + w], [x + dx + w, y]], '#8fd3ee', ' opacity="0.95"')
+    c.line(x + dx - w * 0.5, y - 2, x + dx - w * 0.5, y - h + w + 1, '#ffffff', 0.7, ' opacity="0.8"')
+  }
+})
+
+sprite('cabin', (c, x, y) => {
+  c.shadow(x + 6, y + 2, 15, 4.5)
+  c.box(x, y - 10, 11, 10, ['#8a5a33', '#9b6a3f', '#6e4524'], 6)
+  for (let k = 0; k < 4; k++) c.rect(x - 11, y - 3.6 + k * 2.5, 22, 0.8, '#6e4524')
+  c.rect(x - 2.2, y + 0.5, 4.4, 5.5, '#4a2f18')
+  c.rect(x + 4, y - 2, 4, 3.4, '#ffd97a')
+  c.rect(x - 8, y - 2, 4, 3.4, '#ffd97a')
+  c.roof(x, y - 10, 13, 12, '#ffffff', '#dfe8f0', 7.5)
+  c.rect(x + 6, y - 27, 3.2, 9, '#7d7d85')
+  c.rect(x + 5.6, y - 28, 4, 1.6, '#ffffff')
+  ;([[8, -31, 2.4], [10, -36, 3], [13, -42, 3.6]] as const).forEach(([dx, dy, r], k) => {
+    c.circ(x + dx, y + dy, r, '#ffffff', ` opacity="${(0.6 - k * 0.15).toFixed(2)}"`)
+  })
+})
+
+sprite('aurora', (c, x, y) => {
+  for (const [dy, col, w, op] of [[0, '#5cf2b0', 7, 0.35], [8, '#b48cff', 5, 0.3], [-7, '#7cf0ff', 3, 0.3]] as const) {
+    c.path(`M${f1(x - 80)} ${f1(y + dy)} q20 -14 40 -4 t40 -6 t40 2 t40 -8`, { stroke: col, sw: w, extra: ` opacity="${op}"` })
+  }
+})

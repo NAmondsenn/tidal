@@ -119,14 +119,13 @@ export function spriteNames(): string[] {
 }
 
 export function drawSprite(c: Canvas, name: string, x: number, y: number, opts: SpriteOpts = {}): void {
-  const fn = SPRITES.get(name)
-  if (!fn) throw new Error(`No island sprite called "${name}"`)
-  fn(c, x, y, opts)
+  // An unknown name is skipped, so one missing sprite cannot blank the page; designs.test.ts checks every name is registered.
+  SPRITES.get(name)?.(c, x, y, opts)
 }
 
 // ----- The canvas -----
 
-const f1 = (v: number) => v.toFixed(1)
+export const f1 = (v: number) => v.toFixed(1)
 
 export interface PathOpts {
   fill?: string

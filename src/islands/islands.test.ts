@@ -87,7 +87,7 @@ describe('randomness', () => {
 })
 
 describe('the canvas', () => {
-  it('writes numbers the way the Python kit did', () => {
+  it('writes numbers close to the way the Python kit did (toFixed rounds exact ties differently, by at most 0.1px)', () => {
     const c = new Canvas()
     c.rect(1.25, 2, 3, 4, '#abcdef')
     c.circ(5, 6, 2, '#112233', ' opacity="0.5"')
@@ -145,8 +145,10 @@ describe('sprites', () => {
     drawSprite(c, 'test-label', 4, 5, { label: 'hi' })
     expect(c.markup()).toContain('>hi</text>')
   })
-  it('fails loudly on an unknown name', () => {
-    expect(() => drawSprite(new Canvas(), 'nope', 0, 0)).toThrow(/nope/)
+  it('skips an unknown name rather than throwing (the registry test is the guard)', () => {
+    const c = new Canvas()
+    expect(() => drawSprite(c, 'nope', 0, 0)).not.toThrow()
+    expect(c.markup()).toBe('')
   })
 })
 
@@ -295,6 +297,18 @@ describe('drawIsland', () => {
       return r < 0x1f || r > 0x7a || g < 0x3a || g > 0x8c || b < 0x55 || b > 0xa0
     })
     expect(bad).toEqual([])
+  })
+  it('puts the filter back even when a sprite throws', () => {
+    sprite('test-boom', () => {
+      throw new Error('boom')
+    })
+    const c = new Canvas()
+    const d: IslandDesign = { ...design, objects: [['test-boom', 2, 2]] }
+    expect(() => drawIsland(c, d, 200, 150, { locked: true })).toThrow(/boom/)
+    expect(c.filter).toBeNull()
+    c.filter = grey
+    expect(() => drawIsland(c, d, 200, 150)).toThrow(/boom/)
+    expect(c.filter).toBe(grey)
   })
   it('does not leave the grey filter on after a locked island', () => {
     const c = new Canvas()

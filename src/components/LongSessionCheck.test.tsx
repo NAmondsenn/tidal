@@ -183,6 +183,23 @@ test('the question shows on any page, not only the Summary', async () => {
   expect(dialogTitle()).toBe('Still studying?')
 })
 
+test('with a page sheet already open the question comes after it in the page, and Escape closes the question first, then the sheet', async () => {
+  await open()
+  await click(button('Add a session')!)
+  expect(dialogTitle()).toBe('Add session')
+  setServerTimer(running(3 * H + 1000))
+  await advance(6000)
+  const dialogs = [...host.querySelectorAll('[role="dialog"]')]
+  expect(dialogs.map((d) => d.querySelector('h2')?.textContent)).toEqual(['Add session', 'Still studying?'])
+  // Drawn later in the page, so on top where both share a z-index.
+  expect(dialogs[0].compareDocumentPosition(dialogs[1]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  await act(async () => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })))
+  expect(dialogTitle()).toBe('Add session')
+  expect(checked()).toBe(String(STARTED))
+  await act(async () => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })))
+  expect(dialog()).toBeNull()
+})
+
 /* ---------- The answers ---------- */
 
 test('Stop now stops the timer and nothing else, and no toast follows', async () => {

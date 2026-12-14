@@ -80,6 +80,7 @@ On 9 Dec Nathaniel had 36.1 h: islands 1 to 3 finished and Frost Isle at 20 of 5
 - Boosts are judged on counted minutes only (the same minutes that build islands, after the 4-hour cap), so hand-added time on ordinary accounts can't earn them. The goal ring, streak, goal days and the Stats calendar keep counting all study, as now; when the ring is full but the counted time isn't, the Today card says the boost needs timer time **(Claude's call)**.
 - Until the later cheat checks exist, any single timer session counts for at most 4 hours towards islands and boosts; the full length still shows in stats **(Claude's call)**.
 - It never goes down by itself. It drops only when the admin deletes one of his own counted hand-added sessions, or when someone uses "Clear all session data" (individual timer sessions still can't be deleted).
+- Changed 14 Dec (his answers): any session can be edited or deleted from Stats; island progress follows the stored sessions, so shortening or deleting one lowers it; an edited timed session counts at most its original length (`originalDuration`).
 - Migrated history counts exactly as it is: every existing session at full length, no cap, and no boosts for days before the switch-over (there is no record of past goals). Boosts and the cap apply from the switch-over on, and goal changes are recorded from then **(Claude's call, from "add the hours I already have as a start")**. So on switch-over day Nathaniel is exactly where his raw hours put him.
 
 ### 5.3 How an island builds up

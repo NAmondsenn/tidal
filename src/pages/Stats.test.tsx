@@ -342,6 +342,13 @@ test('every session row is a button, and there is no × any more', async () => {
   expect(q('.session-delete')).toBeNull()
 })
 
+test('a row’s name says when, which subject and how long, and that it opens an editor', async () => {
+  await open()
+  expect(qa('.day-session').map((r) => r.getAttribute('aria-label'))).toEqual([
+    '09:00 CSC2031, 45m, edit', '11:00 Old module, 15m, edit', '12:00 Deleted subject, 10m, edit',
+  ])
+})
+
 test('a row opens the edit sheet with that session’s subject, date, start and length', async () => {
   await open()
   await click(qa('.day-session')[1]) // 11:00, Old module, 15 minutes, Notes
@@ -357,6 +364,22 @@ test('a session added by hand opens without the islands line', async () => {
   await open()
   await click(qa('.day-session')[0]) // 09:00, by hand
   expect(document.querySelector('[role="dialog"]')?.textContent).not.toContain('Islands count')
+})
+
+test('a timed session of an odd length, opened and saved untouched, sends nothing', async () => {
+  // 90 s is shown as 2 minutes and 1h 29m 40s as 1h 30m; neither counts as a change of length.
+  await open({ sessions: [session('o', 's1', at(9, 9), 90, 'notes'), session('p', 's1', at(9, 10), 5380, 'flashcards')] })
+  await click(qa('.day-session')[0])
+  expect([sheetField('Hours').value, sheetField('Minutes').value]).toEqual(['0', '2'])
+  await click(dialogButton('Save')!)
+  await settle()
+  expect(q('[role="dialog"]')).toBeNull()
+  await click(qa('.day-session')[1])
+  expect([sheetField('Hours').value, sheetField('Minutes').value]).toEqual(['1', '30'])
+  await click(dialogButton('Save')!)
+  await settle()
+  expect(q('[role="dialog"]')).toBeNull()
+  expect(patches()).toEqual([])
 })
 
 test('Save sends only what changed, and the day follows the server’s reply', async () => {

@@ -128,12 +128,13 @@ export function Shell() {
     <ShellContext.Provider value={{ user, waiting, phone }}>
       <div className={phone ? 'shell is-phone' : 'shell'}>
         <DocumentTitle />
-        <LongSessionCheck />
         {!phone && <Header user={user} waiting={waiting} />}
         <main className="page">
           <Page />
         </main>
         {phone && <TabBar />}
+        {/* After the page, so its question is drawn over any sheet the page has open (both sit at the same z-index). */}
+        <LongSessionCheck />
       </div>
     </ShellContext.Provider>
   )

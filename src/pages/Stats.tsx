@@ -191,7 +191,12 @@ export function Stats() {
                     {daySessions.map((s) => {
                       const subject = subjectOf(study, s.subjectId)
                       return (
-                        <button key={s.id} type="button" className="day-session" onClick={() => setSheet({ kind: 'edit', sessionId: s.id })}>
+                        <button
+                          key={s.id}
+                          type="button"
+                          className="day-session"
+                          aria-label={`${clock(s.startTime)} ${subject.name}, ${fmtShort(s.duration)}, edit`}
+                          onClick={() => setSheet({ kind: 'edit', sessionId: s.id })}>
                           <span className="session-time">{clock(s.startTime)}</span>
                           <span className="dot" style={{ background: subject.color }} aria-hidden="true" />
                           <span className="session-text">

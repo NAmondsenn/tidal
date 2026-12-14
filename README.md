@@ -10,11 +10,11 @@ Tidal is one of three study apps. It holds the master list of subjects and of ex
 - **Timer**: pick a subject, then start, pause or resume (Space does the same), and end. One subject runs at a time, and a session shorter than 10 seconds is not kept. Notes and GetFlashed can run the same timer, and say where a session was studied.
 - **Add session** is for revision you did not time. Choose the subject, date, start time and length (a minute to 24 hours). It is refused if it overlaps time you have already recorded, if it would end in the future, or if a running timer covers that time (stop the timer first). Any session, added by hand or timed in Tidal, Notes or GetFlashed, can be changed (`PATCH /api/sessions/<id>` with any of `subjectId`, `startTime` and `durationMins`) or deleted (`DELETE /api/sessions/<id>`). The same checks apply as for adding one, a changed session spans exactly its new length with no pauses, and a timed one remembers its length from before its first change (`originalDuration`).
 - **Daily goal**: 2 hours to begin with, anywhere from 15 minutes to 12 hours in Settings. A day counts as met once you reach it.
-- **Stats**: all-time totals (time, days studied, best streak, longest session), a calendar where a day shows its sessions and lets you add one, time per subject, which weekdays you study most, and every week so far.
+- **Stats**: all-time totals (time, days studied, best streak, longest session), a calendar where a day shows its sessions and lets you add, edit or delete one, time per subject, which weekdays you study most, and every week so far.
 - **Archipelago**: every week you study grows an island, and the more days that week you meet your goal, the more it flourishes. Tap an island for that week's review.
 - **Exams / Coursework**: a list of exams and coursework deadlines with a countdown. Each has a name, a date and time, an optional subject and notes, and (for exams) a place and a length. The Summary page shows the next five; past ones are hidden until you ask. GetFlashed shares this list, and a change on either side reaches the other.
-- **Settings**: Daily Goal, Auto-Pause, Study Question, Appearance (light, dark or automatic), Subjects (add, rename, recolour or delete), Clear All Session Data, and Sign Out.
-- **Auto-pause**: a session started in Notes or GetFlashed pauses once nothing has been typed, clicked or scrolled in Notes, GetFlashed or Tidal for 5 to 60 minutes (10 to begin with, or Off). The idle time is not counted, and the session carries on by itself at the next activity. A session you start in Tidal never pauses on its own, so you can study away from the screen.
+- **Settings**: Daily Goal, Auto-Pause, Check Long Sessions, Study Question, Appearance (light, dark or automatic), Subjects (add, rename, recolour or delete), Clear All Session Data, and Sign Out.
+- **Auto-pause and long sessions**: a session started in Notes or GetFlashed pauses once nothing has been typed, clicked or scrolled in Notes, GetFlashed or Tidal for 5 to 60 minutes (10 to begin with, or Off). The idle time is not counted, and the session carries on by itself at the next activity. A session you start in Tidal never pauses on its own, so you can study away from the screen. *Check long sessions* (2, 3, 4 or 6 hours, 3 to begin with, or Off) makes any running timer ask "Still studying?" once it has counted that long.
 - **The Studying? question**: with the timer off, steady work in Notes or GetFlashed makes a small card there offer to start it. Tidal keeps the settings (on or off, and after 1, 2, 3, 5 or 10 minutes; 2 to begin with). *Not now*, in any of them, stops all of them asking for 30 minutes.
 - **Subjects stay in step**: each subject is a top-level folder in Notes and a top-level deck in GetFlashed. Add, rename or recolour one in any of the three and the others follow on their next sync. A subject deleted in Tidal is removed from the others too, though an app may keep a folder or deck that still has content.
 
@@ -87,7 +87,7 @@ Set `TIDAL_NTFY_URL` to an ntfy topic address and every new sign-up, by password
 
 ### First start
 
-The first time Tidal starts with no admin account, it makes one, with the username `TIDAL_ADMIN_USERNAME` (`nathaniel`) and the password `TIDAL_PASSWORD`. The password has to be set, and pass the rule for new passwords (see "Usernames and passwords"), or Tidal stops and says why. If `tidal.json` is in the data folder, it is imported into the admin account (its subjects, sessions, exams, settings and timer), and the log says `Imported tidal.json into the admin account.` One that isn't a JSON object stops the first start, which makes nothing and says why (`Could not read tidal.json: ...`). Tidal never writes or deletes `tidal.json` or `auth.json`, so they stay as the backup from before (only the export for switching back writes `tidal.json`). The old sign-ins in `auth.json` are not carried over: every device signs in again, now with the username too.
+The first time Tidal starts with no admin account, it makes one, with the username `TIDAL_ADMIN_USERNAME` (`nathaniel`) and the password `TIDAL_PASSWORD`. The password has to be set and be 8 to 200 characters, or Tidal stops and says why. It is the admin's existing password, so the rule for new passwords (see "Usernames and passwords") is not applied to it. If `tidal.json` is in the data folder, it is imported into the admin account (its subjects, sessions, exams, settings and timer), and the log says `Imported tidal.json into the admin account.` One that isn't a JSON object stops the first start, which makes nothing and says why (`Could not read tidal.json: ...`). Tidal never writes or deletes `tidal.json` or `auth.json`, so they stay as the backup from before (only the export for switching back writes `tidal.json`). The old sign-ins in `auth.json` are not carried over: every device signs in again, now with the username too.
 
 After that first start `TIDAL_PASSWORD` is not read, so changing it changes nothing. A password is changed through the account's own routes, by the admin's reset, or, for a forgotten admin password, with `tidal-set-password` (see "Looking after it").
 
@@ -131,7 +131,7 @@ The server reads these environment variables. An empty one counts as not set, an
 
 | Setting | Default | What it is |
 | --- | --- | --- |
-| `TIDAL_PASSWORD` | none | **Needed on the first start only.** The admin's password, 8 to 200 characters with a capital letter, a number and a special character, for the admin account that start makes (see "First start"). Later starts ignore it, but the single-password Tidal won't start without it, so keep it while you might switch back (see "Switching back"). |
+| `TIDAL_PASSWORD` | none | **Needed on the first start only.** The admin's password, 8 to 200 characters (the rule for new passwords is not applied to it), for the admin account that start makes (see "First start"). Later starts ignore it, but the single-password Tidal won't start without it, so keep it while you might switch back (see "Switching back"). |
 | `TIDAL_ADMIN_USERNAME` | `nathaniel` | The admin's username (3 to 24 letters, digits, `.`, `_` or `-`), used on that first start. |
 | `TIDAL_SYNC_KEY` | none | The key Notes and GetFlashed use to talk to Tidal, 32 or more characters. Without it syncing is off. |
 | `TIDAL_PUBLIC_URL` | none | Tidal's public address, for the *Open Tidal* links in the other apps, Google's redirect address and the link in the sign-up notification. |
@@ -188,7 +188,7 @@ install -m 600 /dev/null /etc/tidal.env && printf 'TIDAL_SYNC_KEY=%s\n' "$(opens
 Then add the admin's password for the first start, with an editor. Put it in double quotes, and leave `"` and `\` out of it:
 
 ```
-TIDAL_PASSWORD="<the admin's password, 8 to 200 characters with a capital letter, a number and a special character>"
+TIDAL_PASSWORD="<the admin's password, 8 to 200 characters>"
 ```
 
 If you want the *Open Tidal* links and the Flashcards row in Notes, add Tidal's and GetFlashed's public addresses the same way, one per line:

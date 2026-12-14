@@ -1,9 +1,10 @@
 /**
  * Candy Isle and Volcano Isle. A port of sprites_candy_volcano.py from the island mockups (.superpowers/island-mockups).
- * This file has the candy sprites; the volcano ones are added with Volcano Isle. Registered under the Python names when this
+ * Registered under the Python names when this
  * module is imported.
  */
 import { Canvas, f1, rng, shade, sprite } from '../svg'
+import { rock } from './nature'
 
 const SPRINKLES = ['#ff5fa2', '#7ad7ff', '#ffe066', '#8ef0a0', '#ffffff', '#b07cf5']
 
@@ -148,9 +149,59 @@ sprite('candycastle', (c, x, y) => {
   c.circ(x, y - 1, 3, '#a0522d')
 })
 
-// Jungle Falls uses the steam from the volcano sprites; the rest of the volcano ones come with Volcano Isle.
+// ----- Volcano Isle (Jungle Falls uses the steam too) -----
+
+sprite('lavaglow', (c, x, y, o) => {
+  const r: number = o.r ?? 22
+  c.ell(x, y, r, r * 0.6, '#ff6a1a', ' opacity="0.25"')
+  c.ell(x, y, r * 0.5, r * 0.3, '#ffb347', ' opacity="0.5"')
+  c.ell(x, y, r * 0.25, r * 0.15, '#fff1a8', ' opacity="0.9"')
+})
+
+sprite('smoke', (c, x, y) => {
+  const r = rng(x, y, 9)
+  for (let k = 0; k < 7; k++) {
+    const cx = x + k * 3.2 + r.uniform(-2, 2)
+    const cy = y - 10 - k * 9
+    const rr = 5 + k * 1.6
+    c.circ(cx, cy, rr, k < 3 ? '#5a5357' : '#8a8489', ` opacity="${(0.7 - k * 0.07).toFixed(2)}"`)
+    c.circ(cx - rr * 0.3, cy - rr * 0.3, rr * 0.55, '#9a949a', ` opacity="${(0.5 - k * 0.05).toFixed(2)}"`)
+  }
+  for (let k = 0; k < 7; k++) c.circ(x + r.uniform(-12, 16), y - r.uniform(8, 44), 0.9, '#ffb347')
+})
+
+sprite('obsidian', (c, x, y, o) => {
+  const s: number = o.s ?? 1.0
+  c.shadow(x + 3, y + 1, 7 * s, 2.4 * s)
+  for (const [dx, h, w] of [[-4, 12, 3], [2, 18, 3.6], [7, 10, 2.6]]) {
+    const bx = x + dx * s
+    c.poly([[bx - w * s, y], [bx - w * 0.3 * s, y - h * s], [bx + w * s, y]], '#2a2233')
+    c.poly([[bx - w * 0.3 * s, y - h * s], [bx + w * s, y], [bx + w * 0.2 * s, y]], '#4a3a5c')
+    c.line(bx - w * 0.5 * s, y - 1, bx - w * 0.35 * s, y - h * s * 0.8, '#b48cff', 0.6, ' opacity="0.7"')
+  }
+})
+
+sprite('charred', (c, x, y) => {
+  c.shadow(x + 3, y + 1, 6, 2)
+  const col = '#1f1a1d'
+  c.path(`M${f1(x)} ${f1(y)} Q${f1(x - 1)} ${f1(y - 9)} ${f1(x + 1)} ${f1(y - 16)}`, { stroke: col, sw: 2.6 })
+  c.path(
+    `M${f1(x)} ${f1(y - 8)} q-4 -2 -7 -7 M${f1(x + 0.6)} ${f1(y - 12)} q4 -2 6 -8 M${f1(x - 3.5)} ${f1(y - 11.5)} q-1 -3 0 -5`,
+    { stroke: col, sw: 1.4 },
+  )
+  for (const [dx, dy] of [[-7, -15], [6, -20], [1, -16.5]]) {
+    c.circ(x + dx, y + dy, 2.4, '#ff8a2a', ' opacity="0.3"')
+    c.circ(x + dx, y + dy, 1, '#ffb347')
+  }
+})
+
 sprite('steam', (c, x, y) => {
   ;([[0, -4, 4], [3, -10, 5.5], [-2, -17, 6.5], [4, -25, 7]] as const).forEach(([dx, dy, r], k) => {
     c.circ(x + dx, y + dy, r, '#ffffff', ` opacity="${(0.55 - k * 0.11).toFixed(2)}"`)
   })
+})
+
+sprite('lavarock', (c, x, y) => {
+  rock(c, x, y, 1.2, '#3d3539')
+  c.path(`M${f1(x - 4)} ${f1(y - 3)} l3 -2 l2 1.5 l3 -2`, { stroke: '#ff7a1f', sw: 0.9 })
 })

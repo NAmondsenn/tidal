@@ -1,0 +1,233 @@
+/**
+ * Mushroom Grove, Aether Isle and Shadow Isle. A port of sprites_magic.py from the island mockups
+ * (.superpowers/island-mockups). Registered under the Python names when this module is imported.
+ */
+import { Canvas, K, f1, rng, shade, sprite } from '../svg'
+
+/** An unfilled ellipse outline (`op` is its opacity). */
+function ring(c: Canvas, cx: number, cy: number, rx: number, ry: number, col: string, sw = 1.2, op = 1.0): void {
+  c.emit(
+    `<ellipse cx="${f1(cx)}" cy="${f1(cy)}" rx="${f1(rx)}" ry="${f1(ry)}" fill="none" stroke="${c.col(col)}" stroke-width="${sw}" opacity="${op}"/>`,
+  )
+}
+
+export function mushroom(c: Canvas, x: number, y: number, h = 16, r = 9, cap = '#e8434b', spots = true, glowc: string | null = null): void {
+  c.shadow(x + 4, y + 1, r, r * 0.4)
+  if (glowc) c.glow(x, y - h - r * 0.2, r * 1.7, glowc, 0.16)
+  c.cylinder(x, y, r * 0.3, h, '#f2e8d5', '#e6dac2')
+  c.ell(x, y - h + 0.5, r * 0.95, r * 0.35, shade(cap, -0.35))
+  c.dome(x, y - h, r, r * 0.75, cap)
+  if (spots) {
+    const rr = rng(x, y, 2)
+    for (let k = 0; k < 5; k++) {
+      const a = rr.uniform(-2.6, -0.5)
+      const d = rr.uniform(0.3, 0.8)
+      c.circ(x + Math.cos(a) * r * d, y - h + Math.sin(a) * r * 0.6 * d - 1, r * rr.uniform(0.1, 0.16), '#fff4e8')
+    }
+  }
+}
+sprite('mushroom', (c, x, y, o) => mushroom(c, x, y, o.h, o.r, o.cap, o.spots, o.glowc))
+sprite('mush_big', (c, x, y) => mushroom(c, x, y, 22, 13))
+sprite('mush_small', (c, x, y) => mushroom(c, x, y, 9, 6))
+sprite('mush_glow', (c, x, y) => mushroom(c, x, y, 14, 8, '#3ff0e0', true, '#7ff7ef'))
+sprite('mush_purple', (c, x, y) => mushroom(c, x, y, 12, 7.5, '#a56cf0', true, '#c9a6ff'))
+
+sprite('toadstools', (c, x, y) => {
+  mushroom(c, x - 5, y - 1, 6, 4)
+  mushroom(c, x + 4, y - 2, 8, 5, '#3ff0e0', false, '#7ff7ef')
+  mushroom(c, x, y + 2, 5, 3.5)
+})
+
+sprite('mushhouse', (c, x, y) => {
+  c.shadow(x + 6, y + 2, 16, 5)
+  c.cylinder(x, y, 7.5, 17, '#f2e8d5', '#e3d6bd')
+  c.path(`M${f1(x - 2.8)} ${f1(y + 3)} V${f1(y - 3)} A2.8 2.8 0 0 1 ${f1(x + 2.8)} ${f1(y - 3)} V${f1(y + 3)} Z`, '#7d5530')
+  c.circ(x + 1.6, y, 0.5, '#ffe066')
+  c.circ(x - 4.2, y - 9, 1.8, '#ffd97a')
+  c.circ(x + 4.2, y - 11, 1.8, '#ffd97a')
+  c.rect(x + 6, y - 32, 3, 8, '#9b6a3f')
+  c.ell(x, y - 16.5, 15, 5, '#b8323a')
+  c.dome(x, y - 17, 16, 13, '#e8434b')
+  for (const [dx, dy, r] of [[-9, -22, 2.4], [-2, -27, 2], [6, -24, 2.6], [10, -19, 1.6], [-12, -18, 1.5], [2, -20, 1.5]]) {
+    c.circ(x + dx, y + dy, r, '#fff4e8')
+  }
+  c.circ(x + 8, y - 35, 2, '#ffffff', ' opacity="0.45"')
+  c.circ(x + 10, y - 39, 2.6, '#ffffff', ' opacity="0.3"')
+})
+
+sprite('fairyring', (c, x, y) => {
+  c.glow(x, y - 2, 12, '#7ff7ef', 0.12)
+  for (let k = 0; k < 8; k++) {
+    const a = (k * Math.PI) / 4
+    mushroom(c, x + Math.cos(a) * 10, y + Math.sin(a) * 5.5, 4, 2.6, k % 2 ? '#e8434b' : '#3ff0e0', false)
+  }
+})
+
+function spores(c: Canvas, x: number, y: number, col = '#9ffaf2'): void {
+  const r = rng(x, y, 4)
+  for (let k = 0; k < 6; k++) {
+    const sx = x + r.uniform(-14, 14)
+    const sy = y - r.uniform(10, 40)
+    c.circ(sx, sy, 2.2, col, ' opacity="0.25"')
+    c.circ(sx, sy, 0.8, col)
+  }
+}
+sprite('spores', (c, x, y, o) => spores(c, x, y, o.c))
+sprite('fireflies', (c, x, y) => spores(c, x, y, '#fff3a0'))
+
+export function crystals(c: Canvas, x: number, y: number, col: readonly [string, string, string] = ['#d6b3ff', '#a37cf2', '#7f56d9']): void {
+  c.glow(x, y - 10, 16, col[0], 0.14)
+  c.shadow(x + 3, y + 1, 8, 2.6, 0.18)
+  for (const [dx, h, w, tilt] of [[-6, 12, 2.6, -2], [5, 15, 2.8, 2], [0, 22, 3.4, 0], [-2, 8, 2, -1]]) {
+    const bx = x + dx
+    const tx = bx + tilt
+    c.poly([[bx - w, y], [tx - w, y - h + w], [tx, y - h - w * 0.8], [tx + w, y - h + w], [bx + w, y]], col[0])
+    c.poly([[bx, y + 0.5], [tx, y - h - w * 0.8], [tx + w, y - h + w], [bx + w, y]], col[1])
+    c.line(bx - w * 0.45, y - 1.5, tx - w * 0.45, y - h + w + 1, '#ffffff', 0.7, ' opacity="0.75"')
+  }
+}
+sprite('crystals', (c, x, y, o) => crystals(c, x, y, o.c))
+sprite('crystals_c', (c, x, y) => crystals(c, x, y, ['#b6f6ff', '#5ccbe0', '#3aa6bd']))
+
+sprite('portal', (c, x, y) => {
+  c.shadow(x + 6, y + 2, 17, 4.5)
+  c.glow(x, y - 17, 24, '#b48cff', 0.16)
+  c.ell(x, y - 17, 8.5, 13, '#7cf0ff', ' opacity="0.35"')
+  for (const [rx, ry, col] of [[7, 11, '#b48cff'], [5, 8, '#d6c6ff'], [3, 5, '#ffffff']] as const) ring(c, x, y - 17, rx, ry, col, 1.6, 0.85)
+  c.path(`M${f1(x - 11)} ${f1(y - 26)} Q${f1(x)} ${f1(y - 44)} ${f1(x + 11)} ${f1(y - 26)}`, { stroke: '#7d5fd1', sw: 5 })
+  c.path(`M${f1(x - 11)} ${f1(y - 27)} Q${f1(x)} ${f1(y - 45)} ${f1(x + 11)} ${f1(y - 27)}`, { stroke: '#b9a0ff', sw: 1.6 })
+  for (const dx of [-11, 11]) {
+    c.box(x + dx, y - 26, 3.4, 26, ['#b9a0ff', '#8f72e0', '#6447b3'], 2.4)
+    for (let k = 0; k < 3; k++) c.rect(x + dx - 1, y - 20 + k * 7, 2, 2.6, '#7cf0ff')
+  }
+})
+
+export function floatIsle(c: Canvas, x: number, y: number, h = 42, w = 11): void {
+  c.shadow(x + 2, y + 1, w * 0.9, w * 0.3, 0.14)
+  const by = y - h
+  const bottom = by + w * K + 3
+  c.poly([[x - w, bottom], [x + w, bottom], [x + w * 0.2, bottom + w * 1.5]], '#6447b3')
+  c.poly([[x + w * 0.2, bottom], [x + w, bottom], [x + w * 0.2, bottom + w * 1.5]], '#4f378f')
+  c.glow(x + w * 0.2, bottom + w * 1.5, 4, '#c9b3ff', 0.45)
+  c.box(x, by, w, 3, ['#b9a0ff', '#8f72e0', '#7457c4'])
+  crystals(c, x - 2, by + 2, ['#b6f6ff', '#5ccbe0', '#3aa6bd'])
+}
+sprite('floatisle', (c, x, y, o) => floatIsle(c, x, y, o.h, o.w))
+sprite('floatisle_s', (c, x, y) => floatIsle(c, x, y, 30, 7))
+
+sprite('runes', (c, x, y) => {
+  ring(c, x, y, 12, 7.4, '#c9b3ff', 3.4, 0.3)
+  ring(c, x, y, 10, 6.2, '#e6dcff', 1.1, 0.95)
+  ring(c, x, y, 6, 3.7, '#e6dcff', 0.8, 0.7)
+  for (let k = 0; k < 6; k++) {
+    const a = (k * Math.PI) / 3
+    const cx = x + Math.cos(a) * 8
+    const cy = y + Math.sin(a) * 4.9
+    c.line(cx - 1, cy - 0.6, cx + 1, cy + 0.6, '#ffffff', 0.9)
+  }
+})
+
+sprite('orb', (c, x, y) => {
+  c.shadow(x + 3, y + 1, 6, 2)
+  c.cylinder(x, y, 4, 7, '#d6c6ff', '#8f72e0')
+  c.glow(x, y - 17, 10, '#b6f6ff', 0.3)
+  c.circ(x, y - 17, 4.5, '#d9fbff')
+  c.circ(x - 1.5, y - 18.5, 1.4, '#ffffff')
+})
+
+sprite('castle', (c, x, y) => {
+  c.shadow(x + 9, y + 3, 26, 6, 0.3)
+  c.glow(x, y - 30, 34, '#8dffb8', 0.07)
+  c.box(x, y - 14, 12, 14, ['#3b3352', '#2a2440', '#1c182b'], 7)
+  for (const dx of [-8, -2, 4]) c.rect(x + dx, y - 1, 3, 4, '#8dffb8')
+  c.cylinder(x, y - 12, 6, 30, '#3b3352', '#2f2847')
+  c.rect(x - 1.2, y - 34, 2.4, 4, '#8dffb8')
+  c.glow(x, y - 32, 5, '#8dffb8', 0.3)
+  c.cone(x, y - 42, 8, 24, '#241e33')
+  c.line(x, y - 66, x, y - 74, '#1c182b', 1)
+  c.poly([[x, y - 74], [x + 7, y - 72.5], [x + 4, y - 71], [x + 7, y - 69.5], [x, y - 69]], '#4fd18b')
+  for (const dx of [-14, 14]) {
+    c.cylinder(x + dx, y + 3, 4.6, 22, '#3b3352', '#2f2847')
+    c.rect(x + dx - 1, y - 12, 2, 3.4, '#8dffb8')
+    c.cone(x + dx, y - 19, 6, 16, '#2a2238')
+  }
+})
+
+sprite('deadtree', (c, x, y, o) => {
+  const col: string = o.c ?? '#2a2433'
+  c.shadow(x + 3, y + 1, 6, 2)
+  c.path(`M${f1(x)} ${f1(y)} Q${f1(x + 2)} ${f1(y - 8)} ${f1(x - 1)} ${f1(y - 18)}`, { stroke: col, sw: 2.6 })
+  c.path(
+    `M${f1(x + 0.5)} ${f1(y - 7)} q4 -2 7 -8 q1 -2 3 -2 M${f1(x - 0.5)} ${f1(y - 12)} q-4 -1 -7 -7 ` +
+      `M${f1(x - 1)} ${f1(y - 16)} q2 -4 5 -5 M${f1(x - 5)} ${f1(y - 15)} q-2 -2 -2 -5`,
+    { stroke: col, sw: 1.3 },
+  )
+})
+
+function grave(c: Canvas, x: number, y: number, cross = false): void {
+  c.shadow(x + 3, y + 1, 5, 1.8)
+  c.ell(x, y + 1, 5, 2, '#2a2433')
+  if (cross) {
+    c.rect(x - 1, y - 12, 2.2, 12, '#8f8a9c')
+    c.rect(x - 4, y - 9, 8.2, 2.2, '#8f8a9c')
+    c.rect(x + 0.6, y - 12, 0.6, 12, '#6e6a7c')
+  } else {
+    c.path(`M${f1(x - 4)} ${f1(y)} V${f1(y - 7)} A4 4 0 0 1 ${f1(x + 4)} ${f1(y - 7)} V${f1(y)} Z`, '#8f8a9c')
+    c.path(`M${f1(x + 1.5)} ${f1(y)} V${f1(y - 10.4)} A4 4 0 0 1 ${f1(x + 4)} ${f1(y - 7)} V${f1(y)} Z`, '#6e6a7c')
+    c.line(x - 2, y - 6, x + 1, y - 6, '#5a566a', 0.7)
+    c.line(x - 2, y - 4, x + 1, y - 4, '#5a566a', 0.7)
+  }
+}
+sprite('grave', (c, x, y, o) => grave(c, x, y, o.cross))
+sprite('cross', (c, x, y) => grave(c, x, y, true))
+
+sprite('lantern', (c, x, y) => {
+  c.shadow(x + 3, y + 1, 4, 1.4)
+  c.line(x, y, x, y - 18, '#1c182b', 1.4)
+  c.line(x, y - 18, x + 5, y - 18, '#1c182b', 1.2)
+  c.glow(x + 5, y - 13, 9, '#8dffb8', 0.25)
+  c.rect(x + 3, y - 16, 4, 5, '#8dffb8')
+  c.rect(x + 2.5, y - 16.6, 5, 1, '#1c182b')
+  c.rect(x + 2.5, y - 11, 5, 1, '#1c182b')
+})
+
+sprite('ghost', (c, x, y) => {
+  const gy = y - 24
+  c.glow(x, gy, 12, '#e6fff4', 0.12)
+  c.path(
+    `M${f1(x - 6)} ${f1(gy + 8)} V${f1(gy)} A6 6 0 0 1 ${f1(x + 6)} ${f1(gy)} V${f1(gy + 8)} q-2 -2 -3 0 q-1.5 2 -3 0 q-1.5 -2 -3 0 q-1 2 -3 0 Z`,
+    { fill: '#f2fff8', extra: ' opacity="0.85"' },
+  )
+  c.ell(x - 2.2, gy - 0.5, 1.1, 1.6, '#1c182b')
+  c.ell(x + 2.2, gy - 0.5, 1.1, 1.6, '#1c182b')
+  c.shadow(x, y, 5, 1.6, 0.12)
+})
+
+sprite('bats', (c, x, y) => {
+  for (const [dx, dy, s] of [[-10, -46, 1], [8, -52, 0.8], [16, -40, 0.7]]) {
+    const bx = x + dx
+    const by = y + dy
+    c.path(
+      `M${f1(bx)} ${f1(by)} q${f1(-3 * s)} ${f1(-3 * s)} ${f1(-7 * s)} ${f1(-1 * s)} q${f1(2 * s)} ${f1(1 * s)} ${f1(2 * s)} ${f1(3 * s)} ` +
+        `q${f1(2 * s)} ${f1(-1 * s)} ${f1(5 * s)} ${f1(-2 * s)} q${f1(3 * s)} ${f1(1 * s)} ${f1(5 * s)} ${f1(2 * s)} q0 ${f1(-2 * s)} ${f1(2 * s)} ${f1(-3 * s)} ` +
+        `q${f1(-4 * s)} ${f1(-2 * s)} ${f1(-7 * s)} ${f1(1 * s)} Z`,
+      '#1c182b',
+    )
+  }
+})
+
+sprite('cauldron', (c, x, y) => {
+  c.shadow(x + 3, y + 1, 7, 2.4)
+  c.glow(x, y - 9, 10, '#8dffb8', 0.25)
+  c.path(`M${f1(x - 7)} ${f1(y - 8)} Q${f1(x - 7)} ${f1(y + 1)} ${f1(x)} ${f1(y + 1)} Q${f1(x + 7)} ${f1(y + 1)} ${f1(x + 7)} ${f1(y - 8)} Z`, '#1f1a28')
+  c.ell(x, y - 8, 7, 2.6, '#5ef2b3')
+  c.ell(x, y - 8, 7.6, 2.9, 'none')
+  for (const [dx, dy, r] of [[-2, -11, 1.4], [2, -13, 1], [0, -16, 1.6]]) c.circ(x + dx, y + dy, r, '#8dffb8', ' opacity="0.7"')
+})
+
+sprite('eyes', (c, x, y) => {
+  c.circ(x - 3, y - 4, 5, '#1c182b')
+  c.circ(x + 3, y - 4, 4.6, '#1c182b')
+  c.circ(x, y - 7, 4.8, '#241e33')
+  for (const dx of [-2, 2]) c.ell(x + dx, y - 6, 1, 0.6, '#8dffb8')
+})

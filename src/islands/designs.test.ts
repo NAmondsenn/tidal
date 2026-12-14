@@ -7,19 +7,20 @@ import { DESIGNS } from './designs'
 const names = (d: IslandDesign) =>
   [...d.objects, ...(d.seaFront ?? []), ...(d.seaBack ?? []), ...(d.sky ?? [])].map((o) => o[0])
 
-describe('the first five island designs', () => {
-  it('are the first five of the island table, in order', () => {
-    expect(DESIGNS).toHaveLength(5)
-    expect(DESIGNS.map((d) => d.id)).toEqual(table.islands.slice(0, 5).map((i) => i.id))
-    expect(DESIGNS.map((d) => d.name)).toEqual(table.islands.slice(0, 5).map((i) => i.name))
+describe('the ten island designs', () => {
+  it('are the ten of the island table, in order', () => {
+    expect(DESIGNS).toHaveLength(10)
+    expect(DESIGNS.map((d) => d.id)).toEqual(table.islands.map((i) => i.id))
+    expect(DESIGNS.map((d) => d.name)).toEqual(table.islands.map((i) => i.name))
   })
-  it('are 12 by 12 with a height for every tile and only known tile kinds', () => {
+  it('are square (12 by 12, the Grand Isle 16 by 16) with a height for every tile and only known tile kinds', () => {
     for (const d of DESIGNS) {
-      expect(d.kinds).toHaveLength(12)
-      expect(d.heights).toHaveLength(12)
-      for (let j = 0; j < 12; j++) {
-        expect(d.kinds[j]).toHaveLength(12)
-        expect(d.heights[j]).toHaveLength(12)
+      const n = d.id === 'grand' ? 16 : 12
+      expect(d.kinds).toHaveLength(n)
+      expect(d.heights).toHaveLength(n)
+      for (let j = 0; j < n; j++) {
+        expect(d.kinds[j]).toHaveLength(n)
+        expect(d.heights[j]).toHaveLength(n)
         for (const k of d.kinds[j]) expect(k in KINDS || k in WATER || k === '.').toBe(true)
       }
     }
@@ -27,6 +28,13 @@ describe('the first five island designs', () => {
   it('only use sprites that are registered (the guard against a missing one)', () => {
     const missing = DESIGNS.flatMap((d) => names(d).filter((n) => !hasSprite(n)).map((n) => `${d.id}:${n}`))
     expect(missing).toEqual([])
+  })
+  it('have every sprite the last five islands need, and the Python ones nothing draws yet', () => {
+    const wanted =
+      'lavaglow smoke obsidian charred steam lavarock mushroom mush_big mush_small mush_glow mush_purple toadstools mushhouse fairyring spores fireflies crystals crystals_c portal floatisle floatisle_s runes orb castle deadtree grave cross lantern ghost bats cauldron eyes palace villa tower fountain statue hedge topiary loungers yacht fireworks goldarch sparkles'.split(
+        ' ',
+      )
+    expect(wanted.filter((n) => !hasSprite(n))).toEqual([])
   })
   it('draw at every stage, locked too, without throwing and within 600 KB of markup', () => {
     for (const d of DESIGNS) {
@@ -42,12 +50,14 @@ describe('the first five island designs', () => {
     }
   })
   it('shows more of the island as progress grows', () => {
-    const size = (p: number) => {
-      const c = new Canvas()
-      drawIsland(c, DESIGNS[0], 300, 250, { progress: p })
-      return c.markup().length
+    for (const d of DESIGNS) {
+      const size = (p: number) => {
+        const c = new Canvas()
+        drawIsland(c, d, 300, 250, { progress: p })
+        return c.markup().length
+      }
+      expect(size(0.3), d.id).toBeLessThan(size(0.7))
+      expect(size(0.7), d.id).toBeLessThan(size(1))
     }
-    expect(size(0.3)).toBeLessThan(size(0.7))
-    expect(size(0.7)).toBeLessThan(size(1))
   })
 })

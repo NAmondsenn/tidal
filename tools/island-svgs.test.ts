@@ -4,12 +4,12 @@ import { DESIGNS } from '../src/islands/designs'
 import { Canvas, D, DP, seeded } from '../src/islands/svg'
 import { drawIsland } from '../src/islands/terrain'
 
-// Writes the five islands as whole-page SVGs for a side-by-side look with `python3 layout.py one N` (layout.py's one_svg frame).
+// Writes the ten islands as whole-page SVGs for a side-by-side look with `python3 layout.py one N` (layout.py's one_svg frame).
 // Only when ISLAND_SVG_DIR is set; the normal run writes nothing. Kept outside src/ because the page's tsconfig has no Node types.
 // ISLAND_SVG_DIR=/some/dir npx vitest run --no-file-parallelism --maxWorkers=1 tools/island-svgs
 describe.skipIf(!process.env.ISLAND_SVG_DIR)('island SVGs for comparison', () => {
-  it('writes ts0.svg to ts4.svg', () => {
-    expect(DESIGNS).toHaveLength(5)
+  it('writes ts0.svg to ts9.svg', () => {
+    expect(DESIGNS).toHaveLength(10)
     DESIGNS.forEach((d, k) => {
       const n = d.kinds.length
       const top = Math.max(...d.heights.flatMap((r) => [...r].map(Number)))

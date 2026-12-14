@@ -6,7 +6,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { openDatabase, getSetting, setSetting } from '../server/db.mjs'
 import { HttpError, fail } from '../server/errors.mjs'
-import { checkPassword, hashPassword, verifyPassword, DUMMY_HASH } from '../server/passwords.mjs'
+import { checkPassword, hashPassword, verifyPassword, temporaryPassword, DUMMY_HASH } from '../server/passwords.mjs'
 import {
   normaliseUsername, checkNewUser, createUser, findUser, findUserByUsername, passwordHashOf, listUsers, setStatus, deleteUser,
   setPasswordHash, checkProfile, updateProfile, countActiveAccounts, accountLimit, setAccountLimit, usernameFromEmail,
@@ -77,13 +77,37 @@ test('a password with accents and other scripts hashes and checks like any other
   assert.equal(await verifyPassword(`passw${O_UMLAUT}rd-${JAPANESE}`, hash), false)
 })
 
+const RULE = 'Use at least 8 characters, with a capital letter, a number and a special character.'
+
 test('the password rules accept 8 to 200 characters and refuse anything that is not text', () => {
-  assert.equal(checkPassword('1234567'), 'Use a password of at least 8 characters.')
-  for (const ok of ['12345678', 'a'.repeat(200)]) assert.equal(checkPassword(ok), null)
-  assert.equal(checkPassword('a'.repeat(201)), 'Use a password of at most 200 characters.')
-  for (const notText of [undefined, null, 12345678, ['12345678']]) {
+  assert.equal(checkPassword('Pass-67'), 'Use a password of at least 8 characters.')
+  for (const ok of ['Pass-678', `A1-${'a'.repeat(197)}`]) assert.equal(checkPassword(ok), null)
+  assert.equal(checkPassword(`A1-${'a'.repeat(198)}`), 'Use a password of at most 200 characters.')
+  for (const notText of [undefined, null, 12345678, ['Pass-678']]) {
     assert.equal(checkPassword(notText), 'Use a password of at least 8 characters.', String(notText))
   }
+})
+
+test('a new password needs a capital letter, a number and a special character, in any alphabet', () => {
+  for (const missing of ['password-1', 'password 1', 'Password-x', 'Password12', 'Pässwörd99']) {
+    assert.equal(checkPassword(missing), RULE, missing)
+  }
+  // A space counts as a special character, and so does anything that is not a letter or a digit.
+  for (const ok of ['Correct horse 1', 'Password1!', 'ÄBC-défg-٣', 'Œuvre_2024', 'Paßwort 99']) assert.equal(checkPassword(ok), null, ok)
+  // The length is checked first: a short one hears about the length.
+  assert.equal(checkPassword('abc'), 'Use a password of at least 8 characters.')
+})
+
+test('a temporary password is 16 characters with a capital, a lower-case letter, a number and one of - _ . ! *, and passes the rule', () => {
+  const seen = new Set()
+  for (let i = 0; i < 200; i++) {
+    const password = temporaryPassword()
+    assert.match(password, /^[A-Za-z0-9_.!*-]{16}$/)
+    for (const needed of [/[A-Z]/, /[a-z]/, /[0-9]/, /[-_.!*]/]) assert.match(password, needed)
+    assert.equal(checkPassword(password), null, password)
+    seen.add(password)
+  }
+  assert.equal(seen.size, 200, 'never the same twice')
 })
 
 test('verifyPassword says no, rather than throwing, to anything that is not a hash it can check', async () => {

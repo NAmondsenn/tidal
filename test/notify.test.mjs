@@ -76,7 +76,7 @@ describe('notifySignup', () => {
 test('a broken ntfy server does not stop the sign-up', async () => {
   const down = await startServer({ env: { TIDAL_NTFY_URL: 'http://127.0.0.1:9/none' } })
   try {
-    assert.equal((await down.signup('sam', 'sam-password-1')).status, 200)
+    assert.equal((await down.signup('sam', 'Sam-password-1')).status, 200)
   } finally {
     await down.stop()
   }
@@ -86,7 +86,7 @@ test('the token goes as a bearer token and the public address makes the link to 
   const ntfy = await startFakeNtfy()
   const t = await startServer({ env: { TIDAL_NTFY_URL: ntfy.url, TIDAL_NTFY_TOKEN: TOKEN, TIDAL_PUBLIC_URL: 'https://tidal.example' } })
   try {
-    assert.equal((await t.signup('sam', 'sam-password-1')).status, 200)
+    assert.equal((await t.signup('sam', 'Sam-password-1')).status, 200)
     const { headers } = await ntfy.next()
     assert.equal(headers.authorization, `Bearer ${TOKEN}`); assert.equal(headers.click, 'https://tidal.example/#admin')
   } finally {
@@ -107,40 +107,40 @@ describe('sign-up notifications through the server', () => {
   })
 
   test('a sign-up sends one notification naming the person', async () => {
-    await t.signup('sam', 'sam-password-1', { displayName: 'Sam K' })
+    await t.signup('sam', 'Sam-password-1', { displayName: 'Sam K' })
     const got = await ntfy.next()
     assert.equal(got.headers.title, 'New Tidal sign-up')
     assert.equal(got.body, 'Sam K (sam) signed up with a password and is waiting for approval.')
     assert.equal(got.method, 'POST'); assert.equal(got.path, `/${ntfy.topic}`); assert.equal(got.headers.tags, 'wave')
     // One, not two: the next to arrive is for the next person.
-    await t.signup('lee', 'lee-password-1')
+    await t.signup('lee', 'Lee-password-1')
     assert.match((await ntfy.next()).body, /^lee \(lee\) signed up with a password/)
   })
 
   test('with no token and no public address, the notification carries no Authorization and no Click header', async () => {
-    await t.signup('sam', 'sam-password-1')
+    await t.signup('sam', 'Sam-password-1')
     const { headers } = await ntfy.next()
     assert.equal(headers.authorization, undefined); assert.equal(headers.click, undefined)
   })
 
   test('a refused sign-up sends nothing', async () => {
-    assert.equal((await t.signup('sam', 'sam-password-1')).status, 200)
+    assert.equal((await t.signup('sam', 'Sam-password-1')).status, 200)
     await ntfy.next()
     await t.api('PATCH', '/admin/config', { accountLimit: 2 })   // the admin and Sam fill it
     for (const [what, username, password, status] of [
-      ['a taken username', 'SAM', 'other-password-1', 409],
+      ['a taken username', 'SAM', 'Other-password-1', 409],
       ['a password that is too short', 'kim', 'short', 400],
-      ['sign-ups closed', 'kim', 'kim-password-1', 403],
+      ['sign-ups closed', 'kim', 'Kim-password-1', 403],
     ]) assert.equal((await t.signup(username, password)).status, status, what)
     await t.api('PATCH', '/admin/config', { accountLimit: 100 })
-    assert.equal((await t.signup('lee', 'lee-password-1')).status, 200)
+    assert.equal((await t.signup('lee', 'Lee-password-1')).status, 200)
     assert.match((await ntfy.next()).body, /^lee \(lee\) signed up/, 'the first to arrive is for the one that was accepted')
   })
 
   test('the sign-up reply does not wait for ntfy to answer', async () => {
     const release = ntfy.hold()   // the notification reaches ntfy, which keeps its answer back
     try {
-      const reply = await Promise.race([t.signup('sam', 'sam-password-1'), sleep(3000, null, { ref: false })])
+      const reply = await Promise.race([t.signup('sam', 'Sam-password-1'), sleep(3000, null, { ref: false })])
       assert.equal(reply?.status, 200, 'the reply came back while ntfy had not answered')
       assert.match((await ntfy.next()).body, /^sam \(sam\) signed up/, 'and the notification did reach ntfy')
     } finally {

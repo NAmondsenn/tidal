@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import {
   emptyState, normaliseState, addSubject, updateSubject, deleteSubject, reconcile, reconcileExams, createExam, updateExam, deleteExam,
-  addManualSession, deleteSession, timerAction, noteActivity, canIdlePause, pauseIfIdle, appTimerState, appTimerAction, updateSettings, publicState,
+  addManualSession, updateSession, deleteSession, timerAction, noteActivity, canIdlePause, pauseIfIdle, appTimerState, appTimerAction, updateSettings, publicState,
 } from '../server/study.mjs'
 
 test('start then stop records the elapsed time', () => {
@@ -56,7 +56,7 @@ test('emptyState is the defaults of today, plus a goal history and the import ti
   assert.equal(s.rev, 0); assert.equal(s.promptSnoozedUntil, 0); assert.equal(s.importedAt, null)
   assert.deepEqual([s.subjects, s.exams, s.sessions], [[], [], []])
   assert.deepEqual(s.links, { notes: {}, flashcards: {} }); assert.deepEqual(s.removing, { notes: [], flashcards: [] }); assert.deepEqual(s.ignored, { notes: [], flashcards: [] })
-  assert.deepEqual(s.settings, { dailyGoalMins: 120, appearance: 'auto', autoPauseMins: 10, promptEnabled: true, promptAfterMins: 2 })
+  assert.deepEqual(s.settings, { dailyGoalMins: 120, appearance: 'auto', autoPauseMins: 10, promptEnabled: true, promptAfterMins: 2, longSessionHours: 3 })
   assert.deepEqual(s.timer, { active: false, paused: false, subjectId: null, startedAt: null, runningSince: null, accumulated: 0, source: null, detail: null, lastActivity: null, idle: false })
   assert.deepEqual(s.goalHistory, [{ at: 7, mins: 120 }])
 })
@@ -74,7 +74,7 @@ test('normaliseState fills in what an old data file lacks and keeps what it has,
   // A file from before the pop-up, the exams and the goal history.
   const s = normaliseState({ rev: 3, subjects: [{ id: 's1', name: 'Maths' }], settings: { dailyGoalMins: 90, appearance: 'dark', autoPauseMins: 15 } }, 50)
   assert.equal(s.rev, 3); assert.equal(s.subjects.length, 1)
-  assert.deepEqual(s.settings, { dailyGoalMins: 90, appearance: 'dark', autoPauseMins: 15, promptEnabled: true, promptAfterMins: 2 })
+  assert.deepEqual(s.settings, { dailyGoalMins: 90, appearance: 'dark', autoPauseMins: 15, promptEnabled: true, promptAfterMins: 2, longSessionHours: 3 })
   assert.deepEqual(s.exams, []); assert.equal(s.promptSnoozedUntil, 0); assert.deepEqual(s.sessions, []); assert.equal(s.importedAt, null)
   assert.deepEqual(s.links, { notes: {}, flashcards: {} })
   assert.deepEqual(s.goalHistory, [{ at: 50, mins: 90 }])
@@ -86,6 +86,12 @@ test('an existing account keeps its appearance, and one saved before there was a
   }
   assert.equal(normaliseState({ rev: 1, subjects: [], settings: { dailyGoalMins: 60 } }, 1).settings.appearance, 'light')
   assert.equal(normaliseState({ rev: 1, subjects: [] }, 1).settings.appearance, 'light')
+})
+
+test('the long-session check starts at 3 hours for a new or imported account, and a saved choice is kept, off included', () => {
+  assert.equal(emptyState(0).settings.longSessionHours, 3)
+  assert.equal(normaliseState({ rev: 1, settings: { dailyGoalMins: 60 } }, 1).settings.longSessionHours, 3)
+  for (const longSessionHours of [0, 6]) assert.equal(normaliseState({ rev: 1, settings: { longSessionHours } }, 1).settings.longSessionHours, longSessionHours)
 })
 
 test('normaliseState adds the apps that saved links, removals or ignored items lack, and keeps the rest of what it was given', () => {
@@ -369,15 +375,142 @@ test('a session may end up to a minute after the clock it is given, and not late
   }
 })
 
-test('only a session added by hand can be deleted', () => {
+test('any session can be deleted, timed or added by hand, and an unknown one is not found', () => {
   const { s, subject } = withSubject()
   hand(s, subject, NOW - 3 * HOUR, 30)
-  s.sessions.push({ id: 'timer-1', subjectId: subject.id, startTime: NOW - HOUR, endTime: NOW - 30 * MIN, duration: 1800, source: null, detail: null })
-  assert.throws(() => deleteSession(s, 'timer-1'), refuse(403, 'Only sessions you added by hand can be deleted.'))
+  s.sessions.push({ id: 'timer-1', subjectId: subject.id, startTime: NOW - HOUR, endTime: NOW - 30 * MIN, duration: 1800, source: 'notes', detail: 'Week 3' })
   assert.throws(() => deleteSession(s, 'nope'), refuse(404, 'Session not found.'))
   assert.equal(s.sessions.length, 2)
+  deleteSession(s, 'timer-1')
+  assert.equal(s.sessions.length, 1); assert.equal(s.sessions[0].source, 'manual')
   deleteSession(s, s.sessions[0].id)
-  assert.deepEqual(s.sessions.map((x) => x.id), ['timer-1'])
+  assert.deepEqual(s.sessions, [])
+})
+
+/* ---------- Changing a session ---------- */
+
+const STOP_TO_CHANGE = 'Stop the timer first, then change this session.'
+const OVERLAP = 'That overlaps a session you already have.'
+// A stored timer session from `start`, over `spanMins` minutes of which `countedMins` were studied (the rest paused).
+function timed(s, subject, id, start, spanMins, countedMins, source = null) {
+  const session = { id, subjectId: subject.id, startTime: start, endTime: start + spanMins * MIN, duration: countedMins * 60, source, detail: source ? 'Week 3' : null }
+  s.sessions.push(session)
+  s.sessions.sort((a, b) => a.endTime - b.endTime)
+  return session
+}
+const byId = (s, id) => s.sessions.find((x) => x.id === id)
+
+test('updateSession changes the start, the length and the subject, and the session then spans exactly its length', () => {
+  const { s, subject } = withSubject(); const physics = addSubject(s, 'Physics', null, 0)
+  timed(s, subject, 't1', NOW - 5 * HOUR, 120, 60, 'notes')          // two hours, one of them paused
+  updateSession(s, 't1', { startTime: NOW - 4 * HOUR }, NOW)
+  assert.deepEqual(byId(s, 't1'), { id: 't1', subjectId: subject.id, startTime: NOW - 4 * HOUR, endTime: NOW - 3 * HOUR, duration: 3600, source: 'notes', detail: 'Week 3', originalDuration: 3600 })
+  updateSession(s, 't1', { durationMins: 45 }, NOW)
+  assert.deepEqual([byId(s, 't1').startTime, byId(s, 't1').endTime, byId(s, 't1').duration], [NOW - 4 * HOUR, NOW - 4 * HOUR + 45 * MIN, 2700])
+  updateSession(s, 't1', { subjectId: physics.id, startTime: NOW - 6 * HOUR, durationMins: 90 }, NOW)
+  const changed = byId(s, 't1')
+  assert.deepEqual([changed.subjectId, changed.startTime, changed.endTime, changed.duration], [physics.id, NOW - 6 * HOUR, NOW - 6 * HOUR + 90 * MIN, 5400])
+  assert.deepEqual([changed.source, changed.detail], ['notes', 'Week 3'], 'where it was timed stays')
+})
+
+test('a change of subject alone leaves the times as they were', () => {
+  const { s, subject } = withSubject(); const physics = addSubject(s, 'Physics', null, 0)
+  timed(s, subject, 't1', NOW - 5 * HOUR, 120, 60)
+  hand(s, subject, NOW - 5 * HOUR + 30 * MIN, 20)                    // in the timed session's pause
+  updateSession(s, 't1', { subjectId: physics.id }, NOW)
+  const changed = byId(s, 't1')
+  assert.deepEqual([changed.subjectId, changed.startTime, changed.endTime, changed.duration], [physics.id, NOW - 5 * HOUR, NOW - 3 * HOUR, 3600])
+})
+
+test('a timed session remembers its length from before its first change, and keeps it through later ones', () => {
+  const { s, subject } = withSubject()
+  timed(s, subject, 'notes-1', NOW - 5 * HOUR, 50, 50, 'notes')
+  timed(s, subject, 'cards-1', NOW - 3 * HOUR, 40, 30, 'flashcards')
+  timed(s, subject, 'tidal-1', NOW - 2 * HOUR, 30, 30)
+  hand(s, subject, NOW - 8 * HOUR, 30)
+  updateSession(s, 'notes-1', { durationMins: 80 }, NOW)
+  updateSession(s, 'notes-1', { durationMins: 20 }, NOW)
+  updateSession(s, 'cards-1', { durationMins: 10 }, NOW)
+  updateSession(s, 'tidal-1', { durationMins: 45 }, NOW)
+  assert.deepEqual([byId(s, 'notes-1').originalDuration, byId(s, 'notes-1').duration], [3000, 1200])
+  assert.deepEqual([byId(s, 'cards-1').originalDuration, byId(s, 'cards-1').duration], [1800, 600])
+  assert.equal(byId(s, 'tidal-1').originalDuration, 1800)
+  const manual = s.sessions.find((x) => x.source === 'manual')
+  updateSession(s, manual.id, { durationMins: 40 }, NOW)
+  assert.equal('originalDuration' in manual, false, 'a hand entry has no original length to keep')
+  assert.equal(manual.duration, 2400)
+})
+
+test('updateSession refuses what addManualSession refuses, in the same words, and changes nothing', () => {
+  const { s, subject } = withSubject()
+  const gone = addSubject(s, 'Gone', null, 0); deleteSubject(s, gone.id, 1)
+  timed(s, subject, 't1', NOW - 5 * HOUR, 60, 60, 'notes')
+  const before = JSON.stringify(s)
+  for (const subjectId of [null, 'nope', 5, gone.id]) assert.throws(() => updateSession(s, 't1', { subjectId }, NOW), refuse(400, SUBJECT_FIRST), String(subjectId))
+  for (const startTime of [0, -5, 'now', null, NaN, Infinity]) assert.throws(() => updateSession(s, 't1', { startTime }, NOW), refuse(400, 'Give it a start time.'), String(startTime))
+  for (const durationMins of [0, 1.5, '30', null, -3, 1441]) assert.throws(() => updateSession(s, 't1', { durationMins }, NOW), refuse(400, LENGTH), String(durationMins))
+  assert.throws(() => updateSession(s, 't1', { startTime: NOW - 30 * MIN, durationMins: 32 }, NOW), refuse(400, 'That session ends in the future.'))
+  assert.throws(() => updateSession(s, 'nope', { durationMins: 30 }, NOW), refuse(404, 'Session not found.'))
+  assert.equal(JSON.stringify(s), before)
+  updateSession(s, 't1', { startTime: NOW - 30 * MIN, durationMins: 31 }, NOW)   // a minute ahead of the clock is allowed
+  assert.equal(byId(s, 't1').endTime, NOW + MIN)
+})
+
+test('a changed session may not overlap another session at all, and the running timer\'s span is not touched', () => {
+  const { s, subject } = withSubject()
+  timed(s, subject, 't1', NOW - 6 * HOUR, 60, 60)
+  hand(s, subject, NOW - 4 * HOUR, 30)
+  timed(s, subject, 't2', NOW - 3 * HOUR, 30, 30, 'notes')
+  const before = JSON.stringify(s)
+  const entry = s.sessions.find((x) => x.source === 'manual')
+  for (const [id, change] of [
+    ['t2', { startTime: NOW - 6 * HOUR + 30 * MIN }],                 // into t1
+    ['t2', { startTime: NOW - 4 * HOUR - 10 * MIN }],                 // over the hand entry's start
+    [entry.id, { durationMins: 200 }],                                // the hand entry, long enough to reach into t2
+  ]) {
+    assert.throws(() => updateSession(s, id, change, NOW), refuse(409, OVERLAP), JSON.stringify(change))
+  }
+  assert.equal(JSON.stringify(s), before)
+  updateSession(s, 't2', { startTime: NOW - 3 * HOUR - 30 * MIN }, NOW)  // touching the hand entry's end is fine
+  // A running timer: nothing may be moved into its span.
+  timerAction(s, 'start', subject.id, {}, NOW - 2 * HOUR)
+  assert.throws(() => updateSession(s, 't2', { startTime: NOW - 2 * HOUR + 10 * MIN }, NOW), refuse(409, STOP_TO_CHANGE))
+  assert.throws(() => updateSession(s, 't2', { durationMins: 120 }, NOW), refuse(409, STOP_TO_CHANGE))
+  updateSession(s, 't2', { durationMins: 90 }, NOW)                  // ending as the timer starts is fine
+  assert.equal(s.timer.active, true)
+})
+
+test('a timed session changed to span the hand entry in its old pause is refused; a hand entry in a pause may still be changed there', () => {
+  const { s, subject } = withSubject()
+  timed(s, subject, 't1', NOW - 5 * HOUR, 120, 60, 'notes')         // an hour of pause
+  hand(s, subject, NOW - 5 * HOUR + 70 * MIN, 30)                    // inside the pause
+  const entry = s.sessions.find((x) => x.source === 'manual')
+  // Edited, the timed session has no pause, so its span (5 h ago for 90 min) would hold the hand entry.
+  assert.throws(() => updateSession(s, 't1', { durationMins: 90 }, NOW), refuse(409, OVERLAP))
+  assert.equal(byId(s, 't1').endTime, NOW - 3 * HOUR)
+  // The hand entry can still be changed within what is left of the pause, but not past it.
+  updateSession(s, entry.id, { durationMins: 40 }, NOW)
+  assert.equal(entry.duration, 2400)
+  assert.throws(() => updateSession(s, entry.id, { startTime: NOW - 5 * HOUR + 10 * MIN, durationMins: 61 }, NOW), refuse(409, OVERLAP))
+  // Shortened to an hour, the timed session ends before the entry.
+  updateSession(s, 't1', { durationMins: 60 }, NOW)
+  assert.equal(byId(s, 't1').endTime, NOW - 4 * HOUR)
+})
+
+test('a changed session moves to its place in end-time order', () => {
+  const { s, subject } = withSubject()
+  timed(s, subject, 'a', NOW - 6 * HOUR, 30, 30)
+  timed(s, subject, 'b', NOW - 4 * HOUR, 30, 30)
+  updateSession(s, 'a', { startTime: NOW - 2 * HOUR }, NOW)
+  assert.deepEqual(s.sessions.map((x) => x.id), ['b', 'a'])
+})
+
+test('Notes and GetFlashed are sent their sessions as before, without the remembered length', () => {
+  const { s, subject } = withSubject()
+  timed(s, subject, 'n1', NOW - 5 * HOUR, 60, 60, 'notes')
+  updateSession(s, 'n1', { durationMins: 30 }, NOW)
+  const [sent] = appTimerState(s, 'notes', { publicUrl: '', flashcardsUrl: '' }, NOW).sessions
+  assert.deepEqual(Object.keys(sent).sort(), ['color', 'detail', 'duration', 'endTime', 'id', 'name', 'source', 'startTime', 'subjectId'])
 })
 
 /* ---------- The timer ---------- */
@@ -660,7 +793,8 @@ test('updateSettings accepts each setting in its range and changes only what it 
   for (const autoPauseMins of [0, 5, 10, 15, 20, 30, 45, 60]) { updateSettings(s, { autoPauseMins }, 1); assert.equal(s.settings.autoPauseMins, autoPauseMins) }
   for (const promptAfterMins of [1, 2, 3, 5, 10]) { updateSettings(s, { promptAfterMins }, 1); assert.equal(s.settings.promptAfterMins, promptAfterMins) }
   for (const promptEnabled of [false, true]) { updateSettings(s, { promptEnabled }, 1); assert.equal(s.settings.promptEnabled, promptEnabled) }
-  updateSettings(s, { dailyGoalMins: 120, appearance: 'auto', autoPauseMins: 10, promptAfterMins: 2 }, 1)
+  for (const longSessionHours of [0, 2, 3, 4, 6]) { updateSettings(s, { longSessionHours }, 1); assert.equal(s.settings.longSessionHours, longSessionHours) }
+  updateSettings(s, { dailyGoalMins: 120, appearance: 'auto', autoPauseMins: 10, promptAfterMins: 2, longSessionHours: 3 }, 1)
   assert.deepEqual(s.settings, defaults)
   updateSettings(s, {}, 2)
   assert.deepEqual(s.settings, defaults)
@@ -675,6 +809,7 @@ test('updateSettings refuses what is not allowed, in these words, and changes no
     ['autoPauseMins', [7, '5', null, -1, 61], 'Pick one of the auto-pause times.'],
     ['promptEnabled', ['yes', 1, 0, null, 'false'], 'Turn the study question on or off.'],
     ['promptAfterMins', [0, 4, 11, -1, 2.5, '5', null, 'soon'], 'Pick one of the study question times.'],
+    ['longSessionHours', [1, 5, 8, -2, 2.5, '3', null, true], 'Pick one of the long session times.'],
   ]
   for (const [key, values, message] of refused) {
     for (const value of values) assert.throws(() => updateSettings(s, { [key]: value }, 1), refuse(400, message), `${key} ${String(value)}`)
@@ -707,7 +842,7 @@ test('publicState is what the page gets: the lists, the timer as it stands, and 
   assert.deepEqual(Object.keys(state.subjects[0]), ['id', 'name', 'color', 'createdAt', 'updatedAt', 'deletedAt'])
   assert.deepEqual(state.exams.map((e) => e.name), ['Live']); assert.equal(state.sessions.length, 1)
   assert.deepEqual(state.timer, { active: true, paused: false, subjectId: subject.id, startedAt: 1000, elapsedMs: 30_000, source: 'flashcards', detail: 'Deck 2', idle: false })
-  assert.deepEqual(state.settings, s.settings)
+  assert.deepEqual(state.settings, s.settings); assert.equal(state.settings.longSessionHours, 3)
 })
 
 test('publicState counts a paused timer by what it had run, and an idle one as nothing', () => {
@@ -727,7 +862,7 @@ test('study.mjs exports the functions the server works with, and nothing else', 
   assert.deepEqual(names, [
     'addManualSession', 'addSubject', 'appTimerAction', 'appTimerState', 'canIdlePause', 'clearSessions', 'createExam', 'deleteExam', 'deleteSession',
     'deleteSubject', 'emptyState', 'noteActivity', 'normaliseState', 'pauseIfIdle', 'publicState', 'reconcile', 'reconcileExams', 'timerAction', 'updateExam',
-    'updateSettings', 'updateSubject',
+    'updateSession', 'updateSettings', 'updateSubject',
   ].sort())
 })
 

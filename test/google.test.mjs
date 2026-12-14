@@ -477,7 +477,7 @@ describe('signing in with Google', () => {
   })
 
   test('a link comes back only to the account that started it, signed in on this browser and not declined', async () => {
-    const sam = await t.signup('sam', 'sam-password-1')
+    const sam = await t.signup('sam', 'Sam-password-1')
     for (const [what, signedInNow] of [['signed out by then', null], ['signed in as Sam by then', sam.cookie]]) {
       const flow = await beginFlow(t, { sub: 'g-l' }, { signedIn: t.cookie })
       const done = await callback(t, { code: flow.code, state: flow.state, cookie: [flow.cookie, signedInNow].filter(Boolean).join('; ') })
@@ -496,7 +496,7 @@ describe('signing in with Google', () => {
   /* ---------- How a sign-in began, and what only a recent one may do ---------- */
 
   test('each sign-in records how it began: with a password for a sign-up and a sign-in, with Google for the callback', async () => {
-    await t.signup('lee', 'lee-password-1')
+    await t.signup('lee', 'Lee-password-1')
     await googleFlow({ sub: 'g-m', email: 'mia@example.com' })
     const methods = readDb(t, `SELECT users.username AS who, login_sessions.method AS method
       FROM login_sessions JOIN users ON users.id = login_sessions.user_id ORDER BY login_sessions.rowid`)
@@ -507,15 +507,15 @@ describe('signing in with Google', () => {
     const first = await googleFlow({ sub: 'g-pw', email: 'pat@example.com' })   // a new account, which has no password
     assert.equal((await t.apiAs(first.cookie, 'GET', '/me')).body.user.hasPassword, false)
     backdateSignIn(t, first.cookie, 11 * 60_000)
-    const refused = await t.apiAs(first.cookie, 'PATCH', '/me', { newPassword: 'first-password-1' })
+    const refused = await t.apiAs(first.cookie, 'PATCH', '/me', { newPassword: 'First-password-1' })
     assert.equal(refused.status, 403); assert.equal(refused.body.error, 'Sign in with Google again to set a password.')
     assert.equal((await t.apiAs(first.cookie, 'GET', '/me')).body.user.hasPassword, false, 'no password was set')
     const again = await googleFlow({ sub: 'g-pw' })
-    const set = await t.apiAs(again.cookie, 'PATCH', '/me', { newPassword: 'first-password-1' })
+    const set = await t.apiAs(again.cookie, 'PATCH', '/me', { newPassword: 'First-password-1' })
     assert.equal(set.status, 200); assert.equal(set.body.user.hasPassword, true)
     assert.equal((await t.apiAs(first.cookie, 'GET', '/me')).status, 401, 'the older sign-in is ended by the new password')
     assert.equal((await t.apiAs(set.cookie, 'GET', '/me')).status, 200, 'the device that asked, with its new cookie')
-    assert.equal((await t.post('/api/login', { username: 'pat', password: 'first-password-1' })).status, 200)
+    assert.equal((await t.post('/api/login', { username: 'pat', password: 'First-password-1' })).status, 200)
   })
 
   test('a link starts only from a sign-in less than ten minutes old, by either method; an older one is sent back without going to Google', async () => {
@@ -610,7 +610,7 @@ describe('signing in with Google', () => {
     assert.equal(got.headers.title, 'New Tidal sign-up')
     assert.equal(got.body, 'Sam K (sam.k) signed up with Google and is waiting for approval.')
     // One, not two: the next to arrive is for the next person.
-    await t.signup('lee', 'lee-password-1')
+    await t.signup('lee', 'Lee-password-1')
     assert.match((await ntfy.next()).body, /^lee \(lee\) signed up with a password/)
   })
 
@@ -619,7 +619,7 @@ describe('signing in with Google', () => {
     assert.match((await ntfy.next()).body, /^kim \(kim\) signed up with Google/)
     assert.equal((await googleFlow({ sub: 'g-p2' })).location, '/', 'signs straight in')
     assert.equal((await googleFlow({ sub: 'g-p3' }, { linkWith: t.cookie })).location, '/?google=linked')
-    await t.signup('lee', 'lee-password-1')
+    await t.signup('lee', 'Lee-password-1')
     assert.match((await ntfy.next()).body, /^lee \(lee\) signed up/, 'the first to arrive is for the next sign-up')
   })
 
@@ -628,7 +628,7 @@ describe('signing in with Google', () => {
     await t.api('PATCH', '/admin/config', { accountLimit: 1 })   // the admin fills it
     assert.equal((await googleFlow({ sub: 'g-p5', email: 'new@example.com' })).location, '/?signin=closed')
     await t.api('PATCH', '/admin/config', { accountLimit: 100 })
-    await t.signup('lee', 'lee-password-1')
+    await t.signup('lee', 'Lee-password-1')
     assert.match((await ntfy.next()).body, /^lee \(lee\) signed up/, 'the first to arrive is for the one that was accepted')
   })
 })

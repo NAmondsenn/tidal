@@ -68,7 +68,7 @@ describe('your own account', () => {
   })
 
   // Signs in again as `username`, as on a second device, and gives that device's cookie.
-  const signInAgain = async (username = 'sam', password = 'sam-password-1') => (await t.post('/api/login', { username, password })).cookie
+  const signInAgain = async (username = 'sam', password = 'Sam-password-1') => (await t.post('/api/login', { username, password })).cookie
 
   // A call from `address`, as Cloudflare passes the client's address on, signed in with `cookie` when there is one. Gives
   // { status, body, cookie }, where `cookie` is the sign-in cookie the reply sets (null for none).
@@ -84,24 +84,35 @@ describe('your own account', () => {
   const changeFrom = (address, cookie, body) => callFrom(address, 'PATCH', '/me', body, cookie)
   const loginFrom = (address, username, password) => callFrom(address, 'POST', '/login', { username, password })
   // A request to change the password, with a current password that is wrong (the number makes each one different).
-  const wrongGuess = (i) => ({ currentPassword: `wrong-${i}-pass`, newPassword: 'new-password-1' })
+  const wrongGuess = (i) => ({ currentPassword: `wrong-${i}-pass`, newPassword: 'New-password-1' })
 
   /* ---------- The plan's tests ---------- */
 
   test('changing the password needs the current one and signs out other devices', async () => {
-    const sam = await t.approved('sam'); const other = (await t.post('/api/login', { username: 'sam', password: 'sam-password-1' })).cookie
-    assert.equal((await t.apiAs(sam.cookie, 'PATCH', '/me', { currentPassword: 'nope-nope-1', newPassword: 'new-password-1' })).status, 403)
-    const changed = await t.apiAs(sam.cookie, 'PATCH', '/me', { currentPassword: 'sam-password-1', newPassword: 'new-password-1' })
+    const sam = await t.approved('sam'); const other = (await t.post('/api/login', { username: 'sam', password: 'Sam-password-1' })).cookie
+    assert.equal((await t.apiAs(sam.cookie, 'PATCH', '/me', { currentPassword: 'nope-nope-1', newPassword: 'New-password-1' })).status, 403)
+    const changed = await t.apiAs(sam.cookie, 'PATCH', '/me', { currentPassword: 'Sam-password-1', newPassword: 'New-password-1' })
     assert.equal(changed.status, 200)
     assert.equal((await t.apiAs(other, 'GET', '/me')).status, 401); assert.equal((await t.apiAs(changed.cookie, 'GET', '/me')).status, 200)
   })
 
+  test('a new password needs a capital letter, a number and a special character, and one without them changes nothing', async () => {
+    const sam = await t.approved('sam')
+    for (const newPassword of ['new-password-2', 'New-password', 'Newpassword2']) {
+      const refused = await t.apiAs(sam.cookie, 'PATCH', '/me', { currentPassword: 'Sam-password-1', newPassword })
+      assert.equal(refused.status, 400, newPassword)
+      assert.equal(refused.body.error, 'Use at least 8 characters, with a capital letter, a number and a special character.')
+    }
+    assert.equal((await t.apiAs(sam.cookie, 'GET', '/me')).status, 200, 'still signed in')
+    assert.equal((await t.post('/api/login', { username: 'sam', password: 'Sam-password-1' })).status, 200, 'and the password is as it was')
+  })
+
   test('deleting your own account needs your username typed and your current password', async () => {
     const sam = await t.approved('sam')
-    assert.equal((await t.apiAs(sam.cookie, 'DELETE', '/me', { confirm: 'nope', currentPassword: 'sam-password-1' })).status, 400)
+    assert.equal((await t.apiAs(sam.cookie, 'DELETE', '/me', { confirm: 'nope', currentPassword: 'Sam-password-1' })).status, 400)
     assert.equal((await t.apiAs(sam.cookie, 'DELETE', '/me', { confirm: 'SAM' })).status, 403)
-    assert.equal((await t.apiAs(sam.cookie, 'DELETE', '/me', { confirm: 'SAM', currentPassword: 'sam-password-1' })).status, 200)
-    assert.equal((await t.post('/api/login', { username: 'sam', password: 'sam-password-1' })).status, 401)
+    assert.equal((await t.apiAs(sam.cookie, 'DELETE', '/me', { confirm: 'SAM', currentPassword: 'Sam-password-1' })).status, 200)
+    assert.equal((await t.post('/api/login', { username: 'sam', password: 'Sam-password-1' })).status, 401)
   })
 
   test('clearing all sessions needs confirming', async () => {
@@ -152,25 +163,25 @@ describe('your own account', () => {
     const sam = await t.approved('sam'), other = await signInAgain()
     const before = passwordHash(sam.id)
     const res = await t.apiAs(sam.cookie, 'PATCH', '/me', {
-      displayName: 'Sam K', email: 'sam@example.com', currentPassword: 'sam-password-1', newPassword: 'new-password-1',
+      displayName: 'Sam K', email: 'sam@example.com', currentPassword: 'Sam-password-1', newPassword: 'New-password-1',
     })
     assert.equal(res.status, 200)
     assert.deepEqual([res.body.user.displayName, res.body.user.email, res.body.user.hasPassword], ['Sam K', 'sam@example.com', true])
     assert.equal(JSON.stringify(res.body).includes('scrypt'), false)
     const after = passwordHash(sam.id)
-    assert.match(after, /^scrypt\$/); assert.notEqual(after, before); assert.equal(after.includes('new-password-1'), false)
+    assert.match(after, /^scrypt\$/); assert.notEqual(after, before); assert.equal(after.includes('New-password-1'), false)
     assert.equal(saved(sam.id).signIns, 1, 'the other device is signed out, and this one is not')
     assert.equal((await t.apiAs(other, 'GET', '/me')).status, 401)
-    assert.equal((await t.post('/api/login', { username: 'sam', password: 'sam-password-1' })).status, 401)
-    assert.equal((await t.post('/api/login', { username: 'sam', password: 'new-password-1' })).status, 200)
+    assert.equal((await t.post('/api/login', { username: 'sam', password: 'Sam-password-1' })).status, 401)
+    assert.equal((await t.post('/api/login', { username: 'sam', password: 'New-password-1' })).status, 200)
   })
 
   test('the admin changes his own password here, and stays signed in', async () => {
-    const res = await t.api('PATCH', '/me', { displayName: 'Nathaniel A', currentPassword: PASSWORD, newPassword: 'admin-new-pass-1' })
+    const res = await t.api('PATCH', '/me', { displayName: 'Nathaniel A', currentPassword: PASSWORD, newPassword: 'Admin-new-pass-1' })
     assert.equal(res.status, 200); assert.deepEqual([res.body.user.role, res.body.user.displayName], ['admin', 'Nathaniel A'])
     assert.equal((await t.apiAs(res.cookie, 'GET', '/state')).status, 200)
     assert.equal((await t.post('/api/login', { username: 'nathaniel', password: PASSWORD })).status, 401)
-    assert.equal((await t.post('/api/login', { username: 'nathaniel', password: 'admin-new-pass-1' })).status, 200)
+    assert.equal((await t.post('/api/login', { username: 'nathaniel', password: 'Admin-new-pass-1' })).status, 200)
   })
 
   /* ---------- The current password counts against the sign-in lockouts ---------- */
@@ -178,12 +189,12 @@ describe('your own account', () => {
   test('five wrong current passwords lock the address, for signing in too, and a right one has to wait', async () => {
     const sam = await t.approved('sam')
     for (let i = 0; i < 5; i++) assert.equal((await t.apiAs(sam.cookie, 'PATCH', '/me', wrongGuess(i))).status, 403, `guess ${i + 1}`)
-    const locked = await t.apiAs(sam.cookie, 'PATCH', '/me', { displayName: 'Sam K', currentPassword: 'sam-password-1', newPassword: 'new-password-1' })
+    const locked = await t.apiAs(sam.cookie, 'PATCH', '/me', { displayName: 'Sam K', currentPassword: 'Sam-password-1', newPassword: 'New-password-1' })
     assert.equal(locked.status, 429); assert.equal(locked.body.error, LOCKED)
     assert.equal((await t.apiAs(sam.cookie, 'GET', '/me')).body.user.displayName, 'sam', 'a request that has to wait keeps nothing')
-    assert.equal((await t.post('/api/login', { username: 'sam', password: 'sam-password-1' })).status, 429, 'the address is held up for signing in too')
+    assert.equal((await t.post('/api/login', { username: 'sam', password: 'Sam-password-1' })).status, 429, 'the address is held up for signing in too')
     assert.equal((await t.apiAs(sam.cookie, 'PATCH', '/me', { displayName: 'Sam K' })).status, 200, 'only the password is held up')
-    assert.equal((await loginFrom('10.0.0.9', 'sam', 'sam-password-1')).status, 200, 'from elsewhere the old password still signs in: nothing was changed')
+    assert.equal((await loginFrom('10.0.0.9', 'sam', 'Sam-password-1')).status, 200, 'from elsewhere the old password still signs in: nothing was changed')
   })
 
   test('guesses sent all at once are counted before any is checked', async () => {
@@ -197,26 +208,26 @@ describe('your own account', () => {
     const sam = await t.approved('sam')
     // Each from an address of its own, so that none has made more than one.
     for (let i = 0; i < 10; i++) assert.equal((await changeFrom(`10.0.1.${i}`, sam.cookie, wrongGuess(i))).status, 403, `guess ${i + 1}`)
-    const locked = await changeFrom('10.0.1.99', sam.cookie, { currentPassword: 'sam-password-1', newPassword: 'new-password-1' })
+    const locked = await changeFrom('10.0.1.99', sam.cookie, { currentPassword: 'Sam-password-1', newPassword: 'New-password-1' })
     assert.equal(locked.status, 429); assert.equal(locked.body.error, LOCKED)
-    const signIn = await loginFrom('10.0.1.98', 'sam', 'sam-password-1')
+    const signIn = await loginFrom('10.0.1.98', 'sam', 'Sam-password-1')
     assert.equal(signIn.status, 429); assert.equal(signIn.body.error, LOCKED)
   })
 
   test('a right current password takes back only its own attempt from the address: the wrong ones before it stay', async () => {
     const sam = await t.approved('sam')
     for (let i = 0; i < 4; i++) assert.equal((await t.apiAs(sam.cookie, 'PATCH', '/me', wrongGuess(i))).status, 403, `guess ${i + 1}`)
-    const changed = await t.apiAs(sam.cookie, 'PATCH', '/me', { currentPassword: 'sam-password-1', newPassword: 'new-password-1' })
+    const changed = await t.apiAs(sam.cookie, 'PATCH', '/me', { currentPassword: 'Sam-password-1', newPassword: 'New-password-1' })
     assert.equal(changed.status, 200)
     assert.equal((await t.apiAs(changed.cookie, 'PATCH', '/me', wrongGuess(4))).status, 403, 'the fifth wrong one: four stayed, so the address waits now')
-    const locked = await t.apiAs(changed.cookie, 'PATCH', '/me', { currentPassword: 'new-password-1', newPassword: 'another-pass-1' })
+    const locked = await t.apiAs(changed.cookie, 'PATCH', '/me', { currentPassword: 'New-password-1', newPassword: 'Another-pass-1' })
     assert.equal(locked.status, 429); assert.equal(locked.body.error, LOCKED)
   })
 
   test("a right current password clears that username's wrong guesses, wherever they came from", async () => {
     const sam = await t.approved('sam')
     for (let i = 0; i < 9; i++) assert.equal((await changeFrom(`10.0.2.${i}`, sam.cookie, wrongGuess(i))).status, 403, `guess ${i + 1}`)
-    const changed = await changeFrom('10.0.2.20', sam.cookie, { currentPassword: 'sam-password-1', newPassword: 'new-password-1' })
+    const changed = await changeFrom('10.0.2.20', sam.cookie, { currentPassword: 'Sam-password-1', newPassword: 'New-password-1' })
     assert.equal(changed.status, 200)
     // With the nine kept, they and the right one would make ten, and this one would have to wait.
     assert.equal((await changeFrom('10.0.2.21', changed.cookie, wrongGuess(9))).status, 403, 'checked, not held up')
@@ -226,13 +237,13 @@ describe('your own account', () => {
 
   test('a request that is refused changes nothing, whichever part of it is refused', async () => {
     const sam = await t.approved('sam'), other = await signInAgain()
-    const good = { currentPassword: 'sam-password-1', newPassword: 'new-password-1' }
+    const good = { currentPassword: 'Sam-password-1', newPassword: 'New-password-1' }
     const TOO_SHORT = 'Use a password of at least 8 characters.'
     for (const [what, body, status, error] of [
-      ['a wrong current password', { displayName: 'Sam K', email: 'sam@example.com', currentPassword: 'nope-nope-1', newPassword: 'new-password-1' }, 403, NOT_YOURS],
-      ['no current password', { displayName: 'Sam K', newPassword: 'new-password-1' }, 403, NOT_YOURS],
-      ['a new password that is too short', { displayName: 'Sam K', currentPassword: 'sam-password-1', newPassword: 'short' }, 400, TOO_SHORT],
-      ['a new password that is not text', { displayName: 'Sam K', currentPassword: 'sam-password-1', newPassword: 12345678 }, 400, TOO_SHORT],
+      ['a wrong current password', { displayName: 'Sam K', email: 'sam@example.com', currentPassword: 'nope-nope-1', newPassword: 'New-password-1' }, 403, NOT_YOURS],
+      ['no current password', { displayName: 'Sam K', newPassword: 'New-password-1' }, 403, NOT_YOURS],
+      ['a new password that is too short', { displayName: 'Sam K', currentPassword: 'Sam-password-1', newPassword: 'short' }, 400, TOO_SHORT],
+      ['a new password that is not text', { displayName: 'Sam K', currentPassword: 'Sam-password-1', newPassword: 12345678 }, 400, TOO_SHORT],
       ['a bad email beside a good password', { ...good, displayName: 'Sam K', email: 'not-an-email' }, 400, "That isn't a valid email address."],
       ['a bad display name beside a good password', { ...good, displayName: 'x'.repeat(61) }, 400, 'Use a display name of 1 to 60 characters.'],
     ]) {
@@ -242,7 +253,7 @@ describe('your own account', () => {
       assert.deepEqual([user.displayName, user.email], ['sam', null], `${what}: the profile is as it was`)
       assert.equal((await t.apiAs(other, 'GET', '/me')).status, 200, `${what}: the other device is still signed in`)
     }
-    assert.equal((await t.post('/api/login', { username: 'sam', password: 'sam-password-1' })).status, 200, 'the password is the old one')
+    assert.equal((await t.post('/api/login', { username: 'sam', password: 'Sam-password-1' })).status, 200, 'the password is the old one')
   })
 
   test('a request refused before the password is checked is not counted as a wrong guess', async () => {
@@ -251,7 +262,7 @@ describe('your own account', () => {
       assert.equal((await t.apiAs(sam.cookie, 'PATCH', '/me', { ...wrongGuess(i), email: 'not-an-email' })).status, 400)
       assert.equal((await t.apiAs(sam.cookie, 'PATCH', '/me', { currentPassword: `wrong-${i}-pass`, newPassword: 'short' })).status, 400)
     }
-    assert.equal((await t.apiAs(sam.cookie, 'PATCH', '/me', { currentPassword: 'sam-password-1', newPassword: 'new-password-1' })).status, 200, 'not held up')
+    assert.equal((await t.apiAs(sam.cookie, 'PATCH', '/me', { currentPassword: 'Sam-password-1', newPassword: 'New-password-1' })).status, 200, 'not held up')
   })
 
   /* ---------- The password read again after the awaits ---------- */
@@ -260,14 +271,14 @@ describe('your own account', () => {
     const sam = await t.approved('sam'), other = await signInAgain()
     // The reset is sent a moment after the change, so that the change has read the password it checks; the reset then hashes its
     // new password first, at the usual cost, so it is saved while the slow check of the old one is still going.
-    storeHash(sam.id, slowHash('sam-password-1'))
+    storeHash(sam.id, slowHash('Sam-password-1'))
     const [change, reset] = await Promise.all([
-      t.apiAs(sam.cookie, 'PATCH', '/me', { displayName: 'Sam K', currentPassword: 'sam-password-1', newPassword: 'new-password-1' }),
+      t.apiAs(sam.cookie, 'PATCH', '/me', { displayName: 'Sam K', currentPassword: 'Sam-password-1', newPassword: 'New-password-1' }),
       later(20, () => t.api('POST', `/admin/accounts/${sam.id}/reset-password`, {})),
     ])
     assert.equal(reset.status, 200)
     assert.equal(change.status, 409); assert.equal(change.body.error, CHANGED_MEANWHILE)
-    assert.equal((await t.post('/api/login', { username: 'sam', password: 'new-password-1' })).status, 401, 'the new password was not set')
+    assert.equal((await t.post('/api/login', { username: 'sam', password: 'New-password-1' })).status, 401, 'the new password was not set')
     assert.equal((await t.post('/api/login', { username: 'sam', password: reset.body.temporaryPassword })).status, 200, 'the reset one stands')
     assert.equal((await t.api('GET', '/admin/accounts')).body.accounts.find((a) => a.id === sam.id).displayName, 'sam', 'nor was the name')
     assert.equal((await t.apiAs(other, 'GET', '/me')).status, 401, 'the reset signed this device out, as it does every device')
@@ -275,8 +286,8 @@ describe('your own account', () => {
 
   test('two changes of the password at once, from the same current one: one is made, and the other is refused', async () => {
     const sam = await t.approved('sam')
-    const passwords = ['first-new-pass-1', 'second-new-pass-1']
-    const results = await Promise.all(passwords.map((newPassword) => t.apiAs(sam.cookie, 'PATCH', '/me', { currentPassword: 'sam-password-1', newPassword })))
+    const passwords = ['First-new-pass-1', 'Second-new-pass-1']
+    const results = await Promise.all(passwords.map((newPassword) => t.apiAs(sam.cookie, 'PATCH', '/me', { currentPassword: 'Sam-password-1', newPassword })))
     assert.deepEqual(results.map((r) => r.status).sort(), [200, 409])
     assert.equal(results.find((r) => r.status === 409).body.error, CHANGED_MEANWHILE)
     const [winner, loser] = results[0].status === 200 ? passwords : passwords.toReversed()
@@ -291,7 +302,7 @@ describe('your own account', () => {
     await t.apiAs(sam.cookie, 'POST', '/subjects', { name: 'Maths' })
     assert.deepEqual(saved(sam.id), { account: 1, state: 1, signIns: 2 })
     const res = await fetch(`${t.base}/api/me`, {
-      method: 'DELETE', headers: { 'Content-Type': 'application/json', Cookie: sam.cookie }, body: JSON.stringify({ confirm: 'Sam', currentPassword: 'sam-password-1' }),
+      method: 'DELETE', headers: { 'Content-Type': 'application/json', Cookie: sam.cookie }, body: JSON.stringify({ confirm: 'Sam', currentPassword: 'Sam-password-1' }),
     })
     assert.equal(res.status, 200); assert.deepEqual(await res.json(), { ok: true })
     assert.match(res.headers.get('set-cookie'), /^tidal=; Path=\/; HttpOnly; SameSite=Lax; Max-Age=0$/)
@@ -309,7 +320,7 @@ describe('your own account', () => {
       assert.equal(res.status, 400, JSON.stringify(body)); assert.equal(res.body.error, 'Type your username to confirm.')
     }
     assert.equal((await t.apiAs(sam.cookie, 'GET', '/me')).status, 200, 'still there')
-    assert.equal((await t.apiAs(sam.cookie, 'DELETE', '/me', { confirm: ' sAm ', currentPassword: 'sam-password-1' })).status, 200)
+    assert.equal((await t.apiAs(sam.cookie, 'DELETE', '/me', { confirm: ' sAm ', currentPassword: 'Sam-password-1' })).status, 200)
   })
 
   test("the admin account can't be deleted, whatever is typed, and keeps working", async () => {
@@ -331,7 +342,7 @@ describe('your own account', () => {
       assert.deepEqual(saved(sam.id), { account: 1, state: 1, signIns: 2 }, `${what}: the account and its sign-ins are all there`)
       assert.equal(res.cookie, null, `${what}: the cookie is not cleared`)
     }
-    const done = await t.apiAs(sam.cookie, 'DELETE', '/me', { confirm: 'sam', currentPassword: 'sam-password-1' })
+    const done = await t.apiAs(sam.cookie, 'DELETE', '/me', { confirm: 'sam', currentPassword: 'Sam-password-1' })
     assert.equal(done.status, 200); assert.deepEqual(saved(sam.id), { account: 0, state: 0, signIns: 0 })
     assert.equal((await t.apiAs(phone, 'GET', '/me')).status, 401)
   })
@@ -342,10 +353,10 @@ describe('your own account', () => {
     for (let i = 0; i < 2; i++) assert.equal((await t.apiAs(sam.cookie, 'PATCH', '/me', wrongGuess(i))).status, 403, `guess ${i + 1}`)
     for (let i = 2; i < 4; i++) assert.equal((await t.apiAs(sam.cookie, 'DELETE', '/me/google', { currentPassword: `wrong-${i}-pass` })).status, 403, `guess ${i + 1}`)
     assert.equal((await t.apiAs(sam.cookie, 'DELETE', '/me', { confirm: 'sam', currentPassword: 'wrong-4-pass' })).status, 403, 'guess 5')
-    const locked = await t.apiAs(sam.cookie, 'DELETE', '/me', { confirm: 'sam', currentPassword: 'sam-password-1' })
+    const locked = await t.apiAs(sam.cookie, 'DELETE', '/me', { confirm: 'sam', currentPassword: 'Sam-password-1' })
     assert.equal(locked.status, 429); assert.equal(locked.body.error, LOCKED)
     assert.equal(saved(sam.id).account, 1, 'a request that has to wait deletes nothing')
-    assert.equal((await t.post('/api/login', { username: 'sam', password: 'sam-password-1' })).status, 429, 'signing in from this address is held up too')
+    assert.equal((await t.post('/api/login', { username: 'sam', password: 'Sam-password-1' })).status, 429, 'signing in from this address is held up too')
   })
 
   test('guesses at deleting sent all at once are counted before any is checked', async () => {
@@ -361,10 +372,10 @@ describe('your own account', () => {
     for (let i = 0; i < 10; i++) {
       assert.equal((await callFrom(`10.0.5.${i}`, 'DELETE', '/me', { confirm: 'sam', currentPassword: `wrong-${i}-pass` }, sam.cookie)).status, 403, `guess ${i + 1}`)
     }
-    const locked = await callFrom('10.0.5.99', 'DELETE', '/me', { confirm: 'sam', currentPassword: 'sam-password-1' }, sam.cookie)
+    const locked = await callFrom('10.0.5.99', 'DELETE', '/me', { confirm: 'sam', currentPassword: 'Sam-password-1' }, sam.cookie)
     assert.equal(locked.status, 429); assert.equal(locked.body.error, LOCKED)
     assert.equal(saved(sam.id).account, 1)
-    assert.equal((await loginFrom('10.0.5.98', 'sam', 'sam-password-1')).status, 429)
+    assert.equal((await loginFrom('10.0.5.98', 'sam', 'Sam-password-1')).status, 429)
   })
 
   test('a right current password at deleting takes back only its own attempt from the address: the wrong ones before it stay', async () => {
@@ -372,10 +383,10 @@ describe('your own account', () => {
     for (let i = 0; i < 4; i++) {
       assert.equal((await t.apiAs(sam.cookie, 'DELETE', '/me', { confirm: 'sam', currentPassword: `wrong-${i}-pass` })).status, 403, `guess ${i + 1}`)
     }
-    assert.equal((await t.apiAs(sam.cookie, 'DELETE', '/me', { confirm: 'sam', currentPassword: 'sam-password-1' })).status, 200)
+    assert.equal((await t.apiAs(sam.cookie, 'DELETE', '/me', { confirm: 'sam', currentPassword: 'Sam-password-1' })).status, 200)
     // Another account on the same address: four wrong ones stayed, so its first wrong one is the fifth, and the address waits now.
     assert.equal((await t.apiAs(kim.cookie, 'PATCH', '/me', wrongGuess(4))).status, 403, 'the fifth wrong one')
-    const locked = await t.apiAs(kim.cookie, 'PATCH', '/me', { currentPassword: 'sam-password-1', newPassword: 'new-password-1' })
+    const locked = await t.apiAs(kim.cookie, 'PATCH', '/me', { currentPassword: 'Sam-password-1', newPassword: 'New-password-1' })
     assert.equal(locked.status, 429); assert.equal(locked.body.error, LOCKED)
   })
 
@@ -387,7 +398,7 @@ describe('your own account', () => {
       assert.equal(admin.status, 403); assert.equal(admin.body.error, "The admin account can't be deleted.")
     }
     assert.equal((await t.post('/api/login', { username: 'nathaniel', password: PASSWORD })).status, 200, 'the admin is not held up')
-    assert.equal((await t.apiAs(sam.cookie, 'DELETE', '/me', { confirm: 'sam', currentPassword: 'sam-password-1' })).status, 200, 'nor is sam')
+    assert.equal((await t.apiAs(sam.cookie, 'DELETE', '/me', { confirm: 'sam', currentPassword: 'Sam-password-1' })).status, 200, 'nor is sam')
   })
 
   test('an account with no password deletes itself only from a sign-in that began through Google less than ten minutes ago', async () => {
@@ -395,7 +406,7 @@ describe('your own account', () => {
     removePassword(sam.id)   // sam signs in with Google alone
     const tooOld = googleSignIn(sam.id, 11 * MINUTE)
     for (const [what, cookie] of [['a sign-in that began with a password', sam.cookie], ['a Google sign-in 11 minutes old', tooOld]]) {
-      for (const extra of [{}, { currentPassword: 'sam-password-1' }]) {
+      for (const extra of [{}, { currentPassword: 'Sam-password-1' }]) {
         const res = await t.apiAs(cookie, 'DELETE', '/me', { confirm: 'sam', ...extra })
         assert.equal(res.status, 403, what); assert.equal(res.body.error, SIGN_IN_TO_DELETE, what)
         assert.equal(saved(sam.id).account, 1, `${what}: nothing was deleted`)
@@ -417,7 +428,7 @@ describe('your own account', () => {
       assert.equal(res.status, 403, `try ${i + 1}`); assert.equal(res.body.error, NOT_YOURS, `try ${i + 1}`)
       assert.equal(saved(sam.id).account, 1, `try ${i + 1}: nothing was deleted`)
     }
-    const locked = await t.apiAs(recent, 'DELETE', '/me', { confirm: 'sam', currentPassword: 'sam-password-1' })
+    const locked = await t.apiAs(recent, 'DELETE', '/me', { confirm: 'sam', currentPassword: 'Sam-password-1' })
     assert.equal(locked.status, 429); assert.equal(locked.body.error, LOCKED)
     assert.equal(saved(sam.id).account, 1)
     assert.equal((await t.apiAs(recent, 'GET', '/me')).status, 200, 'a refusal signs nobody out')
@@ -425,9 +436,9 @@ describe('your own account', () => {
 
   test('a password that is changed while the current one is being checked stops the delete with 409, and the account stays', async () => {
     const sam = await t.approved('sam')
-    storeHash(sam.id, slowHash('sam-password-1'))   // as in the same test for changing the password: the reset lands during the slow check
+    storeHash(sam.id, slowHash('Sam-password-1'))   // as in the same test for changing the password: the reset lands during the slow check
     const [del, reset] = await Promise.all([
-      t.apiAs(sam.cookie, 'DELETE', '/me', { confirm: 'sam', currentPassword: 'sam-password-1' }),
+      t.apiAs(sam.cookie, 'DELETE', '/me', { confirm: 'sam', currentPassword: 'Sam-password-1' }),
       later(20, () => t.api('POST', `/admin/accounts/${sam.id}/reset-password`, {})),
     ])
     assert.equal(reset.status, 200)
@@ -443,7 +454,7 @@ describe('your own account', () => {
     removePassword(sam.id)   // sam signs in with Google alone (the sign-up with a password was only to have an account here)
     const tooOld = googleSignIn(sam.id, 11 * MINUTE)
     for (const [what, cookie] of [['a sign-in that began with a password', sam.cookie], ['a Google sign-in 11 minutes old', tooOld]]) {
-      const res = await t.apiAs(cookie, 'PATCH', '/me', { displayName: 'Sam K', newPassword: 'first-password-1' })
+      const res = await t.apiAs(cookie, 'PATCH', '/me', { displayName: 'Sam K', newPassword: 'First-password-1' })
       assert.equal(res.status, 403, what); assert.equal(res.body.error, SIGN_IN_AGAIN, what)
       assert.equal(passwordHash(sam.id), null, `${what}: no password was set`)
       assert.equal((await t.apiAs(cookie, 'GET', '/me')).body.user.displayName, 'sam', `${what}: nor was the name`)
@@ -451,7 +462,7 @@ describe('your own account', () => {
     for (const cookie of [sam.cookie, tooOld]) assert.equal((await t.apiAs(cookie, 'GET', '/me')).status, 200, 'a refusal signs nobody out')
     // One that began 9 minutes ago is recent enough, and the password then signs the others out.
     const recent = googleSignIn(sam.id, 9 * MINUTE)
-    const res = await t.apiAs(recent, 'PATCH', '/me', { displayName: 'Sam K', newPassword: 'first-password-1' })
+    const res = await t.apiAs(recent, 'PATCH', '/me', { displayName: 'Sam K', newPassword: 'First-password-1' })
     assert.equal(res.status, 200); assert.deepEqual([res.body.user.displayName, res.body.user.hasPassword], ['Sam K', true])
     assert.match(passwordHash(sam.id), /^scrypt\$/)
     for (const cookie of [sam.cookie, tooOld, recent]) assert.equal((await t.apiAs(cookie, 'GET', '/me')).status, 401)
@@ -469,7 +480,7 @@ describe('your own account', () => {
       assert.deepEqual(googleLinks(sam.id), ['g-sam'], `${what}: the link stays`)
       assert.equal((await t.apiAs(phone, 'GET', '/me')).status, 200, `${what}: nobody is signed out`)
     }
-    const done = await t.apiAs(sam.cookie, 'DELETE', '/me/google', { currentPassword: 'sam-password-1' })
+    const done = await t.apiAs(sam.cookie, 'DELETE', '/me/google', { currentPassword: 'Sam-password-1' })
     assert.equal(done.status, 200); assert.equal(done.body.user.hasGoogle, false); assert.deepEqual(googleLinks(sam.id), [])
     assert.equal((await t.apiAs(phone, 'GET', '/me')).status, 401, 'the other device is signed out')
     assert.equal((await t.apiAs(done.cookie, 'GET', '/me')).status, 200)
@@ -482,23 +493,23 @@ describe('your own account', () => {
     assert.equal((await t.apiAs(sam.cookie, 'GET', '/me')).body.user.hasGoogle, true)
     removePassword(sam.id)   // sam signs in with Google alone
     const viaGoogle = googleSignIn(sam.id)
-    const refused = await t.apiAs(viaGoogle, 'DELETE', '/me/google', { currentPassword: 'sam-password-1' })
+    const refused = await t.apiAs(viaGoogle, 'DELETE', '/me/google', { currentPassword: 'Sam-password-1' })
     assert.equal(refused.status, 400); assert.equal(refused.body.error, SET_A_PASSWORD)
     assert.deepEqual(googleLinks(sam.id), ['g-sam'], 'the link stays')
     assert.equal((await t.apiAs(phone, 'GET', '/me')).status, 200, 'a refusal signs nobody out')
     // A Google-only account sets its first password on a recent Google sign-in (which signs its other devices out), and then Google can go.
-    const first = await t.apiAs(viaGoogle, 'PATCH', '/me', { newPassword: 'first-password-1' })
+    const first = await t.apiAs(viaGoogle, 'PATCH', '/me', { newPassword: 'First-password-1' })
     assert.equal(first.status, 200); assert.equal(first.body.user.hasPassword, true)
     assert.equal((await t.apiAs(phone, 'GET', '/me')).status, 401)
-    const tablet = await signInAgain('sam', 'first-password-1')
+    const tablet = await signInAgain('sam', 'First-password-1')
     assert.ok(tablet, 'the first password signs in')
-    const done = await t.apiAs(first.cookie, 'DELETE', '/me/google', { currentPassword: 'first-password-1' })
+    const done = await t.apiAs(first.cookie, 'DELETE', '/me/google', { currentPassword: 'First-password-1' })
     assert.equal(done.status, 200); assert.deepEqual([done.body.user.username, done.body.user.hasGoogle, done.body.user.hasPassword], ['sam', false, true])
     assert.equal((await t.apiAs(tablet, 'GET', '/me')).status, 401, 'the other device is signed out')
     assert.equal((await t.apiAs(done.cookie, 'GET', '/me')).status, 200, 'the device that asked is not')
     assert.deepEqual(googleLinks(sam.id), []); assert.deepEqual(googleLinks(kim.id), ['g-kim'], "someone else's link is not touched")
     assert.equal((await t.apiAs(kim.cookie, 'GET', '/me')).status, 200, "nor is anyone else's sign-in")
-    assert.equal((await t.apiAs(done.cookie, 'DELETE', '/me/google', { currentPassword: 'first-password-1' })).status, 200, 'with none to remove it is no fault')
+    assert.equal((await t.apiAs(done.cookie, 'DELETE', '/me/google', { currentPassword: 'First-password-1' })).status, 200, 'with none to remove it is no fault')
   })
 
   test('wrong current passwords at taking Google off lock the address and count with those at changing the password and at signing in', async () => {
@@ -506,10 +517,10 @@ describe('your own account', () => {
     // Three wrong guesses at changing the password and two at taking Google off make the five that lock this address.
     for (let i = 0; i < 3; i++) assert.equal((await t.apiAs(sam.cookie, 'PATCH', '/me', wrongGuess(i))).status, 403, `guess ${i + 1}`)
     for (let i = 3; i < 5; i++) assert.equal((await t.apiAs(sam.cookie, 'DELETE', '/me/google', { currentPassword: `wrong-${i}-pass` })).status, 403, `guess ${i + 1}`)
-    const locked = await t.apiAs(sam.cookie, 'DELETE', '/me/google', { currentPassword: 'sam-password-1' })
+    const locked = await t.apiAs(sam.cookie, 'DELETE', '/me/google', { currentPassword: 'Sam-password-1' })
     assert.equal(locked.status, 429); assert.equal(locked.body.error, LOCKED)
     assert.deepEqual(googleLinks(sam.id), ['g-sam'], 'a request that has to wait changes nothing')
-    assert.equal((await t.post('/api/login', { username: 'sam', password: 'sam-password-1' })).status, 429, 'signing in from this address is held up too')
+    assert.equal((await t.post('/api/login', { username: 'sam', password: 'Sam-password-1' })).status, 429, 'signing in from this address is held up too')
   })
 
   test('guesses at taking Google off sent all at once are counted before any is checked', async () => {
@@ -528,28 +539,28 @@ describe('your own account', () => {
         : await changeFrom(`10.0.4.${i}`, sam.cookie, wrongGuess(i))
       assert.equal(res.status, 403, `guess ${i + 1}`)
     }
-    const locked = await callFrom('10.0.4.99', 'DELETE', '/me/google', { currentPassword: 'sam-password-1' }, sam.cookie)
+    const locked = await callFrom('10.0.4.99', 'DELETE', '/me/google', { currentPassword: 'Sam-password-1' }, sam.cookie)
     assert.equal(locked.status, 429); assert.equal(locked.body.error, LOCKED)
     assert.deepEqual(googleLinks(sam.id), ['g-sam'])
-    assert.equal((await loginFrom('10.0.4.98', 'sam', 'sam-password-1')).status, 429)
+    assert.equal((await loginFrom('10.0.4.98', 'sam', 'Sam-password-1')).status, 429)
   })
 
   test('a right current password at taking Google off takes back only its own attempt from the address: the wrong ones before it stay', async () => {
     const sam = await t.approved('sam'); linkGoogle(sam.id, 'g-sam')
     const off = (currentPassword, cookie = sam.cookie) => t.apiAs(cookie, 'DELETE', '/me/google', { currentPassword })
     for (let i = 0; i < 4; i++) assert.equal((await off(`wrong-${i}-pass`)).status, 403, `guess ${i + 1}`)
-    const right = await off('sam-password-1')
+    const right = await off('Sam-password-1')
     assert.equal(right.status, 200)
     assert.equal((await off('wrong-4-pass', right.cookie)).status, 403, 'the fifth wrong one: four stayed, so the address waits now')
-    const locked = await off('sam-password-1', right.cookie)
+    const locked = await off('Sam-password-1', right.cookie)
     assert.equal(locked.status, 429); assert.equal(locked.body.error, LOCKED)
   })
 
   test('a password that is changed while the current one is being checked stops taking Google off with 409, and the link stays', async () => {
     const sam = await t.approved('sam'); linkGoogle(sam.id, 'g-sam')
-    storeHash(sam.id, slowHash('sam-password-1'))   // as in the same test for changing the password: the reset lands during the slow check
+    storeHash(sam.id, slowHash('Sam-password-1'))   // as in the same test for changing the password: the reset lands during the slow check
     const [off, reset] = await Promise.all([
-      t.apiAs(sam.cookie, 'DELETE', '/me/google', { currentPassword: 'sam-password-1' }),
+      t.apiAs(sam.cookie, 'DELETE', '/me/google', { currentPassword: 'Sam-password-1' }),
       later(20, () => t.api('POST', `/admin/accounts/${sam.id}/reset-password`, {})),
     ])
     assert.equal(reset.status, 200)
@@ -562,7 +573,7 @@ describe('your own account', () => {
   test('a new password gives the device that asked a new sign-in cookie in place of its old one, for the same sign-in', async () => {
     const sam = await t.approved('sam')
     const before = signInRow(sam.cookie)
-    const changed = await t.apiAs(sam.cookie, 'PATCH', '/me', { currentPassword: 'sam-password-1', newPassword: 'new-password-1' })
+    const changed = await t.apiAs(sam.cookie, 'PATCH', '/me', { currentPassword: 'Sam-password-1', newPassword: 'New-password-1' })
     assert.equal(changed.status, 200); assert.ok(changed.cookie); assert.notEqual(changed.cookie, sam.cookie)
     assert.equal((await t.apiAs(sam.cookie, 'GET', '/me')).status, 401, 'the old cookie no longer signs in')
     assert.equal((await t.apiAs(changed.cookie, 'GET', '/me')).status, 200)
@@ -574,14 +585,14 @@ describe('your own account', () => {
     const sam = await t.approved('sam'); linkGoogle(sam.id, 'g-sam')
     const viaGoogle = googleSignIn(sam.id, 11 * MINUTE)
     const before = signInRow(viaGoogle)
-    const off = await t.apiAs(viaGoogle, 'DELETE', '/me/google', { currentPassword: 'sam-password-1' })
+    const off = await t.apiAs(viaGoogle, 'DELETE', '/me/google', { currentPassword: 'Sam-password-1' })
     assert.equal(off.status, 200); assert.ok(off.cookie); assert.notEqual(off.cookie, viaGoogle)
     assert.equal((await t.apiAs(viaGoogle, 'GET', '/me')).status, 401, 'the old cookie no longer signs in')
     assert.equal((await t.apiAs(off.cookie, 'GET', '/me')).status, 200)
     assert.deepEqual(signInRow(off.cookie), before)
     // It is still a Google sign-in that began 11 minutes ago, which is too old to set a first password.
     removePassword(sam.id)
-    const refused = await t.apiAs(off.cookie, 'PATCH', '/me', { newPassword: 'first-password-1' })
+    const refused = await t.apiAs(off.cookie, 'PATCH', '/me', { newPassword: 'First-password-1' })
     assert.equal(refused.status, 403); assert.equal(refused.body.error, SIGN_IN_AGAIN)
   })
 
@@ -595,28 +606,28 @@ describe('your own account', () => {
   })
 
   test('a waiting account can change its profile, take Google off and delete itself, as it can read /me', async () => {
-    const alex = await t.signup('alex', 'alex-password-1')
+    const alex = await t.signup('alex', 'Alex-password-1')
     linkGoogle(alex.body.user.id, 'g-alex')
     const renamed = await t.apiAs(alex.cookie, 'PATCH', '/me', { displayName: 'New Name' })
     assert.equal(renamed.status, 200); assert.deepEqual([renamed.body.user.displayName, renamed.body.user.status], ['New Name', 'pending'])
-    const off = await t.apiAs(alex.cookie, 'DELETE', '/me/google', { currentPassword: 'alex-password-1' })
+    const off = await t.apiAs(alex.cookie, 'DELETE', '/me/google', { currentPassword: 'Alex-password-1' })
     assert.equal(off.status, 200); assert.equal(off.body.user.hasGoogle, false)
-    assert.equal((await t.apiAs(off.cookie, 'DELETE', '/me', { confirm: 'alex', currentPassword: 'alex-password-1' })).status, 200)
+    assert.equal((await t.apiAs(off.cookie, 'DELETE', '/me', { confirm: 'alex', currentPassword: 'Alex-password-1' })).status, 200)
     assert.deepEqual((await t.api('GET', '/admin/accounts')).body.accounts.map((a) => a.username), ['nathaniel'])
   })
 
   test('a declined account is refused on each of them, as the study routes refuse it, and nothing changes; the admin can still delete it', async () => {
-    const kim = await t.signup('kim', 'kim-password-1'), id = kim.body.user.id
-    const other = await signInAgain('kim', 'kim-password-1')
+    const kim = await t.signup('kim', 'Kim-password-1'), id = kim.body.user.id
+    const other = await signInAgain('kim', 'Kim-password-1')
     linkGoogle(id, 'g-kim')
     await t.api('POST', `/admin/accounts/${id}/decline`, {})
     const hash = passwordHash(id), before = saved(id)
     const studyRoutes = await t.apiAs(kim.cookie, 'GET', '/state')
     assert.equal(studyRoutes.status, 403); assert.deepEqual(studyRoutes.body, { error: 'This account was not approved.', status: 'declined' })
     for (const [method, route, body] of [
-      ['PATCH', '/me', { displayName: 'New Name', email: 'kim@example.com', currentPassword: 'kim-password-1', newPassword: 'new-password-1' }],
+      ['PATCH', '/me', { displayName: 'New Name', email: 'kim@example.com', currentPassword: 'Kim-password-1', newPassword: 'New-password-1' }],
       ['DELETE', '/me', { confirm: 'kim' }],
-      ['DELETE', '/me/google', { currentPassword: 'kim-password-1' }],
+      ['DELETE', '/me/google', { currentPassword: 'Kim-password-1' }],
     ]) {
       const res = await t.apiAs(kim.cookie, method, route, body)
       assert.equal(res.status, 403, `${method} ${route}`); assert.deepEqual(res.body, studyRoutes.body, `${method} ${route}`)

@@ -5,7 +5,9 @@ import os from 'node:os'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { startServer, PASSWORD } from './helpers.mjs'
+import { hashPassword } from '../server/passwords.mjs'
 
+const RULE = 'Use at least 8 characters, with a capital letter, a number and a special character.'
 // The sign-in cookie lasts 90 days, in seconds.
 const COOKIE_LIFE = 90 * 24 * 3600
 
@@ -87,10 +89,14 @@ test('a start warns when tidal.json is there but the first start imported none, 
   }
 })
 
-test('the first start needs TIDAL_PASSWORD to be a password of 8 to 200 characters', async () => {
-  for (const password of ['', 'seven-7', 'x'.repeat(201)]) {
+test('the first start needs TIDAL_PASSWORD to be a password Tidal would take for a new one, and says why not', async () => {
+  for (const [password, why] of [
+    ['', 'Use a password of at least 8 characters.'], ['Seven-7', 'Use a password of at least 8 characters.'],
+    [`A1-${'x'.repeat(198)}`, 'Use a password of at most 200 characters.'],
+    ['first-start-1', RULE], ['First-start', RULE], ['Firststart1', RULE],
+  ]) {
     await assert.rejects(startServer({ env: { TIDAL_PASSWORD: password } }),
-      /Set TIDAL_PASSWORD to the admin password \(8 to 200 characters\) for the first start\./, `${password.length} characters`)
+      (err) => err.message.includes(`Set TIDAL_PASSWORD to the admin password for the first start. ${why}`), password)
   }
 })
 
@@ -158,7 +164,7 @@ describe('with the admin signed in', () => {
   })
 
   test('a sign-up waits and cannot reach study data', async () => {
-    const sam = await t.signup('sam', 'sam-password-1')
+    const sam = await t.signup('sam', 'Sam-password-1')
     assert.equal(sam.body.status, 'pending')
     const state = await t.apiAs(sam.cookie, 'GET', '/state')
     assert.equal(state.status, 403); assert.equal(state.body.status, 'pending')
@@ -187,14 +193,31 @@ describe('with the admin signed in', () => {
   })
 
   test('a sign-up is told what is wrong, and its words are the waiting message', async () => {
-    const sam = await t.signup('sam', 'sam-password-1', { displayName: 'Sam K' })
+    const sam = await t.signup('sam', 'Sam-password-1', { displayName: 'Sam K' })
     assert.equal(sam.status, 200); assert.equal(sam.body.user.displayName, 'Sam K'); assert.equal(sam.body.user.role, 'user')
     const state = await t.apiAs(sam.cookie, 'GET', '/state')
     assert.equal(state.body.error, 'Waiting for approval.')
     assert.equal((await t.signup('alex', 'short')).body.error, 'Use a password of at least 8 characters.')
-    assert.equal((await t.signup('SAM', 'another-pass-1')).status, 409)
-    const bad = await t.signup('a', 'password-123')
+    for (const password of ['alex-weak-pass-1', 'Alex-weak-pass', 'Alexweakpass1']) {
+      const weak = await t.signup('alex', password)
+      assert.equal(weak.status, 400); assert.equal(weak.body.error, RULE); assert.equal(weak.cookie, null)
+    }
+    assert.equal((await t.signup('SAM', 'Another-pass-1')).status, 409)
+    const bad = await t.signup('a', 'Password-123')
     assert.equal(bad.status, 400); assert.equal(bad.cookie, null)
+  })
+
+  test('a password made before the rule still signs in', async () => {
+    const old = 'old-password-1'   // no capital letter
+    const db = new DatabaseSync(path.join(t.dir, 'tidal.db'))
+    try {
+      db.exec('PRAGMA busy_timeout = 5000')
+      db.prepare("UPDATE users SET password_hash = ? WHERE role = 'admin'").run(await hashPassword(old))
+    } finally {
+      db.close()
+    }
+    const signedIn = await t.post('/api/login', { username: 'nathaniel', password: old })
+    assert.equal(signedIn.status, 200); assert.ok(signedIn.cookie)
   })
 
   test('a wrong password and an unknown username get the same answer after the same wait', async () => {
@@ -208,8 +231,8 @@ describe('with the admin signed in', () => {
 
   test('signing in to an account of your own does not clear the wrong guesses from your address', async () => {
     for (let i = 0; i < 4; i++) assert.equal((await t.post('/api/login', { username: 'nathaniel', password: `wrong-${i}-pass` })).status, 401)
-    await t.signup('sam', 'sam-password-1')
-    assert.equal((await t.post('/api/login', { username: 'sam', password: 'sam-password-1' })).status, 200)
+    await t.signup('sam', 'Sam-password-1')
+    assert.equal((await t.post('/api/login', { username: 'sam', password: 'Sam-password-1' })).status, 200)
     assert.equal((await t.post('/api/login', { username: 'nathaniel', password: 'wrong-4-pass' })).status, 401)
     const locked = await t.post('/api/login', { username: 'nathaniel', password: PASSWORD })
     assert.equal(locked.status, 429); assert.equal(locked.body.error, 'Too many wrong attempts. Try again in 1 min.'); assert.equal(locked.cookie, null)

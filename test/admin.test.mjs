@@ -4,6 +4,7 @@ import crypto from 'node:crypto'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { startServer, PASSWORD } from './helpers.mjs'
+import { checkPassword } from '../server/passwords.mjs'
 
 const ADMIN_ONLY = 'Only the admin can do that.'
 const HOUR = 3600_000
@@ -67,7 +68,7 @@ describe('the admin API', () => {
   /* ---------- Approving and declining ---------- */
 
   test('approval takes effect on the very next request with the same cookie', async () => {
-    const sam = await t.signup('sam', 'sam-password-1')
+    const sam = await t.signup('sam', 'Sam-password-1')
     assert.equal((await t.apiAs(sam.cookie, 'GET', '/state')).status, 403)
     const approval = await t.api('POST', `/admin/accounts/${sam.body.user.id}/approve`, {})
     assert.equal(approval.status, 200); assert.equal(approval.body.account.status, 'approved'); assert.ok(approval.body.account.approvedAt > 0)
@@ -76,7 +77,7 @@ describe('the admin API', () => {
   })
 
   test("approving makes the account's empty state if it has none, and approving again keeps what it has", async () => {
-    const sam = await t.signup('sam', 'sam-password-1')
+    const sam = await t.signup('sam', 'Sam-password-1')
     assert.equal(saved(t, sam.body.user.id).state, 0, 'nothing is saved for an account that is waiting')
     await t.api('POST', `/admin/accounts/${sam.body.user.id}/approve`, {})
     assert.equal(saved(t, sam.body.user.id).state, 1)
@@ -86,7 +87,7 @@ describe('the admin API', () => {
     await t.api('POST', `/admin/accounts/${sam.body.user.id}/approve`, {})
     assert.equal((await t.apiAs(sam.cookie, 'GET', '/state')).body.subjects.length, 1, 'approving twice does not start the state again')
     // An account declined while it waited has no state either, and gets its empty one when it is approved later.
-    const alex = await t.signup('alex', 'alex-password-1')
+    const alex = await t.signup('alex', 'Alex-password-1')
     await t.api('POST', `/admin/accounts/${alex.body.user.id}/decline`, {})
     assert.equal(saved(t, alex.body.user.id).state, 0)
     await t.api('POST', `/admin/accounts/${alex.body.user.id}/approve`, {})
@@ -102,13 +103,13 @@ describe('the admin API', () => {
   })
 
   test('a declined account cannot sign in and its username stays taken', async () => {
-    const sam = await t.signup('sam', 'sam-password-1')
+    const sam = await t.signup('sam', 'Sam-password-1')
     const declined = await t.api('POST', `/admin/accounts/${sam.body.user.id}/decline`, {})
     assert.equal(declined.status, 200); assert.equal(declined.body.account.status, 'declined'); assert.equal(declined.body.account.approvedAt, null)
-    const login = await t.post('/api/login', { username: 'sam', password: 'sam-password-1' })
+    const login = await t.post('/api/login', { username: 'sam', password: 'Sam-password-1' })
     assert.equal(login.status, 403); assert.equal(login.body.error, 'This account was not approved.'); assert.equal(login.body.status, 'declined')
     assert.equal(login.cookie, null, 'no sign-in cookie')
-    assert.equal((await t.signup('SAM', 'another-pass-1')).status, 409)
+    assert.equal((await t.signup('SAM', 'Another-pass-1')).status, 409)
   })
 
   test("a declined account's session is refused on the very next request, and approving it again gives its data back", async () => {
@@ -122,7 +123,7 @@ describe('the admin API', () => {
     const me = await t.apiAs(sam.cookie, 'GET', '/me')
     assert.equal(me.status, 200); assert.equal(me.body.user.status, 'declined')
     // A waiting account that is declined while signed in is refused in the same way.
-    const alex = await t.signup('alex', 'alex-password-1')
+    const alex = await t.signup('alex', 'Alex-password-1')
     await t.api('POST', `/admin/accounts/${alex.body.user.id}/decline`, {})
     const refused = await t.apiAs(alex.cookie, 'GET', '/state')
     assert.equal(refused.status, 403); assert.equal(refused.body.status, 'declined')
@@ -140,7 +141,7 @@ describe('the admin API', () => {
   })
 
   test('a waiting account is refused on a write route too, and nothing it sends is kept', async () => {
-    const sam = await t.signup('sam', 'sam-password-1')
+    const sam = await t.signup('sam', 'Sam-password-1')
     const write = await t.apiAs(sam.cookie, 'POST', '/subjects', { name: 'Sneaky' })
     assert.equal(write.status, 403); assert.equal(write.body.status, 'pending'); assert.equal(write.body.error, 'Waiting for approval.')
     assert.equal((await t.api('GET', '/state')).body.subjects.length, 0)
@@ -149,7 +150,7 @@ describe('the admin API', () => {
   })
 
   test('the status comes from the route alone: a body cannot choose it, and no other word is a route', async () => {
-    const sam = await t.signup('sam', 'sam-password-1')
+    const sam = await t.signup('sam', 'Sam-password-1')
     const id = sam.body.user.id
     assert.equal((await t.api('POST', `/admin/accounts/${id}/approve`, { status: 'declined' })).body.account.status, 'approved')
     for (const word of ['promote', 'pending', 'status']) assert.equal((await t.api('POST', `/admin/accounts/${id}/${word}`, { status: 'approved' })).status, 404, word)
@@ -185,8 +186,8 @@ describe('the admin API', () => {
 
   test('only the admin reaches the admin routes: a signed-in account of any status is refused, and so is a signed-out visitor', async () => {
     const sam = await t.approved('sam')
-    const alex = await t.signup('alex', 'alex-password-1')
-    const kim = await t.signup('kim', 'kim-password-1')
+    const alex = await t.signup('alex', 'Alex-password-1')
+    const kim = await t.signup('kim', 'Kim-password-1')
     await t.api('POST', `/admin/accounts/${kim.body.user.id}/decline`, {})
     const routes = [
       ['GET', '/admin/accounts'], ['POST', `/admin/accounts/${sam.id}/approve`, {}], ['POST', `/admin/accounts/${sam.id}/decline`, {}],
@@ -212,7 +213,7 @@ describe('the admin API', () => {
   })
 
   test('the admin routes that change things take JSON only, so a form posted from another site does nothing', async () => {
-    const sam = await t.signup('sam', 'sam-password-1')
+    const sam = await t.signup('sam', 'Sam-password-1')
     const res = await fetch(`${t.base}/api/admin/accounts/${sam.body.user.id}/approve`, {
       method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded', Cookie: t.cookie }, body: 'x=1',
     })
@@ -234,7 +235,7 @@ describe('the admin API', () => {
 
   test('a reset gives a temporary password and signs them out', async () => {
     const sam = await t.approved('sam')
-    const otherDevice = (await t.post('/api/login', { username: 'sam', password: 'sam-password-1' })).cookie
+    const otherDevice = (await t.post('/api/login', { username: 'sam', password: 'Sam-password-1' })).cookie
     const { temporaryPassword } = (await t.api('POST', `/admin/accounts/${sam.id}/reset-password`, {})).body
     assert.equal((await t.apiAs(sam.cookie, 'GET', '/me')).status, 401)
     assert.equal((await t.apiAs(otherDevice, 'GET', '/me')).status, 401, 'every device, not just one')
@@ -246,8 +247,11 @@ describe('the admin API', () => {
     const sam = await t.approved('sam')
     const reset = async () => (await t.api('POST', `/admin/accounts/${sam.id}/reset-password`, {})).body.temporaryPassword
     const first = await reset(), second = await reset()
-    assert.match(first, /^[A-Za-z0-9_-]{16}$/); assert.match(second, /^[A-Za-z0-9_-]{16}$/); assert.notEqual(first, second)
-    assert.equal((await t.post('/api/login', { username: 'sam', password: 'sam-password-1' })).status, 401, 'the old password is gone')
+    for (const temporary of [first, second]) {
+      assert.match(temporary, /^[A-Za-z0-9_.!*-]{16}$/); assert.equal(checkPassword(temporary), null, 'it passes the rule for new passwords')
+    }
+    assert.notEqual(first, second)
+    assert.equal((await t.post('/api/login', { username: 'sam', password: 'Sam-password-1' })).status, 401, 'the old password is gone')
     assert.equal((await t.post('/api/login', { username: 'sam', password: first })).status, 401, 'and so is the earlier temporary one')
     assert.equal((await t.post('/api/login', { username: 'sam', password: second })).status, 200)
     const { passwordHash } = saved(t, sam.id)
@@ -265,8 +269,8 @@ describe('the admin API', () => {
     ]) {
       const sam = await t.approved(`sam-${what}`)
       await t.apiAs(sam.cookie, 'POST', '/logout', {})
-      storeHash(t, sam.id, slowHash('sam-password-1'))
-      const [signIn, done] = await Promise.all([t.post('/api/login', { username: `sam-${what}`, password: 'sam-password-1' }), act(sam.id)])
+      storeHash(t, sam.id, slowHash('Sam-password-1'))
+      const [signIn, done] = await Promise.all([t.post('/api/login', { username: `sam-${what}`, password: 'Sam-password-1' }), act(sam.id)])
       assert.equal(done.status, 200, what)
       assert.equal(signIn.status, status, what); assert.equal(signIn.cookie, null, what)
       assert.equal(signIn.body.error, status === 401 ? 'Wrong username or password.' : 'This account was not approved.', what)
@@ -280,7 +284,7 @@ describe('the admin API', () => {
     const sam = await t.approved('sam')
     assert.equal((await t.apiAs(sam.cookie, 'GET', '/admin/accounts')).status, 403)
     await t.api('DELETE', `/admin/accounts/${sam.id}`)
-    assert.equal((await t.post('/api/login', { username: 'sam', password: 'sam-password-1' })).status, 401)
+    assert.equal((await t.post('/api/login', { username: 'sam', password: 'Sam-password-1' })).status, 401)
     const admin = (await t.api('GET', '/me')).body.user
     assert.equal((await t.api('DELETE', `/admin/accounts/${admin.id}`)).status, 403)
   })
@@ -303,7 +307,7 @@ describe('the admin API', () => {
 
   test('the list has every account with its study time in seconds, the admin first and then the newest, and the account limit', async () => {
     const sam = await t.approved('sam')
-    await t.signup('alex', 'alex-password-1')
+    await t.signup('alex', 'Alex-password-1')
     const { subjects } = (await t.apiAs(sam.cookie, 'POST', '/subjects', { name: 'Maths' })).body
     for (const [startTime, durationMins] of [[Date.now() - 3 * HOUR, 30], [Date.now() - 2 * HOUR, 15]]) {
       assert.equal((await t.apiAs(sam.cookie, 'POST', '/sessions', { subjectId: subjects[0].id, startTime, durationMins })).status, 200)

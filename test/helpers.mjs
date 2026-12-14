@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url'
 import { DatabaseSync } from 'node:sqlite'
 
 const SERVER = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../server/server.mjs')
-export const PASSWORD = 'test-password-1'
+export const PASSWORD = 'Test-password-1'
 export const SYNC_KEY = 'k'.repeat(40)
 
 // This machine's own environment, without any of Tidal's settings (every TIDAL_* and FLASHCARDS_* one): a server under test that
@@ -148,7 +148,7 @@ export async function startServer({ seed, env } = {}) {
   const api = (method, route, body) => apiAs(cookie, method, route, body)
 
   /** Signs up, has the admin approve the account, and returns { id, cookie } for it. */
-  async function approved(name, password = 'sam-password-1') {
+  async function approved(name, password = 'Sam-password-1') {
     const signedUp = await signup(name, password)
     if (signedUp.status !== 200) throw new Error(`signing up ${name} failed: ${signedUp.status} ${JSON.stringify(signedUp.body)}`)
     const { id } = signedUp.body.user

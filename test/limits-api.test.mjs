@@ -36,7 +36,7 @@ describe('limits at sign-in and sign-up', () => {
     return { status: res.status, body: await res.json(), cookie: res.headers.getSetCookie().find((c) => c.startsWith('tidal=')) ?? null }
   }
   const loginFrom = (address, username, password) => postFrom(address, '/api/login', { username, password })
-  const signupFrom = (address, username) => postFrom(address, '/api/signup', { username, password: 'password-123' })
+  const signupFrom = (address, username) => postFrom(address, '/api/signup', { username, password: 'Password-123' })
   // Nine wrong passwords for `username` at once, three from each of three addresses: fewer than any one address may make.
   const nineWrong = (username, prefix) => Promise.all(Array.from({ length: 9 }, (_, i) => loginFrom(`${prefix}.${i % 3}`, username, `wrong-${i}-pass`)))
 
@@ -49,20 +49,20 @@ describe('limits at sign-in and sign-up', () => {
   })
 
   test('sign-ups are limited per address', async () => {
-    for (let i = 0; i < 5; i++) assert.equal((await t.signup(`user${i}x`, 'password-123')).status, 200)
-    assert.equal((await t.signup('user5x', 'password-123')).status, 429)
+    for (let i = 0; i < 5; i++) assert.equal((await t.signup(`user${i}x`, 'Password-123')).status, 200)
+    assert.equal((await t.signup('user5x', 'Password-123')).status, 429)
   })
 
   test('the account limit closes sign-ups', async () => {
     await t.api('PATCH', '/admin/config', { accountLimit: 2 })
-    assert.equal((await t.signup('first', 'password-123')).status, 200)
-    const closed = await t.signup('second', 'password-123')
+    assert.equal((await t.signup('first', 'Password-123')).status, 200)
+    const closed = await t.signup('second', 'Password-123')
     assert.equal(closed.status, 403); assert.equal(closed.body.error, 'Sign-ups are closed for now.')
   })
 
   test('weak passwords and bad usernames are refused', async () => {
     assert.equal((await t.signup('okname', 'short')).body.error, 'Use a password of at least 8 characters.')
-    assert.equal((await t.signup('a', 'password-123')).status, 400)
+    assert.equal((await t.signup('a', 'Password-123')).status, 400)
   })
 
   /* ---------- Signing in ---------- */
@@ -120,23 +120,23 @@ describe('limits at sign-in and sign-up', () => {
   test('a password reset lets that person sign in at once, even with their username locked', async () => {
     const sam = await t.approved('sam')
     assert.deepEqual(statuses(await Promise.all(Array.from({ length: 10 }, (_, i) => loginFrom(`10.0.4.${i}`, 'sam', `wrong-${i}-pass`)))), { 401: 10 })
-    assert.equal((await loginFrom('10.0.4.99', 'sam', 'sam-password-1')).status, 429, 'locked, even with the right password')
+    assert.equal((await loginFrom('10.0.4.99', 'sam', 'Sam-password-1')).status, 429, 'locked, even with the right password')
     const { temporaryPassword } = (await t.api('POST', `/admin/accounts/${sam.id}/reset-password`, {})).body
     const signedIn = await loginFrom('10.0.4.99', 'sam', temporaryPassword)
     assert.equal(signedIn.status, 200); assert.ok(signedIn.cookie)
   })
 
   test('every failed sign-in answers no sooner than 500 ms after it came in, whatever went wrong', async () => {
-    const kim = await t.signup('kim', 'kim-password-1')
+    const kim = await t.signup('kim', 'Kim-password-1')
     removePassword(t, kim.body.user.id)
-    const alex = await t.signup('alex', 'alex-password-1')
+    const alex = await t.signup('alex', 'Alex-password-1')
     await t.api('POST', `/admin/accounts/${alex.body.user.id}/decline`, {})
     const attempts = [
       ['a wrong password', 'nathaniel', 'wrong-password', 401],
       ['an unknown username', 'nobody-here', 'wrong-password', 401],
       ['a username that is not allowed', 'a', 'wrong-password', 401],
-      ['an account with no password', 'kim', 'kim-password-1', 401],
-      ['a declined account', 'alex', 'alex-password-1', 403],
+      ['an account with no password', 'kim', 'Kim-password-1', 401],
+      ['a declined account', 'alex', 'Alex-password-1', 403],
     ]
     await Promise.all(attempts.map(async ([what, username, password, status], i) => {
       const started = performance.now()
@@ -151,18 +151,18 @@ describe('limits at sign-in and sign-up', () => {
   /* ---------- Signing up ---------- */
 
   test('only sign-ups that are made count towards the five: a refused one does not use one up', async () => {
-    assert.equal((await t.signup('taken', 'password-123')).status, 200)
+    assert.equal((await t.signup('taken', 'Password-123')).status, 200)
     for (const [what, username, password, extra, status] of [
-      ['a short password', 'okname', 'short', {}, 400], ['a username that is not allowed', 'a', 'password-123', {}, 400],
-      ['a taken username', 'TAKEN', 'password-123', {}, 409], ['a display name that is too long', 'okname', 'password-123', { displayName: 'x'.repeat(61) }, 400],
+      ['a short password', 'okname', 'short', {}, 400], ['a username that is not allowed', 'a', 'Password-123', {}, 400],
+      ['a taken username', 'TAKEN', 'Password-123', {}, 409], ['a display name that is too long', 'okname', 'Password-123', { displayName: 'x'.repeat(61) }, 400],
     ]) assert.equal((await t.signup(username, password, extra)).status, status, what)
     const notJson = await fetch(`${t.base}/api/signup`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{' })
     assert.equal(notJson.status, 400); await notJson.json()
     await t.api('PATCH', '/admin/config', { accountLimit: 2 })
-    assert.equal((await t.signup('okname', 'password-123')).status, 403, 'closed')
+    assert.equal((await t.signup('okname', 'Password-123')).status, 403, 'closed')
     await t.api('PATCH', '/admin/config', { accountLimit: 100 })
-    for (let i = 0; i < 4; i++) assert.equal((await t.signup(`more${i}`, 'password-123')).status, 200, `sign-up ${i + 2}`)
-    const refused = await t.signup('onemore', 'password-123')
+    for (let i = 0; i < 4; i++) assert.equal((await t.signup(`more${i}`, 'Password-123')).status, 200, `sign-up ${i + 2}`)
+    const refused = await t.signup('onemore', 'Password-123')
     assert.equal(refused.status, 429); assert.equal(refused.body.error, TOO_MANY_SIGN_UPS); assert.equal(refused.cookie, null)
   })
 
@@ -185,8 +185,8 @@ describe('limits at sign-in and sign-up', () => {
 
   test('sign-up and sign-in take JSON only, so a form posted from another site signs nobody up or in', async () => {
     const forms = [
-      ['/api/signup', 'application/x-www-form-urlencoded', 'username=sam&password=sam-password-1'],
-      ['/api/signup', 'text/plain', JSON.stringify({ username: 'sam', password: 'sam-password-1' })],
+      ['/api/signup', 'application/x-www-form-urlencoded', 'username=sam&password=Sam-password-1'],
+      ['/api/signup', 'text/plain', JSON.stringify({ username: 'sam', password: 'Sam-password-1' })],
       ['/api/login', 'application/x-www-form-urlencoded', `username=nathaniel&password=${PASSWORD}`],
       ['/api/login', 'text/plain', JSON.stringify({ username: 'nathaniel', password: PASSWORD })],
     ]

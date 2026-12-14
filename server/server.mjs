@@ -33,7 +33,7 @@ import { openDatabase, inTransaction, getSetting, setSetting } from './db.mjs'
 import { fail, HttpError } from './errors.mjs'
 import { serveStatic } from './static.mjs'
 import { send, readJson, cookieValue, setCookie, addressOf, SECURITY_HEADERS } from './http.mjs'
-import { checkPassword, hashPassword, verifyPassword, DUMMY_HASH } from './passwords.mjs'
+import { checkPassword, hashPassword, verifyPassword, temporaryPassword as newTemporaryPassword, DUMMY_HASH } from './passwords.mjs'
 import {
   normaliseUsername, checkNewUser, createUser, findUser, findUserByUsername, passwordHashOf, listUsers, setStatus, deleteUser, setPasswordHash,
   countActiveAccounts, accountLimit, setAccountLimit, findUserByIdentity, linkIdentity, unlinkIdentities, usernameFromEmail,
@@ -47,7 +47,7 @@ import { dayKey, previewSummary } from './stats.mjs'
 import { createStore } from './store.mjs'
 import {
   emptyState, normaliseState, addSubject, updateSubject, deleteSubject, reconcile, reconcileExams, createExam, updateExam, deleteExam,
-  addManualSession, deleteSession, clearSessions, timerAction, noteActivity, canIdlePause, pauseIfIdle, appTimerState, appTimerAction, updateSettings, publicState,
+  addManualSession, updateSession, deleteSession, clearSessions, timerAction, noteActivity, canIdlePause, pauseIfIdle, appTimerState, appTimerAction, updateSettings, publicState,
 } from './study.mjs'
 
 const APPS = ['notes', 'flashcards']
@@ -91,8 +91,9 @@ store.forEach((userId, s) => {
  * sign-in's cookie is made here too. All of it is saved together, or none of it.
  */
 async function firstStart() {
-  if (checkPassword(config.bootstrapPassword)) {
-    console.error('Set TIDAL_PASSWORD to the admin password (8 to 200 characters) for the first start.')
+  const problem = checkPassword(config.bootstrapPassword)
+  if (problem) {
+    console.error(`Set TIDAL_PASSWORD to the admin password for the first start. ${problem}`)
     process.exit(1)
   }
   const earlier = readEarlierData()
@@ -525,6 +526,9 @@ async function api(req, res, route) {
     return change(req, res, id, (s, body, now) => addManualSession(s, body, now))
   }
   const sessionRoute = route.match(/^\/sessions\/([\w-]{1,100})$/)
+  if (sessionRoute && method === 'PATCH') {
+    return change(req, res, id, (s, body, now) => updateSession(s, sessionRoute[1], body, now))
+  }
   if (sessionRoute && method === 'DELETE') {
     return change(req, res, id, (s) => deleteSession(s, sessionRoute[1]))
   }
@@ -723,7 +727,7 @@ function changeStatus(id, status) {
  */
 async function resetPassword(id) {
   refuseAdmin(id)
-  const temporaryPassword = crypto.randomBytes(12).toString('base64url')
+  const temporaryPassword = newTemporaryPassword()
   const passwordHash = await hashPassword(temporaryPassword)
   inTransaction(db, () => {
     setPasswordHash(db, id, passwordHash)

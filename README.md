@@ -8,7 +8,7 @@ Tidal is one of three study apps. It holds the master list of subjects and of ex
 
 - **Summary** is the home page: total time studied, your streak (days in a row you met the daily goal, counting back from today) and the weeks you have been active; this week's island with a dot for each day; the timer; the daily goal; the next exams and coursework; and each subject's time this week. *Weekly Review* opens a week's day-by-day breakdown.
 - **Timer**: pick a subject, then start, pause or resume (Space does the same), and end. One subject runs at a time, and a session shorter than 10 seconds is not kept. Notes and GetFlashed can run the same timer, and say where a session was studied.
-- **Add session** is for revision you did not time. Choose the subject, date, start time and length (a minute to 24 hours). It is refused if it overlaps time you have already recorded, if it would end in the future, or if a running timer covers that time (stop the timer first). A session added this way can be deleted from its day's list; a timed one cannot.
+- **Add session** is for revision you did not time. Choose the subject, date, start time and length (a minute to 24 hours). It is refused if it overlaps time you have already recorded, if it would end in the future, or if a running timer covers that time (stop the timer first). Any session, added by hand or timed in Tidal, Notes or GetFlashed, can be changed (`PATCH /api/sessions/<id>` with any of `subjectId`, `startTime` and `durationMins`) or deleted (`DELETE /api/sessions/<id>`). The same checks apply as for adding one, a changed session spans exactly its new length with no pauses, and a timed one remembers its length from before its first change (`originalDuration`).
 - **Daily goal**: 2 hours to begin with, anywhere from 15 minutes to 12 hours in Settings. A day counts as met once you reach it.
 - **Stats**: all-time totals (time, days studied, best streak, longest session), a calendar where a day shows its sessions and lets you add one, time per subject, which weekdays you study most, and every week so far.
 - **Archipelago**: every week you study grows an island, and the more days that week you meet your goal, the more it flourishes. Tap an island for that week's review.
@@ -26,7 +26,7 @@ People sign up with a username and a password, or with Google (see "Google sign-
 
 ### Signing up and signing in
 
-- **Usernames and passwords**: a username is 3 to 24 letters, digits, `.`, `_` or `-`, and `Sam` and `sam` are the same one. A password is 8 to 200 characters and is kept only as a scrypt hash. A display name (1 to 60 characters) can be given too. Without one it is the username.
+- **Usernames and passwords**: a username is 3 to 24 letters, digits, `.`, `_` or `-`, and `Sam` and `sam` are the same one. A new password is 8 to 200 characters, with a capital letter, a number and a special character (anything that isn't a letter or a digit, a space included). Passwords from before that rule still sign in. A password is kept only as a scrypt hash. A display name (1 to 60 characters) can be given too. Without one it is the username.
 - **Waiting for approval**: signing up (`POST /api/signup`) signs the new account in, but its study data stays closed (`Waiting for approval.`) until the admin approves it. The very next request after that gets the data, with no sign-out.
 - **Declined**: a declined account can't sign in or use its data (`This account was not approved.`). It is kept, so the same username or Google account can't sign up again, and only the admin can delete it.
 - **The account limit**: 100 accounts that are waiting or approved, the admin's included. The admin can change it, from 1 to 1000. At the limit, sign-ups answer `Sign-ups are closed for now.`
@@ -39,7 +39,7 @@ The admin is the account the first start makes (see "First start"). The admin pa
 
 - `GET /api/admin/accounts`: the list of accounts, the admin first: each one's status, how it signs in (password, Google or both), when it was made and last used, and how long it has studied, with the account limit
 - `POST /api/admin/accounts/<id>/approve` and `/decline`: approve or decline an account (a declined one can be approved later)
-- `POST /api/admin/accounts/<id>/reset-password`: gives a temporary password, shown once in the reply, and signs that account out everywhere. The person can sign in with it straight away.
+- `POST /api/admin/accounts/<id>/reset-password`: gives a temporary password (16 characters that pass the rule for new passwords), shown once in the reply, and signs that account out everywhere. The person can sign in with it straight away.
 - `DELETE /api/admin/accounts/<id>`: deletes an account, with its data and its sign-ins
 - `GET` and `PATCH /api/admin/config`: the account limit (`accountLimit`), and a switch for whether the admin's hand-added sessions count towards island progress (`adminHandAddedCount`; on to begin with; it is saved, and nothing uses it yet)
 
@@ -87,7 +87,7 @@ Set `TIDAL_NTFY_URL` to an ntfy topic address and every new sign-up, by password
 
 ### First start
 
-The first time Tidal starts with no admin account, it makes one, with the username `TIDAL_ADMIN_USERNAME` (`nathaniel`) and the password `TIDAL_PASSWORD`. The password has to be set (8 to 200 characters), or Tidal stops and says so. If `tidal.json` is in the data folder, it is imported into the admin account (its subjects, sessions, exams, settings and timer), and the log says `Imported tidal.json into the admin account.` One that isn't a JSON object stops the first start, which makes nothing and says why (`Could not read tidal.json: ...`). Tidal never writes or deletes `tidal.json` or `auth.json`, so they stay as the backup from before (only the export for switching back writes `tidal.json`). The old sign-ins in `auth.json` are not carried over: every device signs in again, now with the username too.
+The first time Tidal starts with no admin account, it makes one, with the username `TIDAL_ADMIN_USERNAME` (`nathaniel`) and the password `TIDAL_PASSWORD`. The password has to be set, and pass the rule for new passwords (see "Usernames and passwords"), or Tidal stops and says why. If `tidal.json` is in the data folder, it is imported into the admin account (its subjects, sessions, exams, settings and timer), and the log says `Imported tidal.json into the admin account.` One that isn't a JSON object stops the first start, which makes nothing and says why (`Could not read tidal.json: ...`). Tidal never writes or deletes `tidal.json` or `auth.json`, so they stay as the backup from before (only the export for switching back writes `tidal.json`). The old sign-ins in `auth.json` are not carried over: every device signs in again, now with the username too.
 
 After that first start `TIDAL_PASSWORD` is not read, so changing it changes nothing. A password is changed through the account's own routes, by the admin's reset, or, for a forgotten admin password, with `tidal-set-password` (see "Looking after it").
 
@@ -131,7 +131,7 @@ The server reads these environment variables. An empty one counts as not set, an
 
 | Setting | Default | What it is |
 | --- | --- | --- |
-| `TIDAL_PASSWORD` | none | **Needed on the first start only.** The admin's password, 8 to 200 characters, for the admin account that start makes (see "First start"). Later starts ignore it, but the single-password Tidal won't start without it, so keep it while you might switch back (see "Switching back"). |
+| `TIDAL_PASSWORD` | none | **Needed on the first start only.** The admin's password, 8 to 200 characters with a capital letter, a number and a special character, for the admin account that start makes (see "First start"). Later starts ignore it, but the single-password Tidal won't start without it, so keep it while you might switch back (see "Switching back"). |
 | `TIDAL_ADMIN_USERNAME` | `nathaniel` | The admin's username (3 to 24 letters, digits, `.`, `_` or `-`), used on that first start. |
 | `TIDAL_SYNC_KEY` | none | The key Notes and GetFlashed use to talk to Tidal, 32 or more characters. Without it syncing is off. |
 | `TIDAL_PUBLIC_URL` | none | Tidal's public address, for the *Open Tidal* links in the other apps, Google's redirect address and the link in the sign-up notification. |
@@ -188,7 +188,7 @@ install -m 600 /dev/null /etc/tidal.env && printf 'TIDAL_SYNC_KEY=%s\n' "$(opens
 Then add the admin's password for the first start, with an editor. Put it in double quotes, and leave `"` and `\` out of it:
 
 ```
-TIDAL_PASSWORD="<the admin's password, 8 to 200 characters>"
+TIDAL_PASSWORD="<the admin's password, 8 to 200 characters with a capital letter, a number and a special character>"
 ```
 
 If you want the *Open Tidal* links and the Flashcards row in Notes, add Tidal's and GetFlashed's public addresses the same way, one per line:

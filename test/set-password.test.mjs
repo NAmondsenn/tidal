@@ -9,7 +9,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { startServer, PASSWORD } from './helpers.mjs'
 
 const SCRIPT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../deploy/set-password.mjs')
-const NEW_PASSWORD = 'a-new-password-9'
+const NEW_PASSWORD = 'A-new-password-9'
 
 let t = null
 const folders = []
@@ -76,7 +76,7 @@ test('the new password signs in and the old one does not, and the account is sig
 
 test('the password is kept as given, apart from the line ending: spaces at its ends count, and nothing in it is interpreted', async () => {
   t = await startServer()
-  const odd = '  two words, "quotes", a \\ and a $HOME  '
+  const odd = '  two words, "quotes", a \\ and a $HOME 2  '
   const run = await setPassword(t.dir, ['nathaniel'], `${odd}\n`)
   assert.equal(run.code, 0, run.output)
   assert.ok(!run.output.includes(odd.trim()), 'the password is not printed')
@@ -87,10 +87,10 @@ test('the password is kept as given, apart from the line ending: spaces at its e
 test('a password Tidal would refuse is refused, and nothing is changed', async () => {
   t = await startServer()
   const before = snapshot(t.dir)
-  for (const password of ['short', 'x'.repeat(201), '']) {
+  for (const password of ['short', 'x'.repeat(201), '', 'no-capital-1', 'No-number-here', 'Nospecial123']) {
     const run = await setPassword(t.dir, ['nathaniel'], `${password}\n`)
     assert.equal(run.code, 1, run.output)
-    assert.match(run.output, /Use a password of at (least|most) \d+ characters\. Nothing was changed\./)
+    assert.match(run.output, /(Use a password of at (least|most) \d+ characters|Use at least 8 characters, with a capital letter, a number and a special character)\. Nothing was changed\./)
     if (password) assert.ok(!run.output.includes(password), 'the password is not printed')
     assert.equal(snapshot(t.dir), before)
   }

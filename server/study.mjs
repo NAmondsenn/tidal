@@ -17,9 +17,10 @@ import { fail } from './errors.mjs'
  * @property {{ notes: object, flashcards: object }} links           per app, the notebook or deck that goes with each subject (subject id to item id)
  * @property {{ notes: string[], flashcards: string[] }} removing    per app, items it was told to remove and has yet to confirm gone
  * @property {{ notes: string[], flashcards: string[] }} ignored     per app, items kept on purpose after their subject was deleted
- * @property {object[]} sessions           { id, subjectId, startTime, endTime, duration (seconds), source, detail }, in end-time order
+ * @property {object[]} sessions           { id, subjectId, startTime, endTime, duration (seconds), source, detail }, in end-time order;
+ *                                         a timed session changed by hand also keeps originalDuration, its length (seconds) before then
  * @property {object} timer                the study timer, as idleTimer() gives it when nothing is running
- * @property {object} settings             { dailyGoalMins, appearance, autoPauseMins, promptEnabled, promptAfterMins }
+ * @property {object} settings             { dailyGoalMins, appearance, autoPauseMins, promptEnabled, promptAfterMins, longSessionHours }
  * @property {number} promptSnoozedUntil   the "Are you studying?" pop-up is snoozed until this time, for every device and app
  * @property {{ at: number, mins: number }[]} goalHistory  the daily goal in force from each time on, oldest first
  * @property {number | null} importedAt    when tidal.json was brought into this account, or null
@@ -39,6 +40,8 @@ const TOMBSTONE_KEEP_MS = 90 * 24 * 3600 * 1000
 const AUTO_PAUSE_STEPS = [0, 5, 10, 15, 20, 30, 45, 60]
 const PROMPT_AFTER_STEPS = [1, 2, 3, 5, 10]
 const PROMPT_SNOOZE_MS = 30 * 60_000
+// After how many hours of one timer the page asks whether you're still studying; 0 never asks.
+const LONG_SESSION_STEPS = [0, 2, 3, 4, 6]
 
 /* ---------- State ---------- */
 
@@ -56,7 +59,7 @@ const idleTimer = () => ({
  */
 export function emptyState(now) {
   // A new account follows the device (light or dark) until the person picks one.
-  const settings = { dailyGoalMins: 120, appearance: 'auto', autoPauseMins: 10, promptEnabled: true, promptAfterMins: 2 }
+  const settings = { dailyGoalMins: 120, appearance: 'auto', autoPauseMins: 10, promptEnabled: true, promptAfterMins: 2, longSessionHours: 3 }
   return {
     rev: 0,
     subjects: [],
@@ -415,38 +418,87 @@ const OVERLAP_MESSAGE = 'That overlaps a session you already have.'
 /** How much of start..end lies inside the session's span, in ms. */
 const overlapMs = (start, end, session) => Math.max(0, Math.min(end, session.endTime) - Math.max(start, session.startTime))
 
-/** A session added by hand for revision that wasn't timed. Refuses anything that overlaps time already recorded. */
-export function addManualSession(s, { subjectId, startTime, durationMins }, now) {
+/**
+ * Refuses a span of time that the session `editing` (null for a new one) can't take: one in the running timer's span, whose
+ * pauses aren't known until it is stopped, or one over time already recorded. A hand entry takes a clear stretch, though
+ * it may sit in a timed session's pauses, shared between everything added there. A changed timed session has no pauses
+ * of its own any more, so nothing may overlap it.
+ */
+function checkSpan(s, startTime, endTime, now, editing, stopFirst) {
+  const t = s.timer
+  if (t.active && startTime < now && endTime > t.startedAt) fail(409, stopFirst)
+  const hand = editing === null || editing.source === 'manual'
+  for (const session of s.sessions) {
+    if (session === editing) continue
+    const overlap = overlapMs(startTime, endTime, session)
+    if (!overlap) continue
+    if (!hand || session.source === 'manual') fail(409, OVERLAP_MESSAGE)
+    const gap = Math.max(0, session.endTime - session.startTime - session.duration * 1000)
+    const used = s.sessions.filter((m) => m.source === 'manual' && m !== editing).reduce((sum, m) => sum + overlapMs(m.startTime, m.endTime, session), 0)
+    if (overlap + used > gap) fail(409, OVERLAP_MESSAGE)
+  }
+}
+
+// The checks a new or changed session's subject, start and length go through, with the words the page shows.
+function checkSubject(s, subjectId) {
   const subject = findSubject(s, subjectId)
   if (!subject || subject.deletedAt) fail(400, 'Pick a subject first.')
+}
+function checkStart(startTime) {
   if (typeof startTime !== 'number' || !Number.isFinite(startTime) || startTime <= 0) fail(400, 'Give it a start time.')
+}
+function checkLength(durationMins) {
   if (!Number.isInteger(durationMins) || durationMins < 1 || durationMins > MAX_MANUAL_MINS) {
     fail(400, 'The length must be a whole number of minutes from 1 to 1440.')
   }
-  const endTime = startTime + durationMins * 60_000
+}
+function checkEnd(endTime, now) {
   if (endTime > now + CLOCK_SLACK_MS) fail(400, 'That session ends in the future.')
-  const t = s.timer
-  // Until it is stopped, a timer's pauses aren't known, so nothing can be fitted into its span.
-  if (t.active && startTime < now && endTime > t.startedAt) fail(409, 'Stop the timer first, then add this session.')
-  for (const session of s.sessions) {
-    const overlap = overlapMs(startTime, endTime, session)
-    if (!overlap) continue
-    // A hand entry takes a clear stretch. A timed session spans its pauses too, and may take
-    // entries up to the time it was paused, shared between everything added there.
-    if (session.source === 'manual') fail(409, OVERLAP_MESSAGE)
-    const gap = Math.max(0, session.endTime - session.startTime - session.duration * 1000)
-    const used = s.sessions.filter((m) => m.source === 'manual').reduce((sum, m) => sum + overlapMs(m.startTime, m.endTime, session), 0)
-    if (overlap + used > gap) fail(409, OVERLAP_MESSAGE)
-  }
+}
+
+/** A session added by hand for revision that wasn't timed. Refuses anything that overlaps time already recorded. */
+export function addManualSession(s, { subjectId, startTime, durationMins }, now) {
+  checkSubject(s, subjectId)
+  checkStart(startTime)
+  checkLength(durationMins)
+  const endTime = startTime + durationMins * 60_000
+  checkEnd(endTime, now)
+  checkSpan(s, startTime, endTime, now, null, 'Stop the timer first, then add this session.')
   insertSession(s, { id: crypto.randomUUID(), subjectId, startTime, endTime, duration: durationMins * 60, source: 'manual', detail: null })
 }
 
-/** Deletes one session. */
+/**
+ * Changes any session's subject, start and/or length, whichever `body` has, checked as addManualSession checks a new one.
+ * A new start or length makes the session span exactly its length from its start, with no pauses (a length not given stays
+ * as it was, to the second); a new subject alone leaves its times as they were. Where it was timed (source, detail) stays.
+ * A session that wasn't added by hand keeps its length from before its first change as originalDuration.
+ */
+export function updateSession(s, id, body, now) {
+  const session = s.sessions.find((other) => other.id === id)
+  if (!session) fail(404, 'Session not found.')
+  const subjectId = body.subjectId === undefined ? session.subjectId : body.subjectId
+  if (body.subjectId !== undefined) checkSubject(s, subjectId)
+  const changing = { subjectId }
+  if (body.startTime !== undefined || body.durationMins !== undefined) {
+    const startTime = body.startTime === undefined ? session.startTime : body.startTime
+    checkStart(startTime)
+    if (body.durationMins !== undefined) checkLength(body.durationMins)
+    const duration = body.durationMins === undefined ? session.duration : body.durationMins * 60
+    const endTime = startTime + duration * 1000
+    checkEnd(endTime, now)
+    checkSpan(s, startTime, endTime, now, session, 'Stop the timer first, then change this session.')
+    Object.assign(changing, { startTime, endTime, duration })
+  }
+  if (session.source !== 'manual' && session.originalDuration === undefined) session.originalDuration = session.duration
+  Object.assign(session, changing)
+  s.sessions = s.sessions.filter((other) => other !== session)
+  insertSession(s, session)
+}
+
+/** Deletes one session, timed or added by hand. */
 export function deleteSession(s, id) {
   const session = s.sessions.find((other) => other.id === id)
   if (!session) fail(404, 'Session not found.')
-  // Timed sessions are the record of real study; only ones added by hand can be taken back.
-  if (session.source !== 'manual') fail(403, 'Only sessions you added by hand can be deleted.')
   s.sessions = s.sessions.filter((other) => other !== session)
 }
 
@@ -597,7 +649,8 @@ export function appTimerState(s, app, { publicUrl, flashcardsUrl }, now) {
       id: each.id, name: each.name, color: each.color, itemId: itemOf(each.id),
       ...(app === 'notes' && { deckId: s.links.flashcards?.[each.id] ?? null }),
     })),
-    sessions: s.sessions.slice(-40).map((session) => ({ ...session, ...named(session.subjectId) })),
+    // As they always were: what Tidal keeps about a changed session's length is its own.
+    sessions: s.sessions.slice(-40).map(({ originalDuration, ...session }) => ({ ...session, ...named(session.subjectId) })),
     url: publicUrl || null,
     ...(app === 'notes' && { flashcardsUrl: flashcardsUrl || null }),
   }
@@ -655,5 +708,9 @@ export function updateSettings(s, body, now) {
   if (body.promptAfterMins !== undefined) {
     if (!PROMPT_AFTER_STEPS.includes(body.promptAfterMins)) fail(400, 'Pick one of the study question times.')
     s.settings.promptAfterMins = body.promptAfterMins
+  }
+  if (body.longSessionHours !== undefined) {
+    if (!LONG_SESSION_STEPS.includes(body.longSessionHours)) fail(400, 'Pick one of the long session times.')
+    s.settings.longSessionHours = body.longSessionHours
   }
 }

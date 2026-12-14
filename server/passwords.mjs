@@ -31,15 +31,39 @@ const STORED_HASH = /^scrypt\$([1-9]\d*)\$([1-9]\d*)\$([1-9]\d*)\$([\w-]+)\$([\w
 export const DUMMY_HASH = ['scrypt', COST.N, COST.r, COST.p, Buffer.alloc(SALT_BYTES).toString('base64url'),
   Buffer.alloc(KEY_BYTES).toString('base64url')].join('$')
 
+const PASSWORD_RULE = 'Use at least 8 characters, with a capital letter, a number and a special character.'
+
 /**
  * What is wrong with a new password, or null when it will do. Length is counted as JavaScript counts it, which is also
- * how a browser's minlength and maxlength count.
+ * how a browser's minlength and maxlength count. It needs a capital letter, a digit and a special character, in any
+ * alphabet: a special character is anything that isn't a letter or a digit, a space included. Only new passwords are
+ * checked, so one made before the rule still signs in.
  * @returns {string | null}
  */
 export function checkPassword(password) {
   if (typeof password !== 'string' || password.length < 8) return 'Use a password of at least 8 characters.'
   if (password.length > 200) return 'Use a password of at most 200 characters.'
+  if (!/\p{Lu}/u.test(password) || !/\p{Nd}/u.test(password) || !/[^\p{L}\p{Nd}]/u.test(password)) return PASSWORD_RULE
   return null
+}
+
+const TEMPORARY = {
+  upper: 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', lower: 'abcdefghijklmnopqrstuvwxyz', digit: '0123456789', special: '-_.!*',
+}
+const TEMPORARY_ALL = Object.values(TEMPORARY).join('')
+const pick = (chars) => chars[crypto.randomInt(chars.length)]
+
+/**
+ * A temporary password for the admin's reset: 16 characters with at least one capital, one lower-case letter, one digit
+ * and one of - _ . ! *, in shuffled places, so that it always passes checkPassword.
+ */
+export function temporaryPassword() {
+  const chars = [...Object.values(TEMPORARY).map(pick), ...Array.from({ length: 12 }, () => pick(TEMPORARY_ALL))]
+  for (let i = chars.length - 1; i > 0; i--) {
+    const j = crypto.randomInt(i + 1)
+    ;[chars[i], chars[j]] = [chars[j], chars[i]]
+  }
+  return chars.join('')
 }
 
 /** Hashes `password` with a new random salt, so the same password never gives the same hash twice. */

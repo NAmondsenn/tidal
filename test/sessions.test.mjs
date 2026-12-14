@@ -233,15 +233,58 @@ test('deleting a manual session', async () => {
   assert.equal(t.readState().sessions.length, 0)
 })
 
-test('timer session can’t be deleted', async () => {
+test('a timed session can be deleted too', async () => {
   const maths = await addSubject()
-  const timerSession = { id: 'timer-1', subjectId: maths.id, startTime: 1000, endTime: 61_000, duration: 60, source: null, detail: null }
+  const timerSession = { id: 'timer-1', subjectId: maths.id, startTime: 1000, endTime: 61_000, duration: 60, source: 'notes', detail: 'Week 3' }
   const seeded = t.readState()
   await t.stop()
   t = await startServer({ seed: { ...seeded, sessions: [timerSession] } })
   const res = await t.api('DELETE', '/sessions/timer-1')
-  assert.equal(res.status, 403)
-  assert.equal(t.readState().sessions.length, 1)
+  assert.equal(res.status, 200)
+  assert.deepEqual(res.body.sessions, [])
+  assert.equal(t.readState().sessions.length, 0)
+})
+
+test('PATCH changes a session, sends the whole state back and saves it, and a timed one remembers its length', async () => {
+  const timer = await withTimerSession(2 * HOUR, HOUR)   // a timed session with an hour of pause, from Tidal itself
+  const res = await t.api('PATCH', `/sessions/${timer.id}`, { startTime: timer.startTime - HOUR, durationMins: 45 })
+  assert.equal(res.status, 200)
+  assert.deepEqual(Object.keys(res.body), ['rev', 'subjects', 'exams', 'sessions', 'timer', 'settings'])
+  const [changed] = res.body.sessions
+  assert.deepEqual(changed, {
+    id: timer.id, subjectId: 's1', startTime: timer.startTime - HOUR, endTime: timer.startTime - HOUR + 45 * MIN, duration: 2700,
+    source: null, detail: null, originalDuration: 3600,
+  })
+  assert.equal(t.readState().sessions[0].originalDuration, 3600, 'saved to disk before the reply')
+})
+
+test('PATCH refuses an unknown session, a bad change and the running timer\'s span, in the words the page shows', async () => {
+  const startedAt = Date.now() - 2 * HOUR
+  const hand = { id: 'hand-1', subjectId: 's1', startTime: startedAt - 2 * HOUR, endTime: startedAt - HOUR, duration: 3600, source: 'manual', detail: null }
+  await t.stop()
+  t = await startServer({
+    seed: {
+      rev: 1, subjects: [SUBJECT], sessions: [hand],
+      timer: { active: true, paused: false, subjectId: 's1', startedAt, runningSince: startedAt, accumulated: 0, source: null, detail: null },
+    },
+  })
+  const missing = await t.api('PATCH', '/sessions/nope', { durationMins: 30 })
+  assert.equal(missing.status, 404); assert.equal(missing.body.error, 'Session not found.')
+  const bad = await t.api('PATCH', '/sessions/hand-1', { durationMins: 1441 })
+  assert.equal(bad.status, 400); assert.equal(bad.body.error, 'The length must be a whole number of minutes from 1 to 1440.')
+  const intoTimer = await t.api('PATCH', '/sessions/hand-1', { durationMins: 130 })
+  assert.equal(intoTimer.status, 409); assert.equal(intoTimer.body.error, 'Stop the timer first, then change this session.')
+  assert.deepEqual(t.readState().sessions, [hand])
+  assert.equal((await t.api('PATCH', '/sessions/hand-1', { durationMins: 120 })).status, 200, 'ending as the timer started is fine')
+})
+
+test('the long-session setting starts at 3 hours, takes its steps and refuses others', async () => {
+  assert.equal((await t.api('GET', '/state')).body.settings.longSessionHours, 3)
+  const off = await t.api('PATCH', '/settings', { longSessionHours: 0 })
+  assert.equal(off.status, 200); assert.equal(off.body.settings.longSessionHours, 0)
+  const odd = await t.api('PATCH', '/settings', { longSessionHours: 5 })
+  assert.equal(odd.status, 400); assert.equal(odd.body.error, 'Pick one of the long session times.')
+  assert.equal(t.readState().settings.longSessionHours, 0)
 })
 
 test('unknown id 404', async () => {

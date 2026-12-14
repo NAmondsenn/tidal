@@ -1,92 +1,91 @@
 import { useEffect, useRef, useState } from 'react'
 import { fmtShort } from '../lib/dates'
+import { timerCounts, timerCountsNow } from '../lib/journey'
 import { currentState, elapsedSecs, showToast, timer as timerAction, useApp, useNow } from '../lib/store'
 import { SessionSheet } from '../sheets/SessionSheet'
 import { Sheet } from './Sheet'
 
-/** Which timer runs have been answered (Keep going, Stop now, Stop and fix) and which have had their toast, each by when the run started. */
-const CHECKED_KEY = 'tidal_long_checked'
+/** Which timer runs have had their toast, each by when the run started (so a stop seen twice says it once). */
 const TOASTED_KEY = 'tidal_long_toasted'
 
-function remembered(key: string, startedAt: number): boolean {
+function toastedBefore(startedAt: number): boolean {
   try {
-    return localStorage.getItem(key) === String(startedAt)
+    return localStorage.getItem(TOASTED_KEY) === String(startedAt)
   } catch {
     return false
   }
 }
 
-function remember(key: string, startedAt: number | null): void {
+function rememberToasted(startedAt: number): void {
   try {
-    if (startedAt === null) localStorage.removeItem(key)
-    else localStorage.setItem(key, String(startedAt))
+    localStorage.setItem(TOASTED_KEY, String(startedAt))
   } catch {
-    // Storage can be blocked: this visit still remembers it (see `answered` and `toasted` below).
+    // Storage can be blocked: this visit still remembers it (see `toasted` below).
   }
 }
 
 /**
- * The guard against a forgotten timer, mounted once for every signed-in page. When the running timer (whoever started it) has counted
- * as long as Settings says, it asks whether you are still studying, once per run: Keep going, Stop now, or Stop and fix the length
- * (which stops it and opens the saved session's edit sheet). Nothing stops unless you press a button. If a celebration or the
- * walkthrough is showing, the question waits until it closes. If such a run ends some other way before it was answered (End, Space,
- * Notes, GetFlashed), this page says once, in a toast, how long the session was.
+ * The guard against a forgotten timer, mounted once for every signed-in page. A timer's time counts towards the islands up to its
+ * checked point plus the check interval (Settings). When the running timer (whoever started it) passes that, this asks whether you
+ * are still studying: Keep going (which confirms, so the time counts again and the question comes back after another interval),
+ * Stop now, or Stop and fix the length (which stops it and opens the saved session's edit sheet). Nothing stops unless you press
+ * a button. Closing it with Escape or by tapping outside confirms nothing: it comes back when the next interval passes, or when the
+ * page is loaded again. If a celebration or the walkthrough is showing, the question waits until it closes. If such a run ends some
+ * other way while it was not counting and nobody answered (End, Space, Notes, GetFlashed), this page says once, in a toast, how
+ * long the session was.
  */
 export function LongSessionCheck() {
   const { study, momentOpen } = useApp()
   const now = useNow()
   const timer = study?.timer
-  const hours = study?.settings.longSessionHours ?? 0
   const startedAt = timer?.active ? timer.startedAt : null
   const secs = elapsedSecs(now)
-  const over = startedAt !== null && hours > 0 && secs >= hours * 3600
+  // Past the checked point plus the interval and not confirmed. `round` counts the intervals the timer has gone past it: 1 for the
+  // first, 2 for the next, and so on, so a question closed unanswered stays closed until the round moves on.
+  const over = !!study && !!timer && startedAt !== null && timerCounts(study) && !timerCountsNow(study, now)
+  const round = over ? Math.max(1, Math.floor((secs * 1000 - timer.checkedMs) / Math.max(1, timer.checkEveryMs))) : 0
+  const due = over ? `${startedAt}:${timer.checkedMs}:${round}` : null
 
-  // The run the question is open for, the run to open the edit sheet for once it is saved, and the session being edited.
-  const [asking, setAsking] = useState<number | null>(null)
-  // The run whose question is on screen: it waits for a celebration or the walkthrough to close, and once on screen stays.
-  const [opened, setOpened] = useState<number | null>(null)
+  // The question closed without an answer (by `due`), the question on screen, the run to open the edit sheet for once it is
+  // saved, and the session being edited. Nothing here is saved: a reloaded page asks again.
+  const [dismissed, setDismissed] = useState<string | null>(null)
+  const [asked, setAsked] = useState(false)
+  const [opened, setOpened] = useState(false)
   const [fixing, setFixing] = useState<number | null>(null)
   const [editing, setEditing] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
-  // What this visit knows, so a blocked storage still asks and tells only once.
-  const answered = useRef<number | null>(null)
+  const wanted = due !== null && dismissed !== due
+  const asking = wanted && asked
+  // What this visit knows, so a blocked storage still tells only once.
   const toasted = useRef<number | null>(null)
-  // The run this page has seen past the setting, and the last run it saw going (with how long it had counted).
-  const sawLong = useRef<number | null>(null)
-  const last = useRef<{ startedAt: number; secs: number } | null>(null)
+  // The run this page pressed Stop on (an answer, so no toast), and the last run it saw going (with how long it had counted, and
+  // whether it was past its limit).
+  const stopped = useRef<number | null>(null)
+  const last = useRef<{ startedAt: number; secs: number; over: boolean } | null>(null)
 
-  const isAnswered = (run: number) => answered.current === run || remembered(CHECKED_KEY, run)
-  const markAnswered = (run: number) => {
-    answered.current = run
-    remember(CHECKED_KEY, run)
-  }
+  // Past the limit and not closed: ask (one render later, so a celebration or the walkthrough that starts with it is already known).
+  useEffect(() => setAsked(wanted), [wanted])
 
-  // Past the setting: ask, unless this run was answered already.
+  // The question waits for a celebration or the walkthrough to close, and once on screen stays.
   useEffect(() => {
-    if (!over || startedAt === null) return
-    sawLong.current = startedAt
-    if (!isAnswered(startedAt)) setAsking(startedAt)
-  }, [over, startedAt])
-
-  useEffect(() => {
-    if (asking === null) setOpened(null)
-    else if (!momentOpen) setOpened(asking)
+    if (!asking) setOpened(false)
+    else if (!momentOpen) setOpened(true)
   }, [asking, momentOpen])
 
-  // The run that was going has ended, for any reason: if this page saw it past the setting and nobody answered, say how long it was, once.
+  // The run that was going has ended, for any reason: if this page saw it past its limit and nobody answered, say how long it was, once.
   useEffect(() => {
     if (!study) return
     const prev = last.current
     if (prev && prev.startedAt !== startedAt) {
       const run = prev.startedAt
-      if (sawLong.current === run && !isAnswered(run) && toasted.current !== run && !remembered(TOASTED_KEY, run)) {
+      if (prev.over && stopped.current !== run && toasted.current !== run && !toastedBefore(run)) {
         toasted.current = run
-        remember(TOASTED_KEY, run)
+        rememberToasted(run)
         const saved = study.sessions.filter((s) => s.startTime === run).sort((a, b) => b.endTime - a.endTime)[0]
         showToast(`That session was ${fmtShort(saved ? saved.duration : prev.secs)}. You can fix its length in Stats.`)
       }
     }
-    last.current = startedAt === null ? null : { startedAt, secs }
+    last.current = startedAt === null ? null : { startedAt, secs, over }
   })
 
   // Stopped with "fix the length": open the edit sheet for the session as soon as the state holds it (the newest with that start).
@@ -99,35 +98,36 @@ export function LongSessionCheck() {
   }, [fixing, study])
 
   const answer = async (stop: boolean, fix: boolean) => {
-    if (busy || asking === null) return
-    const run = asking
+    if (busy || !asking || startedAt === null) return
+    const run = startedAt
+    setBusy(true)
     if (!stop) {
-      markAnswered(run)
-      setAsking(null)
+      // The server moves the checked point to the elapsed time; its reply ends the question. Refused (a toast says why), it stays.
+      await timerAction('confirm')
+      setBusy(false)
       return
     }
     // Marked first: the stop is the person's answer, so it must not read as a stop nobody answered.
-    markAnswered(run)
-    setBusy(true)
+    stopped.current = run
     await timerAction('stop')
     setBusy(false)
     const after = currentState().study?.timer
     if (after?.active && after.startedAt === run) {
       // Refused (a toast says why): the question stays and can be answered again.
-      answered.current = null
-      remember(CHECKED_KEY, null)
+      stopped.current = null
       return
     }
-    setAsking(null)
     if (fix) setFixing(run)
   }
 
   return (
     <>
-      {asking !== null && asking === startedAt && opened === asking && (
-        <Sheet title="Still studying?" onClose={() => void answer(false, false)}>
+      {asking && opened && timer && (
+        <Sheet title="Still studying?" onClose={() => setDismissed(due)}>
           <div className="sheet-form">
-            <p className="sheet-message">{`This timer has been running for ${fmtShort(secs)}.`}</p>
+            <p className="sheet-message">
+              {`This timer has been running for ${fmtShort(secs)}. Time after ${fmtShort(Math.round((timer.checkedMs + timer.checkEveryMs) / 1000))} counts towards your islands once you say you’re still studying.`}
+            </p>
             <div className="long-check-actions">
               <button type="button" className="btn btn-primary btn-block" disabled={busy} onClick={() => void answer(false, false)}>
                 Keep going

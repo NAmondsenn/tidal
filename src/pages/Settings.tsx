@@ -23,7 +23,7 @@ import { SubjectAvatar, SubjectSheet } from '../sheets/SubjectSheet'
 const GOAL = { min: 15, max: 720, step: 15 }
 const AUTO_PAUSE_STEPS = [0, 5, 10, 15, 20, 30, 45, 60]
 const PROMPT_AFTER_STEPS = [1, 2, 3, 5, 10]
-const LONG_SESSION_STEPS = [0, 2, 3, 4, 6]
+const LONG_SESSION_STEPS = [1, 2, 3, 4]
 const ON_OFF = [
   { value: 'on', label: 'On' },
   { value: 'off', label: 'Off' },
@@ -563,7 +563,7 @@ function SettingsPage({ study, user }: { study: StudyState; user: User }) {
           title="Auto-pause"
           foot={[
             'A session started in Notes or GetFlashed pauses when there’s been no typing, clicking or scrolling in Notes, GetFlashed or Tidal for this long. The idle time isn’t counted, and it carries on by itself when you’re back. Sessions you start here never pause on their own, so you can study away from the screen.',
-            'When a timer has run this long, Tidal asks whether you’re still studying.',
+            'When a timer has run this long with no typing, clicking or scrolling in Tidal, Notes or GetFlashed, Tidal asks whether you’re still studying. Until you answer, the time after that doesn’t count towards your islands.',
           ]}
         >
           <Row icon={<Pause size={16} />} tone="orange" title="Pause when idle" detail={shown.autoPauseMins === 0 ? 'Off' : `after ${shown.autoPauseMins} min`}>
@@ -576,7 +576,7 @@ function SettingsPage({ study, user }: { study: StudyState; user: User }) {
               onIncrease={() => pause.higher !== null && void change('autoPauseMins', pause.higher)}
             />
           </Row>
-          <Row icon={<Hourglass size={16} />} tone="orange" title="Check long sessions" detail={shown.longSessionHours === 0 ? 'Off' : `${shown.longSessionHours} h`}>
+          <Row icon={<Hourglass size={16} />} tone="orange" title="Check long sessions" detail={`${shown.longSessionHours} h`}>
             <Stepper
               decreaseLabel="Check sooner"
               increaseLabel="Check later"

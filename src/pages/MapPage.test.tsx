@@ -21,7 +21,7 @@ vi.mock('../islands/scenes', async (importOriginal) => {
 
 const at = (d: number, h: number, m = 0) => new Date(2026, 11, d, h, m).getTime()
 const NOW = at(9, 14)
-const idle: Timer = { active: false, paused: false, subjectId: null, startedAt: null, elapsedMs: 0, source: null, detail: null, idle: false }
+const idle: Timer = { active: false, paused: false, subjectId: null, startedAt: null, elapsedMs: 0, source: null, detail: null, idle: false, checkedMs: 0, checkEveryMs: 10_800_000 }
 const me: User = {
   id: 'u1', username: 'sam.k', displayName: 'Sam Kerr', email: null, role: 'user', status: 'approved',
   createdAt: 0, approvedAt: 0, lastSeenAt: null, hasPassword: true, hasGoogle: false,

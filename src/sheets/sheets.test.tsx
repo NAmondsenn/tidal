@@ -38,7 +38,7 @@ const me: User = {
 }
 const study = (over: Partial<StudyState> = {}): StudyState => ({
   rev: 1, journey: NEW_JOURNEY, subjects, exams: [], sessions,
-  timer: { active: false, paused: false, subjectId: null, startedAt: null, elapsedMs: 0, source: null, detail: null, idle: false },
+  timer: { active: false, paused: false, subjectId: null, startedAt: null, elapsedMs: 0, source: null, detail: null, idle: false, checkedMs: 0, checkEveryMs: 10_800_000 },
   settings: { dailyGoalMins: 120, appearance: 'dark', autoPauseMins: 10, promptEnabled: true, promptAfterMins: 20, longSessionHours: 3 },
   ...over,
 })

@@ -93,7 +93,7 @@ export interface Settings {
   autoPauseMins: number
   promptEnabled: boolean
   promptAfterMins: number
-  /** Hours a timer may run before Tidal asks whether you are still studying: 0 (off), 2, 3, 4 or 6. */
+  /** How many hours of a running timer count towards the islands past its last sign of study, and so how often Tidal asks whether you are still studying: 1, 2, 3 or 4. */
   longSessionHours: number
 }
 
@@ -109,6 +109,10 @@ export interface Timer {
   detail: string | null
   /** Paused because nobody was active in any app. */
   idle: boolean
+  /** How much of the running timer has been confirmed (ms of its time): by activity in Tidal, Notes or GetFlashed, or an answer to "Still studying?". 0 when no timer runs. */
+  checkedMs: number
+  /** How far past the checked point the timer's time still counts towards the islands (ms), which is the Check long sessions setting. */
+  checkEveryMs: number
 }
 
 /** The reply of GET /state, and of every change to the study data. */

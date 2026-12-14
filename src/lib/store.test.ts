@@ -25,7 +25,7 @@ fetchMock.mockImplementation(async (url: string, init: RequestInit) => {
 const calls = (key: string) => fetchMock.mock.calls.filter(([url, init]) => `${init.method} ${url.replace(/^\/api/, '')}` === key)
 
 const ok = (body: unknown): Answer => ({ status: 200, body })
-const idle: Timer = { active: false, paused: false, subjectId: null, startedAt: null, elapsedMs: 0, source: null, detail: null, idle: false }
+const idle: Timer = { active: false, paused: false, subjectId: null, startedAt: null, elapsedMs: 0, source: null, detail: null, idle: false, checkedMs: 0, checkEveryMs: 10_800_000 }
 const user = (status: User['status'] = 'approved'): User => ({
   id: 'u1', username: 'nat', displayName: 'Nat', email: null, role: 'user', status, createdAt: 0, approvedAt: null, lastSeenAt: null, hasPassword: true, hasGoogle: false,
 })
@@ -442,11 +442,11 @@ test('every one of the six activity events counts', async () => {
 })
 
 test('no activity ping with no timer, or with a timer the person paused; one for a timer paused for being idle', async () => {
-  routes['POST /timer'] = ok(study(4, running({ paused: false, idle: false })))
+  routes['POST /timer'] = ok(study(4, running({ paused: false, idle: false, checkedMs: 0, checkEveryMs: 10_800_000 })))
   const stop = await ready(study(1))
   await touch()
   expect(calls('POST /timer')).toHaveLength(0)
-  routes['GET /state?rev=1'] = ok(study(2, running({ paused: true, idle: false })))
+  routes['GET /state?rev=1'] = ok(study(2, running({ paused: true, idle: false, checkedMs: 0, checkEveryMs: 10_800_000 })))
   await advance(5000)
   await touch()
   expect(calls('POST /timer')).toHaveLength(0)

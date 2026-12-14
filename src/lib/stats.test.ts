@@ -16,7 +16,7 @@ const NOW = at(2026, 12, 13, 12)
 const HOUR = 3600
 const GOAL = 7200 // two hours, the default goal
 
-const idle: Timer = { active: false, paused: false, subjectId: null, startedAt: null, elapsedMs: 0, source: null, detail: null, idle: false }
+const idle: Timer = { active: false, paused: false, subjectId: null, startedAt: null, elapsedMs: 0, source: null, detail: null, idle: false, checkedMs: 0, checkEveryMs: 10_800_000 }
 
 let n = 0
 function session(subjectId: string, startTime: number, duration: number, over: Partial<Session> = {}): Session {

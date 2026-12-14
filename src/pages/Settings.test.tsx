@@ -23,7 +23,7 @@ const subjects: Subject[] = [
 const session = (id: string, subjectId: string, startTime: number, duration: number): Session =>
   ({ id, subjectId, startTime, endTime: startTime + duration * 1000, duration, source: null })
 const sessions: Session[] = [session('a', 's1', at(2, 10), 3600), session('b', 's1', at(8, 10), 1500), session('c', 's3', at(3, 9), 600)]
-const idle: Timer = { active: false, paused: false, subjectId: null, startedAt: null, elapsedMs: 0, source: null, detail: null, idle: false }
+const idle: Timer = { active: false, paused: false, subjectId: null, startedAt: null, elapsedMs: 0, source: null, detail: null, idle: false, checkedMs: 0, checkEveryMs: 10_800_000 }
 const SETTINGS: Settings = { dailyGoalMins: 120, appearance: 'light', autoPauseMins: 10, promptEnabled: true, promptAfterMins: 2, longSessionHours: 3 }
 const baseUser: User = {
   id: 'u1', username: 'sam.k', displayName: 'Sam Kerr', email: 'sam@example.com', role: 'user', status: 'approved',
@@ -245,45 +245,25 @@ test('auto-pause steps through Off, 5, 10, 15, 20, 30, 45 and 60 minutes', async
   expect(button('Pause later')!.disabled).toBe(true)
 })
 
-test('Check long sessions steps through Off, 2, 3, 4 and 6 hours, and says what it does under the section', async () => {
+test('Check long sessions steps through 1, 2, 3 and 4 hours (no Off), and says what it does under the section', async () => {
   await open()
   expect(qa('.settings-foot', section('Auto-pause')!).map((p) => p.textContent).at(-1)).toBe(
-    'When a timer has run this long, Tidal asks whether you’re still studying.',
+    'When a timer has run this long with no typing, clicking or scrolling in Tidal, Notes or GetFlashed, Tidal asks whether you’re still studying. Until you answer, the time after that doesn’t count towards your islands.',
   )
   expect(detail('Check long sessions')).toBe('3 h')
   await click(button('Check later')!)
   expect(sent('/settings')).toEqual([{ method: 'PATCH', body: { longSessionHours: 4 } }])
   expect(detail('Check long sessions')).toBe('4 h')
-  await click(button('Check later')!)
-  expect(sent('/settings')[1].body).toEqual({ longSessionHours: 6 })
   expect(button('Check later')!.disabled).toBe(true)
+  await click(button('Check sooner')!)
+  await click(button('Check sooner')!)
+  expect(sent('/settings').slice(1).map((c) => c.body)).toEqual([{ longSessionHours: 3 }, { longSessionHours: 2 }])
   await closePage()
   await open({ settings: { ...SETTINGS, longSessionHours: 2 } })
   expect(detail('Check long sessions')).toBe('2 h')
   await click(button('Check sooner')!)
-  expect(sent('/settings')).toEqual([{ method: 'PATCH', body: { longSessionHours: 0 } }])
-  expect(detail('Check long sessions')).toBe('Off')
-  expect(button('Check sooner')!.disabled).toBe(true)
-})
-
-test('Check long sessions steps through Off, 2, 3, 4 and 6 hours, and says what it does under the section', async () => {
-  await open()
-  expect(qa('.settings-foot', section('Auto-pause')!).map((p) => p.textContent).at(-1)).toBe(
-    'When a timer has run this long, Tidal asks whether you’re still studying.',
-  )
-  expect(detail('Check long sessions')).toBe('3 h')
-  await click(button('Check later')!)
-  expect(sent('/settings')).toEqual([{ method: 'PATCH', body: { longSessionHours: 4 } }])
-  expect(detail('Check long sessions')).toBe('4 h')
-  await click(button('Check later')!)
-  expect(sent('/settings')[1].body).toEqual({ longSessionHours: 6 })
-  expect(button('Check later')!.disabled).toBe(true)
-  await closePage()
-  await open({ settings: { ...SETTINGS, longSessionHours: 2 } })
-  expect(detail('Check long sessions')).toBe('2 h')
-  await click(button('Check sooner')!)
-  expect(sent('/settings')).toEqual([{ method: 'PATCH', body: { longSessionHours: 0 } }])
-  expect(detail('Check long sessions')).toBe('Off')
+  expect(sent('/settings')).toEqual([{ method: 'PATCH', body: { longSessionHours: 1 } }])
+  expect(detail('Check long sessions')).toBe('1 h')
   expect(button('Check sooner')!.disabled).toBe(true)
 })
 

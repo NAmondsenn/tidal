@@ -7,7 +7,7 @@
 import table from '../../shared/islands.json'
 import { dayKey, fmtShort } from './dates'
 import { liveSecs } from './stats'
-import type { Journey, StudyState } from './types'
+import type { Journey, StudyState, Timer } from './types'
 
 export interface IslandFeature {
   id: string
@@ -29,8 +29,6 @@ export interface Island {
 
 /** The ten islands, in order, from shared/islands.json (the server reads the same file). */
 export const ISLANDS: readonly Island[] = table.islands
-/** The most minutes one timer session counts, from the day the journey starts. */
-export const CAP_MINS: number = table.capMins
 
 // The Grand Isle never finishes; its drawing fills over its first this-many upgrades and then stays full (as on the server).
 const GRAND_FILL = 40
@@ -65,16 +63,22 @@ export function placeAt(progressSecs: number): Placement {
 }
 
 /**
- * The seconds the running timer adds to the journey as of `now`: all it has counted (the server's counted study leaves a running
- * timer out), at most CAP_MINS when it started on or after the journey's start (the server's rule for a session), and nothing for a
- * timer that is not running or does not count (a timer is never 'manual', but the same rule is kept).
+ * The most the running timer has counted by the time its elapsed time reaches `elapsedSecs`: up to its checked point plus the
+ * check interval (both from the server, in ms), the same figure the server saves with the session when it stops.
  */
-function timerSecs(journey: Journey, study: StudyState, now: number): number {
+function limitSecs(timer: Timer): number {
+  return Math.round((timer.checkedMs + timer.checkEveryMs) / 1000)
+}
+
+/**
+ * The seconds the running timer adds to the journey as of `now`: all it has counted (the server's counted study leaves a running
+ * timer out), up to its checked point plus the check interval, and nothing for a timer that is not running or does not count
+ * (a timer is never 'manual', but the same rule is kept).
+ */
+function timerSecs(study: StudyState, now: number): number {
   const { timer } = study
-  if (!timer.active || timer.source === 'manual') return 0
-  const secs = liveSecs(study, now)
-  const started = timer.startedAt ?? now
-  return started >= journey.start ? Math.min(secs, CAP_MINS * 60) : secs
+  if (!timerCounts(study)) return 0
+  return Math.min(liveSecs(study, now), limitSecs(timer))
 }
 
 /**
@@ -83,7 +87,7 @@ function timerSecs(journey: Journey, study: StudyState, now: number): number {
  * shows in `island`; see justFinished). The journey given is not changed.
  */
 export function liveJourney(journey: Journey, study: StudyState, now: number): Journey {
-  const live = timerSecs(journey, study, now)
+  const live = timerSecs(study, now)
   if (live <= 0) return journey
   const countedSecs = journey.countedSecs + live
   const { island, upgrades, upgradesTotal, nextInSecs } = placeAt(countedSecs + journey.boostSecs)
@@ -160,11 +164,9 @@ export function timerCounts(study: StudyState): boolean {
 }
 
 /**
- * Whether the running timer still adds to the journey as of `now`: it counts (timerCounts) and has not passed the cap of
- * CAP_MINS, which holds only for a timer started at or after the journey's start (as in timerSecs).
+ * Whether the running timer still adds to the journey as of `now`: it counts (timerCounts) and has not run past its checked
+ * point plus the check interval. Past that, its time counts again only once the person says they are still studying (confirm).
  */
 export function timerCountsNow(study: StudyState, now: number): boolean {
-  if (!timerCounts(study)) return false
-  const started = study.timer.startedAt ?? now
-  return started < study.journey.start || liveSecs(study, now) <= CAP_MINS * 60
+  return timerCounts(study) && liveSecs(study, now) <= limitSecs(study.timer)
 }

@@ -230,8 +230,11 @@ export async function markJourneySeen(): Promise<void> {
   await mutate('POST', '/journey/seen')
 }
 
-/** Start (on `subjectId`, else the chosen subject), pause, resume or stop the timer. */
-export async function timer(action: 'start' | 'pause' | 'resume' | 'stop', subjectId?: string): Promise<void> {
+/**
+ * Start (on `subjectId`, else the chosen subject), pause, resume or stop the timer, or confirm it: "I'm still studying", which
+ * moves the timer's checked point up to now so the time since it counts towards the islands again.
+ */
+export async function timer(action: 'start' | 'pause' | 'resume' | 'stop' | 'confirm', subjectId?: string): Promise<void> {
   if (action === 'start') {
     const id = subjectId ?? state.selectedSubjectId
     if (!id) return

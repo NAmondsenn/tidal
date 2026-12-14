@@ -36,7 +36,7 @@ const sessions: Session[] = [
   session('j', 'gone', at(9, 12), 600),
 ]
 // Total 43,800s (12h 10m) over six days and three weeks. s1 33,300 · s2 9,000 · s3 900 · gone 600.
-const idle: Timer = { active: false, paused: false, subjectId: null, startedAt: null, elapsedMs: 0, source: null, detail: null, idle: false }
+const idle: Timer = { active: false, paused: false, subjectId: null, startedAt: null, elapsedMs: 0, source: null, detail: null, idle: false, checkedMs: 0, checkEveryMs: 10_800_000 }
 
 const me: User = {
   id: 'u1', username: 'sam.k', displayName: 'Sam Kerr', email: null, role: 'user', status: 'approved',

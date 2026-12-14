@@ -26,12 +26,12 @@ const study = (over: Partial<StudyState> = {}): StudyState => ({
   subjects: [{ id: 's1', name: 'CSC2031', color: '#34c759' }],
   exams: [],
   sessions: [],
-  timer: { active: false, paused: false, subjectId: null, startedAt: null, elapsedMs: 0, source: null, detail: null, idle: false },
+  timer: { active: false, paused: false, subjectId: null, startedAt: null, elapsedMs: 0, source: null, detail: null, idle: false, checkedMs: 0, checkEveryMs: 10_800_000 },
   settings: { dailyGoalMins: 120, appearance: 'dark', autoPauseMins: 5, promptEnabled: false, promptAfterMins: 20, longSessionHours: 3 },
   ...over,
 })
 const runningTimer = (paused = false, elapsedMs = 75_000) => ({
-  active: true, paused, subjectId: 's1', startedAt: 1, elapsedMs, source: null, detail: null, idle: false,
+  active: true, paused, subjectId: 's1', startedAt: 1, elapsedMs, source: null, detail: null, idle: false, checkedMs: 0, checkEveryMs: 10_800_000,
 })
 
 let me: User

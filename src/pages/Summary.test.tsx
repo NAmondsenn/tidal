@@ -49,7 +49,7 @@ const exams: Exam[] = [
   exam('Fourth', { at: at(20, 9) }),
   exam('Sixth', { at: at(30, 9) }),
 ]
-const idle: Timer = { active: false, paused: false, subjectId: null, startedAt: null, elapsedMs: 0, source: null, detail: null, idle: false }
+const idle: Timer = { active: false, paused: false, subjectId: null, startedAt: null, elapsedMs: 0, source: null, detail: null, idle: false, checkedMs: 0, checkEveryMs: 10_800_000 }
 
 const me: User = {
   id: 'u1', username: 'sam.k', displayName: 'Sam Kerr', email: null, role: 'user', status: 'approved',
@@ -73,11 +73,16 @@ fetchMock.mockImplementation(async (url: string, init: RequestInit) => {
   if (url === '/api/timer') {
     const body = JSON.parse(init.body as string) as { action: string; subjectId?: string }
     const t = server.timer as Timer & { from: number }
-    if (body.action === 'activity') return reply(200, server)
+    if (body.action === 'activity') {
+      // The reply carries the timer as it stands now, as the server's does (a stale one would send the clock back).
+      if (t.active) server = { ...server, timer: { ...t, elapsedMs: elapsed(t, now), from: now } as Timer }
+      return reply(200, server)
+    }
     if (body.action === 'start') server.timer = { ...idle, active: true, subjectId: body.subjectId!, startedAt: now, from: now } as Timer
     if (body.action === 'pause') server.timer = { ...t, paused: true, elapsedMs: elapsed(t, now) }
     if (body.action === 'resume') server.timer = { ...t, paused: false, from: now } as Timer
     if (body.action === 'stop') server.timer = idle
+    if (body.action === 'confirm') server.timer = { ...t, elapsedMs: elapsed(t, now), checkedMs: elapsed(t, now), from: now } as Timer
     server = { ...server, rev: server.rev + 1 }
     return reply(200, server)
   }
@@ -247,21 +252,35 @@ test("Today names the island boost once today has earned it, and says the boost 
   expect(q('.today-card .today-status')?.textContent).toBe('The boost needs timer time')
 })
 
-test('a running timer counts towards the island until it passes the 240-minute cap, then says it is studying; one started before the journey has no cap', async () => {
-  const ran = (239 * 60 + 30) * 1000
+test('a running timer counts towards the island up to its limit, then says it is not counting; its button confirms, and the time counts again', async () => {
+  const ran = (179 * 60 + 30) * 1000 // the limit is 3 h of an unconfirmed timer
   await open({ journey: FROST, timer: { ...idle, active: true, subjectId: 's1', startedAt: NOW - ran, elapsedMs: ran, from: NOW } as Timer })
   expect(q('.timer-note')?.textContent).toBe('Counts towards Frost Isle')
+  expect(button('I’m still studying')).toBeUndefined()
   await advance(30_000)
   expect(q('.timer-note')?.textContent).toBe('Counts towards Frost Isle')
   await advance(1000)
-  expect(q('.timer-note')?.textContent).toBe('Studying')
-  // From Notes, past the cap: the plain status with where it runs.
-  const long = 300 * 60_000
-  await reopen({ journey: FROST, timer: { ...idle, active: true, subjectId: 's1', startedAt: NOW - long, elapsedMs: long, from: NOW, source: 'notes' } as Timer })
-  expect(q('.timer-note')?.textContent).toBe('Studying · in Notes')
-  // Started before the journey began: it all counts, so it still counts towards the island.
-  await reopen({ journey: { ...FROST, start: NOW - 60 * 60_000 }, timer: { ...idle, active: true, subjectId: 's1', startedAt: NOW - long, elapsedMs: long, from: NOW } as Timer })
+  expect(q('.timer-note')?.textContent).toBe('Not counting: are you still studying?')
+  // The question sheet opens over the page as well; closing it with Escape confirms nothing, so the card still asks.
+  await act(async () => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })))
+  expect(timerBodies()).toEqual([])
+  expect(q('.timer-note')?.textContent).toBe('Not counting: are you still studying?')
+  await click(button('I’m still studying')!)
+  await settle()
+  expect(timerBodies()).toEqual([{ action: 'confirm' }])
   expect(q('.timer-note')?.textContent).toBe('Counts towards Frost Isle')
+  expect(button('I’m still studying')).toBeUndefined()
+})
+
+test('past its limit a timer from Notes says it is not counting too, and a timer whose checked point is close behind still counts', async () => {
+  const long = 300 * 60_000
+  await open({ journey: FROST, timer: { ...idle, active: true, subjectId: 's1', startedAt: NOW - long, elapsedMs: long, from: NOW, source: 'notes' } as Timer })
+  expect(q('.timer-note')?.textContent).toBe('Not counting: are you still studying?')
+  expect(button('I’m still studying')).toBeDefined()
+  // Steady typing in Notes keeps the checked point up: five hours in, checked a minute ago, it all counts.
+  await reopen({ journey: FROST, timer: { ...idle, active: true, subjectId: 's1', startedAt: NOW - long, elapsedMs: long, from: NOW, source: 'notes', checkedMs: long - 60_000 } as Timer })
+  expect(q('.timer-note')?.textContent).toBe('Counts towards Frost Isle · in Notes')
+  expect(button('I’m still studying')).toBeUndefined()
 })
 
 /* ---------- The timer ---------- */

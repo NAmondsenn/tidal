@@ -1,6 +1,6 @@
 import { useState, type CSSProperties } from 'react'
 import { fmtClock } from '../lib/dates'
-import { timerCountsNow } from '../lib/journey'
+import { timerCounts, timerCountsNow } from '../lib/journey'
 import { elapsedSecs, selectSubject, timer as timerAction, useApp } from '../lib/store'
 import { Card } from './Card'
 import { usePhone } from './usePhone'
@@ -21,16 +21,18 @@ export function TimerCard({ now, onAddSession, island }: { now: number; onAddSes
   const t = study.timer
   const kept = study.subjects.filter((s) => !s.deletedAt)
 
-  // Where the time goes (boards summaryC and p1): idle with a subject chosen, and running while the timer still counts; past
-  // the 240-minute cap it says it is studying, as before the islands.
+  // Where the time goes (boards summaryC and p1): idle with a subject chosen, and running while the timer still counts. Past
+  // its checked point plus the check interval the time stops counting, and the card says so until the person confirms.
   const counts = `Counts towards ${island}`
+  const notCounting = t.active && timerCounts(study) && !timerCountsNow(study, now)
   const running = island && timerCountsNow(study, now) ? counts : 'Studying'
   const note = !t.active
     ? island && selectedSubjectId ? counts : ''
+    : notCounting ? 'Not counting: are you still studying?'
     : t.idle ? 'Paused · no activity' : [t.paused ? 'Paused' : running, SOURCES[t.source ?? '']].filter(Boolean).join(' · ')
   const next = !t.active ? 'start' : t.paused ? 'resume' : 'pause'
 
-  const run = async (action: 'start' | 'pause' | 'resume' | 'stop') => {
+  const run = async (action: 'start' | 'pause' | 'resume' | 'stop' | 'confirm') => {
     setBusy(true)
     try {
       await timerAction(action)
@@ -46,6 +48,11 @@ export function TimerCard({ now, onAddSession, island }: { now: number; onAddSes
         <span className="timer-note">{note}</span>
       </div>
       <div className={t.active && t.paused ? 'timer-digits paused' : 'timer-digits'}>{fmtClock(elapsedSecs(now))}</div>
+      {notCounting && (
+        <button type="button" className="timer-confirm" disabled={busy} onClick={() => void run('confirm')}>
+          I’m still studying
+        </button>
+      )}
       {kept.length > 0 ? (
         <div className="chips">
           {kept.map((s) => {

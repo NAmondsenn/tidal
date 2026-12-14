@@ -1,11 +1,13 @@
 // @vitest-environment node
 // (The server reads shared/islands.json with fs and a file URL, which jsdom's URL does not allow; this file needs no DOM.)
 import { describe, expect, test } from 'vitest'
-import { ISLANDS, boostLine, justFinished, liveJourney, placeAt } from './journey'
+import { ISLANDS, boostLine, justFinished, liveJourney, placeAt, timerCountsNow } from './journey'
 import type { Journey, StudyState, Timer } from './types'
 // The server's own placement: the page's must agree with it for the same progress. (Plain JS, so it has no types.)
 // @ts-expect-error the server is not typed
 import { placement } from '../../server/journey.mjs'
+// @ts-expect-error the server is not typed
+import { addSubject, emptyState, publicState, timerAction } from '../../server/study.mjs'
 
 const HOUR = 3600
 const at = (y: number, m: number, d: number, h = 0, min = 0) => new Date(y, m - 1, d, h, min).getTime()
@@ -13,7 +15,7 @@ const at = (y: number, m: number, d: number, h = 0, min = 0) => new Date(y, m - 
 const NOW = at(2026, 12, 13, 12)
 const START = at(2026, 11, 13)
 
-const idle: Timer = { active: false, paused: false, subjectId: null, startedAt: null, elapsedMs: 0, source: null, detail: null, idle: false }
+const idle: Timer = { active: false, paused: false, subjectId: null, startedAt: null, elapsedMs: 0, source: null, detail: null, idle: false, checkedMs: 0, checkEveryMs: 3 * HOUR * 1000 }
 
 /** A journey placed by the server's own rules at `progress` seconds (boosts are `boostSecs` of it). */
 function journeyAt(progress: number, over: Partial<Journey> = {}, boostSecs = 0): Journey {
@@ -43,7 +45,7 @@ function study(journey: Journey, timer: Partial<Timer> = {}, receivedAt = NOW): 
     exams: [],
     sessions: [],
     timer: { ...idle, active: true, subjectId: 'maths', startedAt: NOW - 60_000, elapsedMs: 60_000, ...timer },
-    settings: { dailyGoalMins: 120, appearance: 'auto', autoPauseMins: 0, promptEnabled: false, promptAfterMins: 0, longSessionHours: 0 },
+    settings: { dailyGoalMins: 120, appearance: 'auto', autoPauseMins: 0, promptEnabled: false, promptAfterMins: 0, longSessionHours: 3 },
     journey,
     receivedAt,
   }
@@ -178,30 +180,95 @@ describe('liveJourney', () => {
     }
   })
 
-  describe('the cap', () => {
-    test('stops live growth at 240 minutes for a timer started after the journey began', () => {
-      const j = journeyAt(5 * HOUR)
-      const s = study(j, { startedAt: NOW - 3 * HOUR * 1000, elapsedMs: 3 * HOUR * 1000 })
-      const four = liveJourney(j, s, NOW + HOUR * 1000) // 4 h exactly
-      const five = liveJourney(j, s, NOW + 2 * HOUR * 1000) // 5 h
-      const ten = liveJourney(j, s, NOW + 7 * HOUR * 1000)
-      expect(four.countedSecs).toBe(j.countedSecs + 240 * 60)
-      expect(five.countedSecs).toBe(four.countedSecs)
-      expect(ten.countedSecs).toBe(four.countedSecs)
-      expect(ten.nextInSecs).toBe(four.nextInSecs)
-      expect(ten.upgrades).toBe(four.upgrades)
+  describe('the limit (the checked point plus the check interval)', () => {
+    // The timer has run 2 h as of the reply; nothing is confirmed, and the interval is 3 h, so it counts up to 3 h.
+    const running = (over: Partial<Timer> = {}) => study(journeyAt(5 * HOUR), { startedAt: NOW - 2 * HOUR * 1000, elapsedMs: 2 * HOUR * 1000, ...over })
+
+    test('stops live growth at the limit', () => {
+      const s = running()
+      const three = liveJourney(s.journey, s, NOW + HOUR * 1000) // 3 h exactly
+      const five = liveJourney(s.journey, s, NOW + 3 * HOUR * 1000)
+      const ten = liveJourney(s.journey, s, NOW + 8 * HOUR * 1000)
+      expect(three.countedSecs).toBe(s.journey.countedSecs + 3 * HOUR)
+      expect(five.countedSecs).toBe(three.countedSecs)
+      expect(ten.countedSecs).toBe(three.countedSecs)
+      expect(ten.nextInSecs).toBe(three.nextInSecs)
+      expect(ten.upgrades).toBe(three.upgrades)
     })
 
-    test('does not stop a timer that started before the journey began (history counts in full)', () => {
-      const j = journeyAt(5 * HOUR, { start: NOW + 1000 })
-      const s = study(j, { startedAt: NOW - 6 * HOUR * 1000, elapsedMs: 6 * HOUR * 1000 })
-      expect(liveJourney(j, s, NOW).countedSecs).toBe(j.countedSecs + 6 * HOUR)
+    test('grows again once the person confirms (the server then sends a later checked point)', () => {
+      // Nine hours in and confirmed: the checked point is the elapsed time, so the next three hours count again.
+      const s = running({ startedAt: NOW - 9 * HOUR * 1000, elapsedMs: 9 * HOUR * 1000, checkedMs: 9 * HOUR * 1000 })
+      expect(liveJourney(s.journey, s, NOW).countedSecs).toBe(s.journey.countedSecs + 9 * HOUR)
+      expect(liveJourney(s.journey, s, NOW + 2 * HOUR * 1000).countedSecs).toBe(s.journey.countedSecs + 11 * HOUR)
+      expect(liveJourney(s.journey, s, NOW + 5 * HOUR * 1000).countedSecs).toBe(s.journey.countedSecs + 12 * HOUR)
     })
 
-    test('counts a timer that started exactly at the journey start under the cap', () => {
-      const j = journeyAt(5 * HOUR, { start: NOW - 6 * HOUR * 1000 })
-      const s = study(j, { startedAt: NOW - 6 * HOUR * 1000, elapsedMs: 6 * HOUR * 1000 })
-      expect(liveJourney(j, s, NOW).countedSecs).toBe(j.countedSecs + 240 * 60)
+    test('has no 240-minute cap any more: six hours of steady study count in full', () => {
+      // A timer in Notes with steady typing: the checked point stays close behind the elapsed time.
+      const s = running({ startedAt: NOW - 6 * HOUR * 1000, elapsedMs: 6 * HOUR * 1000, checkedMs: 6 * HOUR * 1000 - 60_000 })
+      expect(liveJourney(s.journey, s, NOW).countedSecs).toBe(s.journey.countedSecs + 6 * HOUR)
+    })
+
+    test('a timer that started before the journey began has the same limit', () => {
+      const s = running({ startedAt: NOW - 20 * HOUR * 1000, elapsedMs: 20 * HOUR * 1000 })
+      expect(liveJourney(s.journey, s, NOW).countedSecs).toBe(s.journey.countedSecs + 3 * HOUR)
+    })
+
+    test('a paused timer holds at what it counted, and keeps its checked point', () => {
+      const s = running({ paused: true, checkedMs: HOUR * 1000 })
+      expect(liveJourney(s.journey, s, NOW + 9 * HOUR * 1000).countedSecs).toBe(s.journey.countedSecs + 2 * HOUR)
+    })
+  })
+
+  describe('timerCountsNow', () => {
+    const running = (over: Partial<Timer> = {}) => study(journeyAt(5 * HOUR), { startedAt: NOW - 2 * HOUR * 1000, elapsedMs: 2 * HOUR * 1000, ...over })
+
+    test('is true up to the limit, and false past it', () => {
+      const s = running()
+      expect(timerCountsNow(s, NOW)).toBe(true)
+      expect(timerCountsNow(s, NOW + HOUR * 1000)).toBe(true)
+      expect(timerCountsNow(s, NOW + HOUR * 1000 + 1000)).toBe(false)
+    })
+
+    test('is true again after a confirm moves the checked point up', () => {
+      const s = running({ elapsedMs: 4 * HOUR * 1000, checkedMs: 4 * HOUR * 1000 })
+      expect(timerCountsNow(s, NOW)).toBe(true)
+    })
+
+    test('is false with no timer or a timer that never counts', () => {
+      expect(timerCountsNow(running({ active: false }), NOW)).toBe(false)
+      expect(timerCountsNow(running({ source: 'manual' }), NOW)).toBe(false)
+    })
+  })
+
+  describe('agreement with the server', () => {
+    // The server counts a timer only when it is stopped: min(its length, checked point + interval). The page's live figure for the
+    // running timer must be the figure the server then saves, at every elapsed time and checked point.
+    const T0 = at(2026, 12, 13, 1)
+    const counted = (checkedAtHours: number | null, elapsedHours: number) => {
+      const s = emptyState(T0 - 30 * 24 * HOUR * 1000)
+      addSubject(s, 'Maths', '#4ea3ff', T0)
+      timerAction(s, 'start', s.subjects[0].id, {}, T0)
+      if (checkedAtHours !== null) timerAction(s, 'confirm', null, {}, T0 + checkedAtHours * HOUR * 1000)
+      const now = T0 + elapsedHours * HOUR * 1000
+      const sent = publicState(s, now, { timeZone: 'Europe/London' })
+      const page = liveJourney(sent.journey, { ...sent, receivedAt: now } as StudyState, now).countedSecs - sent.journey.countedSecs
+      timerAction(s, 'stop', null, {}, now)
+      const saved = publicState(s, now, { timeZone: 'Europe/London' }).journey.countedSecs
+      return { page, saved }
+    }
+
+    test('an unanswered timer stops counting at the interval, and a confirm moves that on', () => {
+      for (const [checked, elapsed] of [[null, 1], [null, 3], [null, 9], [1, 4], [1, 5], [9, 9], [9, 11], [9, 20], [0, 6.5]] as const) {
+        const { page, saved } = counted(checked, elapsed)
+        expect(page, `checked ${checked} elapsed ${elapsed}`).toBe(saved)
+      }
+    })
+
+    test('a forgotten timer left 9 hours counts 3, and counts all 9 once confirmed at hour 9', () => {
+      expect(counted(null, 9).saved).toBe(3 * HOUR)
+      expect(counted(9, 9).saved).toBe(9 * HOUR)
     })
   })
 

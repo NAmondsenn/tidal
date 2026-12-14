@@ -14,7 +14,7 @@ const at = (d: number, h: number, m = 0) => new Date(2026, 11, d, h, m).getTime(
 const NOW = at(9, 14)
 const TEMPORARY = 'Zx9-temp-Qk3vLm2w'
 
-const idle: Timer = { active: false, paused: false, subjectId: null, startedAt: null, elapsedMs: 0, source: null, detail: null, idle: false }
+const idle: Timer = { active: false, paused: false, subjectId: null, startedAt: null, elapsedMs: 0, source: null, detail: null, idle: false, checkedMs: 0, checkEveryMs: 10_800_000 }
 const STUDY: StudyState = {
   rev: 1,
   journey: NEW_JOURNEY,

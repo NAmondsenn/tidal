@@ -1264,6 +1264,25 @@ body:has(.scrim) {
   color: var(--text-muted);
 }
 
+/* "I'm still studying", under the digits while the timer's time is not counting. */
+.timer-confirm {
+  align-self: center;
+  min-height: 44px;
+  padding: 0 20px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--raised);
+  color: var(--accent);
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.timer-confirm:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
 .chips {
   display: flex;
   flex-wrap: wrap;

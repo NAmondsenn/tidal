@@ -1773,7 +1773,8 @@ kbd {
      buttons side by side; the eyebrow and the line about upgrades are left out. */
   .island-card .island-picture,
   .island-card-waiting {
-    min-height: 236px;
+    min-height: 0;
+    aspect-ratio: 3 / 2;
   }
 
   .island-info {

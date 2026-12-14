@@ -147,3 +147,13 @@ export function boostLine(
 export function timerCounts(study: StudyState): boolean {
   return study.timer.active && study.timer.source !== 'manual'
 }
+
+/**
+ * Whether the running timer still adds to the journey as of `now`: it counts (timerCounts) and has not passed the cap of
+ * CAP_MINS, which holds only for a timer started at or after the journey's start (as in timerSecs).
+ */
+export function timerCountsNow(study: StudyState, now: number): boolean {
+  if (!timerCounts(study)) return false
+  const started = study.timer.startedAt ?? now
+  return started < study.journey.start || liveSecs(study, now) <= CAP_MINS * 60
+}

@@ -149,12 +149,17 @@ test('the journey strip: its title, how many islands are finished, and all ten d
   expect(draw).toHaveBeenCalledTimes(3)
 })
 
-test('a 360px phone: the card never asks for more than its width, the picture is 236px tall, and the strip scales to fit (Review Focus 4)', () => {
+test('a 360px phone: the card never asks for more than its width, the picture keeps a 3:2 shape, and the strip scales to fit (Review Focus 4)', () => {
   const rule = (sel: string, from = appCss) => from.match(new RegExp(`(?:^|\\n)\\s*${sel.replace(/[.*()]/g, '\\$&')} \\{([^}]*)\\}`))?.[1] ?? ''
   // The picture and the words take a column each only when both fit; a 300px column never overflows a narrower card.
   expect(rule('.island-card')).toContain('repeat(auto-fit, minmax(min(300px, 100%), 1fr))')
   expect(rule('.journey-picture svg')).toMatch(/width: 100%;[\s\S]*height: auto;/)
+  // On a phone the picture keeps the board's shape at every width (236px tall at 354px wide), not one fixed height that crops
+  // the island at wider phones.
   const phone = appCss.slice(appCss.indexOf('@media (max-width: 640px)'))
-  expect(rule('.island-card-waiting', phone)).toContain('min-height: 236px')
+  const picture = rule('.island-card-waiting', phone)
+  expect(picture).toContain('aspect-ratio: 3 / 2')
+  expect(picture).toContain('min-height: 0')
+  expect(picture).not.toMatch(/(?:^|[^-])height: \d/)
   expect(phone).toMatch(/\.island-count,\s*\.island-line \{\s*display: none;/)
 })

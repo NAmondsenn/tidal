@@ -208,8 +208,8 @@ test('the island card shows where the journey is; Open the map goes to the map a
   expect(card.querySelector('.island-next')?.textContent).toBe('next in 24 min')
   expect(card.querySelector('[role="img"]')?.getAttribute('aria-label')).toBe('Frost Isle, 20 of 50 upgrades')
   expect(q('.totals-card')?.textContent).toContain('3Islands finished')
-  // Idle, the timer says nothing about the island.
-  expect(q('.timer-note')?.textContent ?? '').toBe('')
+  // Idle with a subject chosen, the timer says where its time will go (boards summaryC and p1).
+  expect(q('.timer-note')?.textContent).toBe('Counts towards Frost Isle')
   await click(button('Replay journey')!)
   const push = vi.spyOn(window.history, 'pushState')
   await click(button('Open the map')!)
@@ -247,13 +247,30 @@ test("Today names the island boost once today has earned it, and says the boost 
   expect(q('.today-card .today-status')?.textContent).toBe('The boost needs timer time')
 })
 
+test('a running timer counts towards the island until it passes the 240-minute cap, then says it is studying; one started before the journey has no cap', async () => {
+  const ran = (239 * 60 + 30) * 1000
+  await open({ journey: FROST, timer: { ...idle, active: true, subjectId: 's1', startedAt: NOW - ran, elapsedMs: ran, from: NOW } as Timer })
+  expect(q('.timer-note')?.textContent).toBe('Counts towards Frost Isle')
+  await advance(30_000)
+  expect(q('.timer-note')?.textContent).toBe('Counts towards Frost Isle')
+  await advance(1000)
+  expect(q('.timer-note')?.textContent).toBe('Studying')
+  // From Notes, past the cap: the plain status with where it runs.
+  const long = 300 * 60_000
+  await reopen({ journey: FROST, timer: { ...idle, active: true, subjectId: 's1', startedAt: NOW - long, elapsedMs: long, from: NOW, source: 'notes' } as Timer })
+  expect(q('.timer-note')?.textContent).toBe('Studying · in Notes')
+  // Started before the journey began: it all counts, so it still counts towards the island.
+  await reopen({ journey: { ...FROST, start: NOW - 60 * 60_000 }, timer: { ...idle, active: true, subjectId: 's1', startedAt: NOW - long, elapsedMs: long, from: NOW } as Timer })
+  expect(q('.timer-note')?.textContent).toBe('Counts towards Frost Isle')
+})
+
 /* ---------- The timer ---------- */
 
 test('the timer card shows the subjects as chips, the first chosen, 00:00, End off and Start on, and the Space hint', async () => {
   await open()
   const card = q('.timer-card')!
   expect(card.querySelector('h3')?.textContent).toBe('Timer')
-  expect(card.querySelector('.timer-note')?.textContent ?? '').toBe('')
+  expect(card.querySelector('.timer-note')?.textContent).toBe('Counts towards Sandbar')
   expect(q('.timer-digits')?.textContent).toBe('00:00')
   const chips = qa('.timer-card .chip')
   expect(chips.map((c) => c.textContent?.trim())).toEqual(['CSC2031', 'CSC2032', 'Other Work'])
@@ -354,6 +371,8 @@ test('with no subjects the timer says how to add one, Start is off, the Subjects
   await open({ subjects: [], sessions: [] })
   expect(q('.timer-card')?.textContent).toContain('Add a subject in Settings to start tracking.')
   expect(qa('.timer-card .chip')).toHaveLength(0)
+  // With no subject chosen there is nothing to count yet, so no note.
+  expect(q('.timer-note')?.textContent ?? '').toBe('')
   expect(timerButton('Start').disabled).toBe(true)
   expect(q('.subjects-card')).toBeNull()
   await click(button('Add a session')!)

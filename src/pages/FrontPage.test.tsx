@@ -116,13 +116,13 @@ test('the front page never shows subjects, exams, the timer, stats, settings or 
   for (const word of ['Subjects', 'Exams', 'Timer', 'Stats', 'Settings', 'Review', 'Counts towards']) expect(text).not.toContain(word)
 })
 
-// The admin's journey as the preview sends it: Frost Isle, 20 of 50, three islands finished, subject sizes as numbers only.
-const { fraction: _f, ...placed } = placeAt((1560 + 606) * 60)
+// The admin's journey as the preview sends it: Frost Isle, 12 of 60, three islands finished, subject sizes as numbers only.
+const { fraction: _f, ...placed } = placeAt((1800 + 366) * 60)
 void _f
 const FROST: Journey = {
   ...NEW_JOURNEY,
   day: '2026-12-13',
-  countedSecs: (1560 + 606) * 60,
+  countedSecs: (1800 + 366) * 60,
   ...placed,
   finished: [0, 1, 2].map((island) => ({ island, at: NOON - 86_400_000, studySecs: 3600 })),
   boostsToday: { daily: true, weekly: false },
@@ -134,7 +134,7 @@ test("the admin's island card, the boost line, the islands finished and the jour
   await mount()
   const card = host.querySelector('.island-card')!
   expect(card.querySelector('h2')?.textContent).toBe('Frost Isle')
-  expect(card.querySelector('.island-upgrades')?.textContent).toBe('20 of 50 upgrades')
+  expect(card.querySelector('.island-upgrades')?.textContent).toBe('12 of 60 upgrades')
   expect(card.querySelector('.island-next')?.textContent).toBe('next in 24 min')
   expect([...card.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['View the map'])
   expect(host.querySelector('.today-card .today-status')?.textContent).toBe('+15 min island boost')

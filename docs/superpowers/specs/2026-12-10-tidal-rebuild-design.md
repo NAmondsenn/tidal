@@ -59,18 +59,20 @@ Ten islands, built one after another. Each finished island stays; the last never
 
 | # | Island | Theme and colours | Study to finish | One upgrade | Upgrades | Unlocks at (total) |
 |---|---|---|---|---|---|---|
-| 1 | Sandbar | gold sand, turquoise water, lighthouse, beach | 3 h | 10 min | 18 | 0 h |
-| 2 | Jungle Falls | deep greens, rock plateau, waterfall, river | 8 h | 15 min | 32 | 3 h |
-| 3 | Pharaoh's Sands | orange and gold desert, pyramid, sphinx, the Nile | 15 h | 20 min | 45 | 11 h |
-| 4 | Frost Isle | snow and ice, frozen lake, cabin, igloos, penguins | 25 h | 30 min | 50 | 26 h |
-| 5 | Candy Isle | light pink, candy castle, chocolate river and fall | 36 h | 45 min | 48 | 51 h |
-| 6 | Volcano Isle | black rock, lava rivers, smoke | 45 h | 60 min | 45 | 87 h |
-| 7 | Mushroom Grove | teal glowing moss, giant and glowing mushrooms | 55 h | 75 min | 44 | 132 h |
-| 8 | Aether Isle | purple, portal, crystals, floating islands | 66 h | 90 min | 44 | 187 h |
-| 9 | Shadow Isle | near-black purple, haunted castle, graves, lanterns | 76 h | 120 min | 38 | 253 h |
-| 10 | The Grand Isle | white marble and gold, palace, pools, marina | never | 120 min | endless | 329 h |
+| 1 | Sandbar | gold sand, turquoise water, lighthouse, beach | 10 h | 10 min | 60 | 0 h |
+| 2 | Jungle Falls | deep greens, rock plateau, waterfall, river | 10 h | 15 min | 40 | 10 h |
+| 3 | Pharaoh's Sands | orange and gold desert, pyramid, sphinx, the Nile | 10 h | 20 min | 30 | 20 h |
+| 4 | Frost Isle | snow and ice, frozen lake, cabin, igloos, penguins | 30 h | 30 min | 60 | 30 h |
+| 5 | Candy Isle | light pink, candy castle, chocolate river and fall | 30 h | 45 min | 40 | 60 h |
+| 6 | Volcano Isle | black rock, lava rivers, smoke | 50 h | 60 min | 50 | 90 h |
+| 7 | Mushroom Grove | teal glowing moss, giant and glowing mushrooms | 50 h | 75 min | 40 | 140 h |
+| 8 | Aether Isle | purple, portal, crystals, floating islands | 70 h | 105 min | 40 | 190 h |
+| 9 | Shadow Isle | near-black purple, haunted castle, graves, lanterns | 70 h | 120 min | 35 | 260 h |
+| 10 | The Grand Isle | white marble and gold, palace, pools, marina | never | 120 min | endless | 330 h |
 
-On 9 Dec Nathaniel had 36.1 h: islands 1 to 3 finished and Frost Isle at 20 of 50 upgrades.
+Changed 14 Dec (his ask): unlocks rounded up to tens; upgrade sizes kept where they divide evenly (Aether Isle 105 min).
+
+On 9 Dec Nathaniel had 36.1 h: islands 1 to 3 finished and Frost Isle at 12 of 60 upgrades.
 
 ### 5.2 How progress counts
 

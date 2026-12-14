@@ -35,10 +35,10 @@ function journeyAt(progress: number, over: Partial<Journey> = {}): Journey {
   const finished = Array.from({ length: placed.island }, (_, island) => ({ island, at: at(1 + island, 9), studySecs: (island + 2.5) * 3600 }))
   return { ...NEW_JOURNEY, day: '2026-12-09', countedSecs: progress, ...placed, finished, ...over }
 }
-const SANDBAR_END = 180 * 60 // 18 upgrades of 10 minutes
+const SANDBAR_END = 600 * 60 // 60 upgrades of 10 minutes
 let who: User = me
 const JUNGLE = journeyAt(SANDBAR_END + 60)
-const FROST = journeyAt((1560 + 606) * 60)
+const FROST = journeyAt((1800 + 366) * 60)
 
 /* ---------- A pretend server ---------- */
 
@@ -218,7 +218,7 @@ test('progress that goes back never celebrates, and rising to an island that was
 
 test('a crossing that came by an edit upwards while the page was open celebrates the island it finished, once', async () => {
   await open({ journey: JUNGLE })
-  serverNow({ journey: journeyAt((11 * 60 + 60) * 60) }) // forward to Pharaoh's Sands: Jungle Falls finished
+  serverNow({ journey: journeyAt((20 * 60 + 60) * 60) }) // forward to Pharaoh's Sands: Jungle Falls finished
   await advance(5000)
   expect(q('.moment h2')?.textContent).toBe("Jungle Falls finished. Next: Pharaoh's Sands.")
 })
@@ -312,7 +312,7 @@ test('the first time, with islands finished, each island comes in turn from the 
   expect(title()).toBe("Pharaoh's Sands")
   await advance(1500)
   expect(title()).toBe('Frost Isle')
-  expect(q('.moment')!.textContent).toContain('20 of 50 upgrades')
+  expect(q('.moment')!.textContent).toContain('12 of 60 upgrades')
   // One dot for each frame played (Sandbar to Frost Isle is four), the last one the current.
   expect(document.querySelectorAll('.moment-dots li')).toHaveLength(4)
   expect(document.querySelectorAll('.moment-dots li.is-done')).toHaveLength(3)
@@ -409,7 +409,7 @@ test('reduced motion: the walkthrough shows its last frame and its text at once,
   await open({ journey: { ...FROST, seenAt: null } })
   expect(title()).toBe('Frost Isle')
   expect(q('.moment')!.classList.contains('is-still')).toBe(true)
-  expect(q('.moment')!.textContent).toContain('20 of 50 upgrades')
+  expect(q('.moment')!.textContent).toContain('12 of 60 upgrades')
   expect(scenes.islandFrame).toHaveBeenCalledTimes(1)
   await advance(20_000)
   expect(dialog()).not.toBeNull()

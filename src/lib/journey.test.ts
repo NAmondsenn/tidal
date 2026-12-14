@@ -60,8 +60,8 @@ describe('the island table', () => {
 
 describe('placeAt', () => {
   const progressValues = [
-    -50, 0, 1, 599, 600, 601, 10_799, 10_800, 10_801, 36.1 * HOUR, 11 * HOUR, 26 * HOUR - 1, 26 * HOUR, 51 * HOUR + 7, 87 * HOUR,
-    131 * HOUR, 253 * HOUR - 1, 253 * HOUR, 329 * HOUR, 329 * HOUR + 40 * 120 * 60 + 999, 1000 * HOUR,
+    -50, 0, 1, 599, 600, 601, 35_999, 36_000, 36_001, 36.1 * HOUR, 21 * HOUR, 30 * HOUR - 1, 30 * HOUR, 60 * HOUR + 7, 90 * HOUR,
+    139 * HOUR, 260 * HOUR - 1, 260 * HOUR, 330 * HOUR, 330 * HOUR + 40 * 120 * 60 + 999, 1000 * HOUR,
   ]
 
   test('agrees with the server for twenty-odd progress values, boundaries included', () => {
@@ -77,15 +77,15 @@ describe('placeAt', () => {
     }
   })
 
-  test('puts 36.1 hours on Frost Isle at 20 of 50', () => {
+  test('puts 36.1 hours on Frost Isle at 12 of 60', () => {
     const p = placeAt(36.1 * HOUR)
     expect(ISLANDS[p.island].name).toBe('Frost Isle')
-    expect(p.upgrades).toBe(20)
-    expect(p.upgradesTotal).toBe(50)
+    expect(p.upgrades).toBe(12)
+    expect(p.upgradesTotal).toBe(60)
   })
 
   test('fills the Grand Isle over its first 40 upgrades and keeps it full', () => {
-    const base = 329 * HOUR
+    const base = 330 * HOUR
     expect(placeAt(base + 20 * 7200).fraction).toBe(0.5)
     expect(placeAt(base + 40 * 7200).fraction).toBe(1)
     expect(placeAt(base + 90 * 7200).fraction).toBe(1)
@@ -104,7 +104,7 @@ describe('liveJourney', () => {
   })
 
   test('counts the whole elapsed time of the timer, not only the time since the reply', () => {
-    const j = journeyAt(5 * HOUR) // Jungle Falls: 15 minute upgrades from 3 h
+    const j = journeyAt(15 * HOUR) // Jungle Falls: 15 minute upgrades from 10 h
     const s = study(j, { elapsedMs: 10 * 60_000, startedAt: NOW - 10 * 60_000 })
     const out = liveJourney(j, s, NOW + 60_000) // 11 minutes in
     expect(out.countedSecs).toBe(j.countedSecs + 11 * 60)
@@ -122,7 +122,7 @@ describe('liveJourney', () => {
   })
 
   test('crossing an upgrade adds one and restarts the countdown', () => {
-    const j = journeyAt(5 * HOUR + 14 * 60) // 14 minutes into a 15 minute upgrade
+    const j = journeyAt(15 * HOUR + 14 * 60) // 14 minutes into a 15 minute upgrade
     const s = study(j, { elapsedMs: 0, startedAt: NOW })
     const before = liveJourney(j, s, NOW + 30_000)
     const after = liveJourney(j, s, NOW + 90_000)
@@ -132,7 +132,7 @@ describe('liveJourney', () => {
   })
 
   test('crossing an island moves it on', () => {
-    const j = journeyAt(11 * HOUR - 60) // a minute short of Pharaoh's Sands
+    const j = journeyAt(20 * HOUR - 60) // a minute short of Pharaoh's Sands
     const s = study(j, { elapsedMs: 0, startedAt: NOW })
     const out = liveJourney(j, s, NOW + 120_000)
     expect(ISLANDS[j.island].name).toBe('Jungle Falls')
@@ -232,8 +232,8 @@ describe('justFinished', () => {
   })
 
   test('names the island finished when the next journey is on a later one', () => {
-    const prev = journeyAt(11 * HOUR - 60)
-    const next = journeyAt(11 * HOUR + 60)
+    const prev = journeyAt(20 * HOUR - 60)
+    const next = journeyAt(20 * HOUR + 60)
     expect(ISLANDS[justFinished(prev, next)!].name).toBe('Jungle Falls')
   })
 
@@ -246,10 +246,10 @@ describe('justFinished', () => {
   })
 
   test('is null once the live journey and the server catch up on the same island', () => {
-    const server = journeyAt(11 * HOUR - 60)
+    const server = journeyAt(20 * HOUR - 60)
     const s = study(server, { elapsedMs: 0, startedAt: NOW })
     const live = liveJourney(server, s, NOW + 120_000)
-    const reply = journeyAt(11 * HOUR + 120) // the session saved
+    const reply = journeyAt(20 * HOUR + 120) // the session saved
     expect(justFinished(server, live)).toBe(1) // Jungle Falls, finished mid-session
     expect(justFinished(live, reply)).toBeNull()
   })

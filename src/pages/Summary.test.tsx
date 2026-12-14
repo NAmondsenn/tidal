@@ -189,8 +189,8 @@ function journeyAt(progress: number, over: Partial<Journey> = {}): Journey {
   const finished = Array.from({ length: placed.island }, (_, island) => ({ island, at: at(1, 9), studySecs: 3600 }))
   return { ...NEW_JOURNEY, day: '2026-12-09', countedSecs: progress, ...placed, finished, ...over }
 }
-// His account on switch-over day: Frost Isle, 20 of 50, next in 24 min.
-const FROST = journeyAt((1560 + 606) * 60)
+// His account on switch-over day: Frost Isle, 12 of 60, next in 24 min.
+const FROST = journeyAt((1800 + 366) * 60)
 
 async function reopen(state: Partial<StudyState>) {
   await act(async () => root.unmount())
@@ -204,9 +204,9 @@ test('the island card shows where the journey is; Open the map goes to the map a
   const card = q('.island-card')!
   expect(card.querySelector('h2')?.textContent).toBe('Frost Isle')
   expect(card.querySelector('.island-count')?.textContent).toBe('Island 4 of 10')
-  expect(card.querySelector('.island-upgrades')?.textContent).toBe('20 of 50 upgrades')
+  expect(card.querySelector('.island-upgrades')?.textContent).toBe('12 of 60 upgrades')
   expect(card.querySelector('.island-next')?.textContent).toBe('next in 24 min')
-  expect(card.querySelector('[role="img"]')?.getAttribute('aria-label')).toBe('Frost Isle, 20 of 50 upgrades')
+  expect(card.querySelector('[role="img"]')?.getAttribute('aria-label')).toBe('Frost Isle, 12 of 60 upgrades')
   expect(q('.totals-card')?.textContent).toContain('3Islands finished')
   // Idle with a subject chosen, the timer says where its time will go (boards summaryC and p1).
   expect(q('.timer-note')?.textContent).toBe('Counts towards Frost Isle')
@@ -225,10 +225,10 @@ test('a running timer moves "next in" and the upgrades live and says where it co
   expect(q('.timer-note')?.textContent).toBe('Counts towards Frost Isle')
   expect(q('.island-next')?.textContent).toBe('next in under a minute')
   await advance(5000)
-  expect(q('.island-upgrades')?.textContent).toBe('20 of 50 upgrades')
+  expect(q('.island-upgrades')?.textContent).toBe('12 of 60 upgrades')
   expect(draw).toHaveBeenCalledTimes(1)
   await advance(25_000)
-  expect(q('.island-upgrades')?.textContent).toBe('21 of 50 upgrades')
+  expect(q('.island-upgrades')?.textContent).toBe('13 of 60 upgrades')
   expect(q('.island-next')?.textContent).toBe('next in 30 min')
   expect(draw).toHaveBeenCalledTimes(2)
   await advance(60_000)

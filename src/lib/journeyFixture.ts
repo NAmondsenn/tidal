@@ -11,7 +11,7 @@ export const NEW_JOURNEY: Journey = {
   boostSecs: 0,
   island: 0,
   upgrades: 0,
-  upgradesTotal: 18,
+  upgradesTotal: 60,
   nextInSecs: 600,
   finished: [],
   boostsToday: { daily: false, weekly: false },

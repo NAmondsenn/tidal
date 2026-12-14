@@ -34,8 +34,8 @@ function journeyAt(progress: number, over: Partial<Journey> = {}): Journey {
   const finished = Array.from({ length: placed.island }, (_, island) => ({ island, at: at(1 + island, 9), studySecs: (island + 2.5) * 3600 }))
   return { ...NEW_JOURNEY, day: '2026-12-09', countedSecs: progress, ...placed, finished, ...over }
 }
-// His account on switch-over day: Frost Isle, 20 of 50.
-const FROST = journeyAt((1560 + 606) * 60)
+// His account on switch-over day: Frost Isle, 12 of 60.
+const FROST = journeyAt((1800 + 366) * 60)
 
 /* ---------- A pretend server ---------- */
 
@@ -117,13 +117,13 @@ test('/map signed in is the Map page: the title, the picture of all ten islands 
   expect(picture.querySelectorAll(':scope > svg')).toHaveLength(1)
   expect(picture.getAttribute('aria-label')).toBe('The ten islands from the Sandbar at the bottom to the Grand Isle at the top: 3 finished, Frost Isle being built, 6 still locked')
   expect(spots().map((b) => b.getAttribute('aria-label'))).toEqual([
-    'The Grand Isle, locked, unlocks at 329 h',
-    'Shadow Isle, locked, unlocks at 253 h',
-    'Aether Isle, locked, unlocks at 187 h',
-    'Mushroom Grove, locked, unlocks at 132 h',
-    'Volcano Isle, locked, unlocks at 87 h',
-    'Candy Isle, locked, unlocks at 51 h',
-    'Frost Isle, current island, 20 of 50 upgrades',
+    'The Grand Isle, locked, unlocks at 330 h',
+    'Shadow Isle, locked, unlocks at 260 h',
+    'Aether Isle, locked, unlocks at 190 h',
+    'Mushroom Grove, locked, unlocks at 140 h',
+    'Volcano Isle, locked, unlocks at 90 h',
+    'Candy Isle, locked, unlocks at 60 h',
+    'Frost Isle, current island, 12 of 60 upgrades',
     "Pharaoh's Sands, finished",
     'Jungle Falls, finished',
     'Sandbar, finished',
@@ -180,22 +180,22 @@ test("the current island's sheet says its upgrades, a locked one when it unlocks
   expect(q('[role="dialog"] h2')?.textContent).toBe('Frost Isle')
   expect(sheetText()).toContain('Aurora')
   expect(sheetText()).toContain('Brighter for every week you study')
-  expect(sheetText()).toContain('Current: 20 of 50 upgrades')
+  expect(sheetText()).toContain('Current: 12 of 60 upgrades')
   expect(sheetText()).not.toContain('studied on it')
   await click(qa('[role="dialog"] button').find((b) => b.textContent === 'Done')!)
   expect(q('[role="dialog"]')).toBeNull()
   await click(spot('Candy Isle'))
   expect(q('[role="dialog"] h2')?.textContent).toBe('Candy Isle')
   expect(sheetText()).toContain('Lollipops')
-  expect(sheetText()).toContain('Unlocks at 51 h')
+  expect(sheetText()).toContain('Unlocks at 60 h')
   expect(sheetText()).not.toContain('studied on it')
   await click(qa('[role="dialog"] button').find((b) => b.textContent === 'Done')!)
   await click(spot('The Grand Isle'))
-  expect(sheetText()).toContain('Unlocks at 329 h')
+  expect(sheetText()).toContain('Unlocks at 330 h')
 })
 
 test('the Grand Isle, once reached, counts upgrades with no total', async () => {
-  await open('/map', { journey: journeyAt((329 * 60 + 12 * 120 + 30) * 60) })
+  await open('/map', { journey: journeyAt((330 * 60 + 12 * 120 + 30) * 60) })
   await click(spot('The Grand Isle'))
   expect(sheetText()).toContain('Current: 12 upgrades')
   await click(qa('[role="dialog"] button').find((b) => b.textContent === 'Done')!)
@@ -282,7 +282,7 @@ test('signed out, /map is the same page read-only from the preview alone: no Rep
   expect(sheetText()).toContain('Finished 2 Dec')
   await click(qa('[role="dialog"] button').find((b) => b.textContent === 'Done')!)
   await click(spot('Frost Isle'))
-  expect(sheetText()).toContain('Current: 20 of 50 upgrades')
+  expect(sheetText()).toContain('Current: 12 of 60 upgrades')
   const paths = [...new Set(fetchMock.mock.calls.map(([url]) => url as string))].sort()
   expect(paths).toEqual(['/api/me', '/api/preview'])
 })
@@ -291,10 +291,10 @@ test('signed out, the map follows the preview when it is read again, and Back re
   signedIn = false
   previewJourney = NEW_JOURNEY
   await open('/map')
-  expect(spot('Sandbar').getAttribute('aria-label')).toBe('Sandbar, current island, 0 of 18 upgrades')
+  expect(spot('Sandbar').getAttribute('aria-label')).toBe('Sandbar, current island, 0 of 60 upgrades')
   previewJourney = FROST
   await advance(30_000)
-  expect(spot('Frost Isle').getAttribute('aria-label')).toBe('Frost Isle, current island, 20 of 50 upgrades')
+  expect(spot('Frost Isle').getAttribute('aria-label')).toBe('Frost Isle, current island, 12 of 60 upgrades')
   const back = qa('button, a').find((b) => b.textContent === 'Back')!
   await click(back)
   expect(window.location.pathname).toBe('/')

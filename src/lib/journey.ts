@@ -106,13 +106,13 @@ export function fmtIslandMins(mins: number): string {
   return m < 60 ? `${m} min` : fmtShort(m * 60)
 }
 
-/** "20 of 50 upgrades", or on the Grand Isle, which never finishes, "12 upgrades" (and "1 upgrade"). */
+/** "12 of 60 upgrades", or on the Grand Isle, which never finishes, "12 upgrades" (and "1 upgrade"). */
 export function upgradesText(upgrades: number, total: number | null): string {
   if (total !== null) return `${upgrades} of ${total} upgrades`
   return upgrades === 1 ? '1 upgrade' : `${upgrades} upgrades`
 }
 
-/** The hours an island unlocks at, as the pages say it: "51 h" (a part of an hour keeps one decimal). */
+/** The hours an island unlocks at, as the pages say it: "60 h" (a part of an hour keeps one decimal). */
 export function unlockHours(island: number): string {
   return `${Number((ISLANDS[island].unlockMins / 60).toFixed(1))} h`
 }

@@ -44,9 +44,9 @@ function at(progress: number, over: Partial<Journey> = {}): Journey {
   void _f
   return { ...NEW_JOURNEY, countedSecs: progress, ...placed, ...over }
 }
-// His account on switch-over day: Frost Isle, 20 of 50, next in 24 min.
-const FROST = at((1560 + 606) * 60)
-const GRAND = at((329 * 60 + 12 * 120 + 30) * 60)
+// His account on switch-over day: Frost Isle, 12 of 60, next in 24 min.
+const FROST = at((1800 + 366) * 60)
+const GRAND = at((330 * 60 + 12 * 120 + 30) * 60)
 
 test('an ordinary island: where it is, what each upgrade takes, its living feature, the upgrades and the next one', async () => {
   const onMap = vi.fn()
@@ -56,11 +56,11 @@ test('an ordinary island: where it is, what each upgrade takes, its living featu
   expect(text('.island-short')).toBe('4 of 10')
   expect(text('.island-card h2')).toBe('Frost Isle')
   expect(text('.island-line')).toBe('Every 30 minutes of study adds the next piece. Aurora: brighter for every week you study.')
-  expect(text('.island-upgrades')).toBe('20 of 50 upgrades')
+  expect(text('.island-upgrades')).toBe('12 of 60 upgrades')
   expect(text('.island-next')).toBe('next in 24 min')
-  expect(q('.island-bar-fill')?.style.width).toBe('40%')
+  expect(q('.island-bar-fill')?.style.width).toBe('20%')
   const picture = q('.island-card [role="img"]')!
-  expect(picture.getAttribute('aria-label')).toBe('Frost Isle, 20 of 50 upgrades')
+  expect(picture.getAttribute('aria-label')).toBe('Frost Isle, 12 of 60 upgrades')
   expect(picture.querySelectorAll(':scope > svg')).toHaveLength(1)
   expect(buttons()).toEqual(['Open the map', 'Replay journey'])
   expect(button('Open the map').className).toContain('btn-primary')
@@ -85,14 +85,14 @@ test('the Grand Isle counts its upgrades with no total and no bar', async () => 
 
 test('one upgrade is singular, and "next in" rounds up to whole minutes, under a minute said in words', async () => {
   await show(<IslandCard journey={at(10 * 60 + 30)} figures={NEW_JOURNEY.features} onMap={() => {}} />)
-  expect(text('.island-upgrades')).toBe('1 of 18 upgrades')
+  expect(text('.island-upgrades')).toBe('1 of 60 upgrades')
   expect(text('.island-next')).toBe('next in 10 min')
   await show(<IslandCard journey={{ ...at(10 * 60 + 30), nextInSecs: 1439.5 }} figures={NEW_JOURNEY.features} onMap={() => {}} />)
   expect(text('.island-next')).toBe('next in 24 min')
   await show(<IslandCard journey={{ ...at(10 * 60 + 30), nextInSecs: 30 }} figures={NEW_JOURNEY.features} onMap={() => {}} />)
   expect(text('.island-next')).toBe('next in under a minute')
   await show(<IslandCard journey={at(0)} figures={NEW_JOURNEY.features} onMap={() => {}} />)
-  expect(text('.island-upgrades')).toBe('0 of 18 upgrades')
+  expect(text('.island-upgrades')).toBe('0 of 60 upgrades')
   expect(q('.island-bar-fill')?.style.width).toBe('0%')
 })
 
@@ -113,22 +113,22 @@ test('the picture is drawn once for a journey, however often the card renders, a
   expect(text('.island-next')).toBe('next in 24 min')
   expect(draw).toHaveBeenCalledTimes(1)
   await show(card(at(FROST.countedSecs + 24 * 60)))
-  expect(text('.island-upgrades')).toBe('21 of 50 upgrades')
+  expect(text('.island-upgrades')).toBe('13 of 60 upgrades')
   expect(draw).toHaveBeenCalledTimes(2)
   // A feature that grows (more weeks studied, past 60% of the island) is a new picture too.
-  const far = at((1560 + 1200) * 60)
+  const far = at((1800 + 1200) * 60)
   await show(card(far))
   await show(card({ ...far, features: { ...far.features, weeksActive: 9 } }))
   expect(draw).toHaveBeenCalledTimes(4)
 })
 
 test('IslandPicture puts the markup in once and names it as an image', async () => {
-  await show(<IslandPicture markup='<svg viewBox="0 0 1 1"><rect width="1" height="1"/></svg>' label="Sandbar, 0 of 18 upgrades" />)
+  await show(<IslandPicture markup='<svg viewBox="0 0 1 1"><rect width="1" height="1"/></svg>' label="Sandbar, 0 of 60 upgrades" />)
   const el = q('[role="img"]')!
-  expect(el.getAttribute('aria-label')).toBe('Sandbar, 0 of 18 upgrades')
+  expect(el.getAttribute('aria-label')).toBe('Sandbar, 0 of 60 upgrades')
   expect(el.querySelectorAll('rect')).toHaveLength(1)
   const svg = el.querySelector('svg')
-  await show(<IslandPicture markup='<svg viewBox="0 0 1 1"><rect width="1" height="1"/></svg>' label="Sandbar, 0 of 18 upgrades" />)
+  await show(<IslandPicture markup='<svg viewBox="0 0 1 1"><rect width="1" height="1"/></svg>' label="Sandbar, 0 of 60 upgrades" />)
   expect(el.querySelector('svg')).toBe(svg)
 })
 

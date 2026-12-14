@@ -8,7 +8,7 @@ const hours = (secs: number) => `${Number((secs / 3600).toFixed(1))} h`
 
 /**
  * An island's details, read only (for the map): its name, its living feature, and where it stands: "Finished 9 Dec" with the
- * hours studied while it was being built, "Current: 20 of 50 upgrades", or "Unlocks at 51 h". The finish date and hours are the
+ * hours studied while it was being built, "Current: 12 of 60 upgrades", or "Unlocks at 60 h". The finish date and hours are the
  * journey's record as given; an island finished with no record (the history was edited) says only "Finished". Works from the
  * journey it is given, so it is the same for the signed-in page and the front page's preview.
  */

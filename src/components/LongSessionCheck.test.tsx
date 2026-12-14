@@ -7,7 +7,7 @@ import type { Session, Settings, StudyState, Subject, Timer, User } from '../lib
 import { NEW_JOURNEY } from '../lib/journeyFixture'
 
 // On Jungle Falls: a timer of a few hours there finishes no island, so no celebration shares the screen with the question.
-const JOURNEY = { ...NEW_JOURNEY, island: 1, upgrades: 0, upgradesTotal: 32, nextInSecs: 900, countedSecs: 10_860 };
+const JOURNEY = { ...NEW_JOURNEY, island: 1, upgrades: 0, upgradesTotal: 40, nextInSecs: 900, countedSecs: 36_060 };
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -328,8 +328,8 @@ test('the question waits for the walkthrough: it opens when Done is pressed, and
 })
 
 test('the question waits for a celebration that starts with it, and opens as that closes', async () => {
-  // The Sandbar finishes in five seconds, the same moment the timer reaches three hours.
-  await open({ journey: { ...NEW_JOURNEY, countedSecs: 0 }, timer: running(3 * H - 5000) })
+  // The Sandbar finishes in five seconds, the same moment the timer reaches three hours (seven hours were counted before it).
+  await open({ journey: { ...NEW_JOURNEY, countedSecs: 7 * 3600 }, timer: running(3 * H - 5000) })
   await advance(6000)
   expect(dialog()?.classList.contains('moment')).toBe(true)
   expect(host.textContent).not.toContain('Still studying?')

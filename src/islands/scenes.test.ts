@@ -18,9 +18,9 @@ function at(progress: number, over: Partial<Journey> = {}): Journey {
   void _f
   return { ...NEW_JOURNEY, countedSecs: progress, ...placed, ...over }
 }
-// His account on switch-over day: Frost Isle, 20 of 50, next in 24 min.
-const FROST = at((1560 + 606) * 60)
-const GRAND = at((329 * 60 + 12 * 120) * 60)
+// His account on switch-over day: Frost Isle, 12 of 60, next in 24 min.
+const FROST = at((1800 + 366) * 60)
+const GRAND = at((330 * 60 + 12 * 120) * 60)
 const figures = (over: Partial<FeatureFigures> = {}): FeatureFigures => ({ ...NEW_JOURNEY.features, ...over })
 
 describe('the island card scene', () => {
@@ -38,13 +38,13 @@ describe('the island card scene', () => {
   })
 
   it('draws the current island as far as its upgrades have built it', () => {
-    const early = islandCard(at((1560 + 30) * 60), figures())
+    const early = islandCard(at((1800 + 30) * 60), figures())
     const later = islandCard(FROST, figures())
     expect(later.length).toBeGreaterThan(early.length)
   })
 
   it('grows the living feature with the figures once the island is far enough along', () => {
-    const nearlyDone = at((1560 + 1470) * 60)
+    const nearlyDone = at((1800 + 1770) * 60)
     expect(islandCard(nearlyDone, figures({ weeksActive: 12 })).length).toBeGreaterThan(islandCard(nearlyDone, figures({ weeksActive: 0 })).length)
   })
 
@@ -56,8 +56,8 @@ describe('the island card scene', () => {
   it('has a key that changes with the island, the upgrades and the feature, not with the seconds', () => {
     const k = cardKey(FROST, figures())
     expect(cardKey({ ...FROST, nextInSecs: 100, countedSecs: FROST.countedSecs + 30 }, figures())).toBe(k)
-    expect(cardKey(at((1560 + 630) * 60), figures())).not.toBe(k)
-    expect(cardKey(at((1560 + 1470) * 60), figures({ weeksActive: 4 }))).not.toBe(cardKey(at((1560 + 1470) * 60), figures({ weeksActive: 2 })))
+    expect(cardKey(at((1800 + 630) * 60), figures())).not.toBe(k)
+    expect(cardKey(at((1800 + 1770) * 60), figures({ weeksActive: 4 }))).not.toBe(cardKey(at((1800 + 1770) * 60), figures({ weeksActive: 2 })))
   })
 })
 
@@ -85,7 +85,7 @@ describe('the journey strip scene', () => {
   it('has a key that changes with the island, the upgrades and the features, not with the seconds', () => {
     const k = stripKey(FROST)
     expect(stripKey({ ...FROST, nextInSecs: 5 })).toBe(k)
-    expect(stripKey(at((1560 + 630) * 60))).not.toBe(k)
+    expect(stripKey(at((1800 + 630) * 60))).not.toBe(k)
     expect(stripKey({ ...FROST, features: figures({ totalHours: 50 }) })).not.toBe(k)
   })
 })
@@ -135,8 +135,8 @@ describe('the map scene', () => {
 
   it('reaches a new island that is still a small floe', () => {
     // The first upgrade of Frost Isle: the floe is three tiles wide, far from the full square's front edge, and the bridge goes to it.
-    const floe = mapScene(at((1560 + 1) * 60), figures())
-    const whole = mapScene(at((1560 + 1400) * 60), figures())
+    const floe = mapScene(at((1800 + 1) * 60), figures())
+    const whole = mapScene(at((1800 + 1770) * 60), figures())
     expect(decks(floe.markup)).toBe(3)
     expect(floe.markup).not.toBe(whole.markup)
     expect(floe.height).toBe(whole.height)
@@ -146,11 +146,11 @@ describe('the map scene', () => {
     const t = (m: string) => (m.match(/<text[^>]*>[^<]*(?:<tspan[^>]*>[^<]*<\/tspan>)?/g) ?? []).join('|').replace(/<[^>]+>/g, '')
     const words = t(scene.markup)
     expect(words).toContain('You are here')
-    expect(words).toContain('20 of 50 upgrades')
-    expect(words).toContain('Unlocks at 51 h')
-    expect(words).toContain('Unlocks at 87 h')
-    expect(words).toContain('Unlocks at 329 h')
-    expect(words).not.toContain('Unlocks at 26 h')
+    expect(words).toContain('12 of 60 upgrades')
+    expect(words).toContain('Unlocks at 60 h')
+    expect(words).toContain('Unlocks at 90 h')
+    expect(words).toContain('Unlocks at 330 h')
+    expect(words).not.toContain('Unlocks at 30 h')
     expect(words).toContain('Sandbar')
     // Text goes into the picture escaped.
     expect(scene.markup).toContain('Pharaoh&#39;s Sands')
@@ -167,7 +167,7 @@ describe('the map scene', () => {
   it('has a key that changes with the island, the upgrades and the features, not with the seconds', () => {
     const k = mapKey(FROST, figures())
     expect(mapKey({ ...FROST, nextInSecs: 5, countedSecs: FROST.countedSecs + 30 }, figures())).toBe(k)
-    expect(mapKey(at((1560 + 630) * 60), figures())).not.toBe(k)
+    expect(mapKey(at((1800 + 630) * 60), figures())).not.toBe(k)
     expect(mapKey(FROST, figures({ totalHours: 50 }))).not.toBe(k)
     // A feature of an island that is still locked cannot change the picture, so it does not change the key.
     expect(mapKey(FROST, figures({ examsPassed: 10 }))).toBe(k)

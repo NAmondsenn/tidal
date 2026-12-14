@@ -10,7 +10,7 @@
     {
       "id": "sandbar",
       "name": "Sandbar",
-      "finishMins": 180,
+      "finishMins": 600,
       "upgradeMins": 10,
       "unlockMins": 0,
       "feature": {
@@ -22,9 +22,9 @@
     {
       "id": "jungle",
       "name": "Jungle Falls",
-      "finishMins": 480,
+      "finishMins": 600,
       "upgradeMins": 15,
-      "unlockMins": 180,
+      "unlockMins": 600,
       "feature": {
         "id": "waterfall",
         "title": "Waterfall",
@@ -34,9 +34,9 @@
     {
       "id": "pharaoh",
       "name": "Pharaoh's Sands",
-      "finishMins": 900,
+      "finishMins": 600,
       "upgradeMins": 20,
-      "unlockMins": 660,
+      "unlockMins": 1200,
       "feature": {
         "id": "pyramid",
         "title": "Pyramid",
@@ -46,9 +46,9 @@
     {
       "id": "frost",
       "name": "Frost Isle",
-      "finishMins": 1500,
+      "finishMins": 1800,
       "upgradeMins": 30,
-      "unlockMins": 1560,
+      "unlockMins": 1800,
       "feature": {
         "id": "aurora",
         "title": "Aurora",
@@ -58,9 +58,9 @@
     {
       "id": "candy",
       "name": "Candy Isle",
-      "finishMins": 2160,
+      "finishMins": 1800,
       "upgradeMins": 45,
-      "unlockMins": 3060,
+      "unlockMins": 3600,
       "feature": {
         "id": "lollipops",
         "title": "Lollipops",
@@ -70,9 +70,9 @@
     {
       "id": "volcano",
       "name": "Volcano Isle",
-      "finishMins": 2700,
+      "finishMins": 3000,
       "upgradeMins": 60,
-      "unlockMins": 5220,
+      "unlockMins": 5400,
       "feature": {
         "id": "lava",
         "title": "Lava",
@@ -82,9 +82,9 @@
     {
       "id": "mushroom",
       "name": "Mushroom Grove",
-      "finishMins": 3300,
+      "finishMins": 3000,
       "upgradeMins": 75,
-      "unlockMins": 7920,
+      "unlockMins": 8400,
       "feature": {
         "id": "mushrooms",
         "title": "Mushrooms",
@@ -94,9 +94,9 @@
     {
       "id": "aether",
       "name": "Aether Isle",
-      "finishMins": 3960,
-      "upgradeMins": 90,
-      "unlockMins": 11220,
+      "finishMins": 4200,
+      "upgradeMins": 105,
+      "unlockMins": 11400,
       "feature": {
         "id": "floatingIslands",
         "title": "Floating islands",
@@ -106,9 +106,9 @@
     {
       "id": "shadow",
       "name": "Shadow Isle",
-      "finishMins": 4560,
+      "finishMins": 4200,
       "upgradeMins": 120,
-      "unlockMins": 15180,
+      "unlockMins": 15600,
       "feature": {
         "id": "lanterns",
         "title": "Lanterns",
@@ -120,7 +120,7 @@
       "name": "The Grand Isle",
       "finishMins": null,
       "upgradeMins": 120,
-      "unlockMins": 19740,
+      "unlockMins": 19800,
       "feature": {
         "id": "villas",
         "title": "Never finishes",

@@ -48,9 +48,9 @@ test('the island table holds the ten islands, their costs and when each unlocks'
   assert.deepEqual(islands.map((i) => i.name), [
     'Sandbar', 'Jungle Falls', "Pharaoh's Sands", 'Frost Isle', 'Candy Isle', 'Volcano Isle', 'Mushroom Grove', 'Aether Isle', 'Shadow Isle', 'The Grand Isle',
   ])
-  assert.deepEqual(islands.slice(0, 9).map((i) => i.finishMins / i.upgradeMins), [18, 32, 45, 50, 48, 45, 44, 44, 38])
-  assert.deepEqual(islands.map((i) => i.upgradeMins), [10, 15, 20, 30, 45, 60, 75, 90, 120, 120])
-  assert.deepEqual(islands.map((i) => i.unlockMins / 60), [0, 3, 11, 26, 51, 87, 132, 187, 253, 329])
+  assert.deepEqual(islands.slice(0, 9).map((i) => i.finishMins / i.upgradeMins), [60, 40, 30, 60, 40, 50, 40, 40, 35])
+  assert.deepEqual(islands.map((i) => i.upgradeMins), [10, 15, 20, 30, 45, 60, 75, 105, 120, 120])
+  assert.deepEqual(islands.map((i) => i.unlockMins / 60), [0, 10, 20, 30, 60, 90, 140, 190, 260, 330])
   assert.equal(islands[9].finishMins, null)
   assert.equal(islands[7].feature.line, 'Rise with every month you study 20 hours')
   for (const island of islands) assert.ok(island.feature.id && island.feature.title && island.feature.line, island.id)
@@ -71,26 +71,26 @@ test('a missing or malformed island table is refused with words that say which f
 })
 
 test('placement: the island, its upgrades, the time to the next one and how far it is built', () => {
-  assert.deepEqual(placement(0), { island: 0, upgrades: 0, upgradesTotal: 18, nextInSecs: 600, fraction: 0 })
-  assert.deepEqual(placement(3 * 3600), { island: 1, upgrades: 0, upgradesTotal: 32, nextInSecs: 900, fraction: 0 })
-  assert.deepEqual(placement(3 * 3600 - 1), { island: 0, upgrades: 17, upgradesTotal: 18, nextInSecs: 1, fraction: 17 / 18 })
-  // 36.1 hours: 10.1 into Frost Isle, 20 upgrades of 30 minutes and 6 minutes towards the next.
-  assert.deepEqual(placement(129_960), { island: 3, upgrades: 20, upgradesTotal: 50, nextInSecs: 24 * 60, fraction: 20 / 50 })
+  assert.deepEqual(placement(0), { island: 0, upgrades: 0, upgradesTotal: 60, nextInSecs: 600, fraction: 0 })
+  assert.deepEqual(placement(10 * 3600), { island: 1, upgrades: 0, upgradesTotal: 40, nextInSecs: 900, fraction: 0 })
+  assert.deepEqual(placement(10 * 3600 - 1), { island: 0, upgrades: 59, upgradesTotal: 60, nextInSecs: 1, fraction: 59 / 60 })
+  // 36.1 hours: 6.1 into Frost Isle, 12 upgrades of 30 minutes and 6 minutes towards the next.
+  assert.deepEqual(placement(129_960), { island: 3, upgrades: 12, upgradesTotal: 60, nextInSecs: 24 * 60, fraction: 12 / 60 })
 })
 
 test('the Grand Isle never finishes: no total, it keeps counting, and its drawing fills over the first 40 upgrades', () => {
-  const grand = 329 * 3600
+  const grand = 330 * 3600
   assert.deepEqual(placement(grand + 5 * 7200 + 100), { island: 9, upgrades: 5, upgradesTotal: null, nextInSecs: 7100, fraction: 5 / 40 })
   assert.deepEqual(placement(grand + 100 * 7200), { island: 9, upgrades: 100, upgradesTotal: null, nextInSecs: 7200, fraction: 1 })
   // A history far past it, through the server's journey.
   const j = journey(stateWith([session(at(1, 9), 400 * 3600)]), { countsManual: true })
-  assert.equal(j.island, 9); assert.equal(j.upgradesTotal, null); assert.equal(j.upgrades, Math.floor(71 * 3600 / 7200))
+  assert.equal(j.island, 9); assert.equal(j.upgradesTotal, null); assert.equal(j.upgrades, Math.floor(70 * 3600 / 7200))
   assert.deepEqual(j.finished.map((f) => f.island), [0, 1, 2, 3, 4, 5, 6, 7, 8])
 })
 
 /* ---------- Counting ---------- */
 
-test('his 9 Dec history: 36.1 hours of imported timer and hand sessions puts him on Frost Isle at 20 of 50, exactly', () => {
+test('his 9 Dec history: 36.1 hours of imported timer and hand sessions puts him on Frost Isle at 12 of 60, exactly', () => {
   // A six-hour timed session on the morning of switch-over day (before the start: no cap, and no boost for that day), and 14
   // sessions of 2 h 9 min over the fortnight before, timed in Tidal, Notes and GetFlashed or added by hand. 6 h + 30.1 h = 36.1 h.
   const sources = [null, 'notes', 'flashcards', 'manual']
@@ -101,9 +101,9 @@ test('his 9 Dec history: 36.1 hours of imported timer and hand sessions puts him
   assert.equal(j.start, START)
   assert.equal(j.countedSecs, 129_960); assert.equal(j.boostSecs, 0)
   assert.equal(j.island, 3); assert.equal(islandTable().islands[j.island].name, 'Frost Isle')
-  assert.equal(j.upgrades, 20); assert.equal(j.upgradesTotal, 50); assert.equal(j.nextInSecs, 24 * 60)
+  assert.equal(j.upgrades, 12); assert.equal(j.upgradesTotal, 60); assert.equal(j.nextInSecs, 24 * 60)
   assert.deepEqual(j.finished.map((f) => f.island), [0, 1, 2])
-  assert.deepEqual(j.finished.map((f) => f.studySecs), [3 * 3600, 8 * 3600, 15 * 3600], 'each island\'s own hours')
+  assert.deepEqual(j.finished.map((f) => f.studySecs), [10 * 3600, 10 * 3600, 10 * 3600], 'each island\'s own hours')
   for (const f of j.finished) assert.ok(f.at < START, 'finished before the switch-over')
   assert.ok(j.finished[0].at < j.finished[1].at && j.finished[1].at < j.finished[2].at)
   assert.deepEqual(j.boostsToday, { daily: false, weekly: false })
@@ -159,25 +159,25 @@ test('a weekly boost: half the goal on the fifth goal day of a Monday-to-Sunday 
 })
 
 test('deleting a session moves the placement back and works the finished islands out again', () => {
-  const sessions = [session(at(1, 9), 7200), session(at(2, 9), 7200), session(at(3, 9), 7200)]
+  const sessions = [session(at(1, 9), 6 * 3600), session(at(2, 9), 6 * 3600), session(at(3, 9), 6 * 3600)]
   const s = stateWith(sessions)
   let j = journey(s, { countsManual: true })
   assert.equal(j.island, 1); assert.equal(j.finished.length, 1)
-  assert.equal(j.finished[0].at, at(2, 10), 'Sandbar was finished an hour into the second session')
-  assert.equal(j.finished[0].studySecs, 3 * 3600)
+  assert.equal(j.finished[0].at, at(2, 13), 'Sandbar was finished four hours into the second session')
+  assert.equal(j.finished[0].studySecs, 10 * 3600)
   s.sessions = s.sessions.filter((x) => x !== sessions[1])
   j = journey(s, { countsManual: true })
-  assert.equal(j.island, 1); assert.equal(j.finished[0].at, at(3, 10), 'now an hour into the third')
+  assert.equal(j.island, 1); assert.equal(j.finished[0].at, at(3, 13), 'now four hours into the third')
   s.sessions = s.sessions.filter((x) => x !== sessions[2])
   j = journey(s, { countsManual: true })
-  assert.equal(j.island, 0); assert.deepEqual(j.finished, []); assert.equal(j.upgrades, 12)
+  assert.equal(j.island, 0); assert.deepEqual(j.finished, []); assert.equal(j.upgrades, 36)
 })
 
 test('an island finished by a boost is dated at the end of its day, and boosts never count as study on an island', () => {
-  // 2 h 55 min after the start, then a 15 minute boost at the end of the day takes Sandbar past 3 hours.
-  const s = stateWith([session(at(10, 9), 175 * 60)])
+  // 9 h 45 min after the start (three timer sessions, each under the four hour cap), then a 15 minute boost at the end of the day takes Sandbar past 10 hours.
+  const s = stateWith([session(at(10, 9), 240 * 60), session(at(10, 13), 240 * 60), session(at(10, 17), 105 * 60)])
   const j = journey(s)
-  assert.equal(j.island, 1); assert.equal(j.finished[0].studySecs, 175 * 60)
+  assert.equal(j.island, 1); assert.equal(j.finished[0].studySecs, 585 * 60)
   assert.equal(j.finished[0].at, at(11, 0) - 1)
   // Asked before the day is over, the boost is already there, dated no later than now.
   assert.equal(journey(s, { now: at(10, 20) }).finished[0].at, at(10, 20))
@@ -211,9 +211,9 @@ test('the journey says which day it was worked out on, in the server\'s time zon
 })
 
 test('a session with no end (only an older tidal.json could hold one) dates a finish by its start and counted time', () => {
-  const noEnd = (startTime) => { const { endTime, ...rest } = session(startTime, 7200); return rest }
-  const j = journey(stateWith([session(at(1, 9), 7200), noEnd(at(2, 9))]), { countsManual: true })
-  assert.equal(j.finished.length, 1); assert.equal(j.finished[0].at, at(2, 10))
+  const noEnd = (startTime, secs) => { const { endTime, ...rest } = session(startTime, secs); return rest }
+  const j = journey(stateWith([session(at(1, 9), 6 * 3600), noEnd(at(2, 9), 6 * 3600)]), { countsManual: true })
+  assert.equal(j.finished.length, 1); assert.equal(j.finished[0].at, at(2, 13))
 })
 
 test('the state remembers when the journey was last seen, and an older state starts with none', () => {

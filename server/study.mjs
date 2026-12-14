@@ -426,7 +426,7 @@ const overlapMs = (start, end, session) => Math.max(0, Math.min(end, session.end
  */
 function checkSpan(s, startTime, endTime, now, editing, stopFirst) {
   const t = s.timer
-  if (t.active && startTime < now && endTime > t.startedAt) fail(409, stopFirst)
+  if (t.active && endTime > t.startedAt) fail(409, stopFirst)
   const hand = editing === null || editing.source === 'manual'
   for (const session of s.sessions) {
     if (session === editing) continue
@@ -471,7 +471,7 @@ export function addManualSession(s, { subjectId, startTime, durationMins }, now)
  * Changes any session's subject, start and/or length, whichever `body` has, checked as addManualSession checks a new one.
  * A new start or length makes the session span exactly its length from its start, with no pauses (a length not given stays
  * as it was, to the second); a new subject alone leaves its times as they were. Where it was timed (source, detail) stays.
- * A session that wasn't added by hand keeps its length from before its first change as originalDuration.
+ * A session that wasn't added by hand keeps its length from before its first change of times as originalDuration.
  */
 export function updateSession(s, id, body, now) {
   const session = s.sessions.find((other) => other.id === id)
@@ -487,9 +487,11 @@ export function updateSession(s, id, body, now) {
     const endTime = startTime + duration * 1000
     checkEnd(endTime, now)
     checkSpan(s, startTime, endTime, now, session, 'Stop the timer first, then change this session.')
+    // A timed session can be under a minute long, so its end alone doesn't keep its start out of the future.
+    if (startTime > now) fail(400, 'That session ends in the future.')
     Object.assign(changing, { startTime, endTime, duration })
+    if (session.source !== 'manual' && session.originalDuration === undefined) session.originalDuration = session.duration
   }
-  if (session.source !== 'manual' && session.originalDuration === undefined) session.originalDuration = session.duration
   Object.assign(session, changing)
   s.sessions = s.sessions.filter((other) => other !== session)
   insertSession(s, session)

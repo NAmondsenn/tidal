@@ -278,6 +278,21 @@ test('PATCH refuses an unknown session, a bad change and the running timer\'s sp
   assert.equal((await t.api('PATCH', '/sessions/hand-1', { durationMins: 120 })).status, 200, 'ending as the timer started is fine')
 })
 
+test('PATCH can\'t move a short timed session into the running timer by starting it in the future', async () => {
+  const startedAt = Date.now() - 10 * MIN
+  const short = { id: 'short-1', subjectId: 's1', startTime: startedAt - HOUR, endTime: startedAt - HOUR + 30_000, duration: 30, source: 'notes', detail: null }
+  await t.stop()
+  t = await startServer({
+    seed: {
+      rev: 1, subjects: [SUBJECT], sessions: [short],
+      timer: { active: true, paused: false, subjectId: 's1', startedAt, runningSince: startedAt, accumulated: 0, source: null, detail: null },
+    },
+  })
+  const moved = await t.api('PATCH', '/sessions/short-1', { startTime: Date.now() + 20_000 })
+  assert.equal(moved.status, 409); assert.equal(moved.body.error, 'Stop the timer first, then change this session.')
+  assert.deepEqual(t.readState().sessions, [short])
+})
+
 test('the long-session setting starts at 3 hours, takes its steps and refuses others', async () => {
   assert.equal((await t.api('GET', '/state')).body.settings.longSessionHours, 3)
   const off = await t.api('PATCH', '/settings', { longSessionHours: 0 })

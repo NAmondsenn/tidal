@@ -420,6 +420,23 @@ test('a change of subject alone leaves the times as they were', () => {
   updateSession(s, 't1', { subjectId: physics.id }, NOW)
   const changed = byId(s, 't1')
   assert.deepEqual([changed.subjectId, changed.startTime, changed.endTime, changed.duration], [physics.id, NOW - 5 * HOUR, NOW - 3 * HOUR, 3600])
+  assert.equal('originalDuration' in changed, false, 'its length is untouched, so there is nothing to remember')
+  updateSession(s, 't1', {}, NOW)
+  assert.equal('originalDuration' in changed, false, 'nor after a change of nothing')
+})
+
+test('a short timed session can\'t be moved to start in the future, into the running timer or not', () => {
+  const { s, subject } = withSubject()
+  timed(s, subject, 'short', NOW - 2 * HOUR, 0.5, 0.5, 'notes')    // 30 seconds
+  const before = JSON.stringify(s)
+  // It would end within the minute's clock slack, but start after now.
+  assert.throws(() => updateSession(s, 'short', { startTime: NOW + 20 * SEC }, NOW), refuse(400, 'That session ends in the future.'))
+  assert.equal(JSON.stringify(s), before)
+  timerAction(s, 'start', subject.id, {}, NOW - 10 * MIN)
+  const running = JSON.stringify(s)
+  assert.throws(() => updateSession(s, 'short', { startTime: NOW + 20 * SEC }, NOW), refuse(409, STOP_TO_CHANGE))
+  assert.equal(JSON.stringify(s), running)
+  assert.equal(byId(s, 'short').startTime, NOW - 2 * HOUR)
 })
 
 test('a timed session remembers its length from before its first change, and keeps it through later ones', () => {

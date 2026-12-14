@@ -14,10 +14,11 @@
  * Wrong passwords lock an address or a username out for a while (a wrong current password too), sign-ups are limited per
  * address (those with Google are not) and stop at the account limit, and starts of a sign-in with Google are limited per
  * address too. The first start makes the admin's account and gives it the data the earlier Tidal kept in tidal.json.
- * Visitors who aren't signed in see the admin's numbers (today, this week, the streak and the total, nothing private) from
- * /api/preview (worked out in stats.mjs), and the page asks /api/auth-options whether to offer Google. Notes (notebooks) and
- * GetFlashed (top-level decks) keep their own lists in step with the admin's subjects through /internal/reconcile; GetFlashed
- * does the same for exams through /internal/exams/flashcards.
+ * Visitors who aren't signed in see the admin's numbers (today, this week, the streak and the total, nothing private) and his
+ * island journey from /api/preview (worked out in stats.mjs and journey.mjs), and the page asks /api/auth-options whether to
+ * offer Google. Each account's state carries its own island journey too. Notes (notebooks) and GetFlashed (top-level decks)
+ * keep their own lists in step with the admin's subjects through /internal/reconcile; GetFlashed does the same for exams
+ * through /internal/exams/flashcards.
  *
  * No dependencies beyond Node 22.13+. The settings are environment variables, listed in config.mjs. The data is one
  * SQLite file, tidal.db, in TIDAL_DATA; tidal.json is read on the first start and never written, and auth.json is left
@@ -44,6 +45,7 @@ import { SESSION_DAYS, startSession, sessionUser, signedInRecently, replaceToken
 import { createLockout, createRateLimit, lockoutMessage, addressKey } from './limits.mjs'
 import { notifySignup } from './notify.mjs'
 import { dayKey, previewSummary } from './stats.mjs'
+import { islandTable, journeyOf } from './journey.mjs'
 import { createStore } from './store.mjs'
 import {
   emptyState, normaliseState, addSubject, updateSubject, deleteSubject, reconcile, reconcileExams, createExam, updateExam, deleteExam,
@@ -58,6 +60,13 @@ const HOUR = 60 * 60 * 1000
 let config
 try {
   config = loadConfig(process.env)
+} catch (err) {
+  console.error(err.message)
+  process.exit(1)
+}
+// The island table (shared/islands.json) is read now, so a missing or broken one stops the start with its reason.
+try {
+  islandTable()
 } catch (err) {
   console.error(err.message)
   process.exit(1)
@@ -420,28 +429,42 @@ function googleRoutes(req, res, route) {
 
 /* ---------- The app's API ---------- */
 
+/**
+ * How an account's island journey is worked out (journey.mjs): its hand-added sessions count only for the admin, while the
+ * admin switch is on.
+ */
+const journeyOptions = (userId) => ({ countsManual: userId === adminId && adminCountsManual(), timeZone: config.timeZone })
+
+/** The state the page is sent, as of now. */
+const stateFor = (userId, s = store.get(userId)) => publicState(s, Date.now(), journeyOptions(userId))
+
 /** Every change replies with the whole state, so the app simply shows what it gets back. */
 async function change(req, res, userId, fn) {
   const body = (await readJson(req, 100_000)) ?? {}
   await store.change(userId, (s) => fn(s, body, Date.now()))
-  send(res, 200, publicState(store.get(userId), Date.now()))
+  send(res, 200, stateFor(userId))
 }
 
-// The last preview made, with the admin's rev and the day it was made for. The preview leaves out the timer, so it changes only
-// when the admin's state is saved (which adds one to rev) or the day turns over. Until then it is exact, and a crowd of visitors
-// costs a lookup instead of a pass over every session.
+// The last preview made, with the admin's rev, the day and the admin switch it was made for. The preview leaves out the timer,
+// so it changes only when the admin's state is saved (which adds one to rev), the day turns over or the switch is changed.
+// Until then it is exact, and a crowd of visitors costs a lookup instead of a pass over every session.
 let previewCache = null
 
-/** The preview for visitors who aren't signed in: the admin's numbers, with nothing private in them (see stats.mjs). */
+/**
+ * The preview for visitors who aren't signed in: the admin's numbers and island journey, with nothing private in them (see
+ * stats.mjs; the journey's subject hours are sizes only, and when he last looked at it is left out).
+ */
 function preview(req, res) {
   if (req.method !== 'GET') return send(res, 405, { error: 'Method not allowed.' }, { Allow: 'GET' })
   const now = Date.now()
   const s = store.get(adminId)
   const day = dayKey(now, config.timeZone)
-  if (previewCache?.rev !== s.rev || previewCache?.day !== day) {
-    previewCache = { rev: s.rev, day, preview: previewSummary(s, now, config.timeZone) }
+  const counts = adminCountsManual()
+  if (previewCache?.rev !== s.rev || previewCache?.day !== day || previewCache?.counts !== counts) {
+    const { seenAt, ...journey } = journeyOf(s, { countsManual: counts, now, timeZone: config.timeZone })
+    previewCache = { rev: s.rev, day, counts, preview: previewSummary(s, now, config.timeZone), journey }
   }
-  send(res, 200, { preview: previewCache.preview, generatedAt: now })
+  send(res, 200, { preview: previewCache.preview, journey: previewCache.journey, generatedAt: now })
 }
 
 /** Whether the page should offer Google sign-in: only when it is set up. Asked before anyone signs in. */
@@ -492,7 +515,7 @@ async function api(req, res, route) {
     const s = store.get(id)
     const known = new URL(req.url, 'http://tidal').searchParams.get('rev')
     if (known !== null && Number(known) === s.rev) return send(res, 200, { rev: s.rev, unchanged: true }, keepSignedIn)
-    return send(res, 200, publicState(s, Date.now()), keepSignedIn)
+    return send(res, 200, stateFor(id, s), keepSignedIn)
   }
   if (route === '/subjects' && method === 'POST') {
     return change(req, res, id, (s, body, now) => addSubject(s, body.name, body.color, now))
@@ -518,7 +541,10 @@ async function api(req, res, route) {
     const body = (await readJson(req, 10_000)) ?? {}
     if (body.action === 'activity') await activity(id)
     else await store.change(id, (s) => timerAction(s, body.action, body.subjectId, {}, Date.now()))
-    return send(res, 200, publicState(store.get(id), Date.now()))
+    return send(res, 200, stateFor(id))
+  }
+  if (route === '/journey/seen' && method === 'POST') {
+    return change(req, res, id, (s, body, now) => { s.journeySeenAt = now })
   }
   if (route === '/settings' && method === 'PATCH') {
     return change(req, res, id, (s, body, now) => updateSettings(s, body, now))
@@ -744,7 +770,12 @@ function removeAccount(id) {
   store.forget(id)
 }
 
-const adminConfig = () => ({ accountLimit: accountLimit(db), adminHandAddedCount: getSetting(db, MANUAL_COUNTS, 'true') !== 'false' })
+/** Whether the admin's hand-added sessions count towards his islands: the admin switch, on unless turned off. */
+function adminCountsManual() {
+  return getSetting(db, MANUAL_COUNTS, 'true') !== 'false'
+}
+
+const adminConfig = () => ({ accountLimit: accountLimit(db), adminHandAddedCount: adminCountsManual() })
 
 /** Changes the account limit and/or whether the admin's hand-added sessions count. Both are checked before either is saved. */
 async function changeConfig(req) {

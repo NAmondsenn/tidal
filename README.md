@@ -12,6 +12,7 @@ Tidal is one of three study apps. It holds the master list of subjects and of ex
 - **Daily goal**: 2 hours to begin with, anywhere from 15 minutes to 12 hours in Settings. A day counts as met once you reach it.
 - **Stats**: all-time totals (time, days studied, best streak, longest session), a calendar where a day shows its sessions and lets you add, edit or delete one, time per subject, which weekdays you study most, and every week so far.
 - **Archipelago**: every week you study grows an island, and the more days that week you meet your goal, the more it flourishes. Tap an island for that week's review.
+- **Island journey**: ten islands (`shared/islands.json`) built one after another from timed study, from 3 hours for Sandbar to the Grand Isle, which never finishes. The server works out each account's place afresh from its sessions and sends it with the state (`journey`): timer sessions count (at most 4 hours each, and at most their length before any change), hand-added ones only for the admin while the admin switch is on; meeting a daily goal of an hour or more adds an eighth of it, and a fifth such day in a Monday-to-Sunday week adds half of it. Everything before the account's journey started (`goalHistory[0].at`: the import for the admin, the account's creation otherwise) counts in full, with no cap and no boosts. Editing or deleting a session moves the journey back. `POST /api/journey/seen` records when the account last saw it.
 - **Exams / Coursework**: a list of exams and coursework deadlines with a countdown. Each has a name, a date and time, an optional subject and notes, and (for exams) a place and a length. The Summary page shows the next five; past ones are hidden until you ask. GetFlashed shares this list, and a change on either side reaches the other.
 - **Settings**: Daily Goal, Auto-Pause, Check Long Sessions, Study Question, Appearance (light, dark or automatic), Subjects (add, rename, recolour or delete), Clear All Session Data, and Sign Out.
 - **Auto-pause and long sessions**: a session started in Notes or GetFlashed pauses once nothing has been typed, clicked or scrolled in Notes, GetFlashed or Tidal for 5 to 60 minutes (10 to begin with, or Off). The idle time is not counted, and the session carries on by itself at the next activity. A session you start in Tidal never pauses on its own, so you can study away from the screen. *Check long sessions* (2, 3, 4 or 6 hours, 3 to begin with, or Off) makes any running timer ask "Still studying?" once it has counted that long.
@@ -47,7 +48,7 @@ The admin's own account can't be approved, declined, reset or deleted there. Its
 
 ### The public preview
 
-`GET /api/preview` needs no sign-in. It shows the admin's numbers and nothing else: today's study, this week day by day (Monday to Sunday) with how many of those days met the goal, the streak, the weeks active, the total, and the daily goal. It never sends subjects, exams, sessions, the timer or any setting but the goal. A session counts on the day it started, days run by `TIDAL_TIME_ZONE`, and a timer that is running counts once it stops.
+`GET /api/preview` needs no sign-in. It shows the admin's numbers and nothing else: today's study, this week day by day (Monday to Sunday) with how many of those days met the goal, the streak, the weeks active, the total, and the daily goal. It never sends subjects, exams, sessions, the timer or any setting but the goal. A session counts on the day it started, days run by `TIDAL_TIME_ZONE`, and a timer that is running counts once it stops. It also carries the admin's island journey (`journey`, as `/api/state` has it): the island, its upgrades, the finished islands and the numbers behind the living features, with subject hours as sizes only and without when the admin last looked at it.
 
 ### Your own account
 
@@ -170,11 +171,11 @@ The checksum line must say `OK` before you unpack.
 useradd --system --home /var/lib/tidal --create-home --shell /usr/sbin/nologin tidal && chmod 700 /var/lib/tidal
 ```
 
-Build the page, then copy `dist/` (the built page), `server/`, `deploy/` and `package.json` into `/opt/tidal`. Nothing needs installing on the server: the page is already built. From the checkout:
+Build the page, then copy `dist/` (the built page), `server/`, `shared/`, `deploy/` and `package.json` into `/opt/tidal`. Nothing needs installing on the server: the page is already built. From the checkout:
 
 ```bash
 npm ci && npm run build
-tar -czf - dist server deploy package.json | ssh websites 'mkdir -p /opt/tidal && tar -xzf - -C /opt/tidal --no-same-owner'
+tar -czf - dist server shared deploy package.json | ssh websites 'mkdir -p /opt/tidal && tar -xzf - -C /opt/tidal --no-same-owner'
 ```
 
 ### 3. The settings file
@@ -258,7 +259,7 @@ Before the switch-over, a second copy of Tidal (the unit `tidal-next`, on port 8
 deploy/update-preview.sh
 ```
 
-It refuses a working tree that is not clean, runs `npm ci` only when `package-lock.json` has changed since its last run (it keeps that in `.preview-lock-hash`, which git ignores), runs `npm run build`, copies `dist/`, `server/`, `deploy/` and `package.json` into `/opt/tidal-next`, restarts `tidal-next`, and waits up to 20 seconds for `/api/preview` to answer. It then prints the commit now running, or exits with an error and the last 20 lines of the unit's log. It never touches `/var/lib/tidal-next`. The host, folder and unit are variables at the top of the script (`PREVIEW_HOST`, `PREVIEW_DIR`, `PREVIEW_UNIT`, `PREVIEW_URL`, `PREVIEW_WAIT`), and each can be set from the environment.
+It refuses a working tree that is not clean, runs `npm ci` only when `package-lock.json` has changed since its last run (it keeps that in `.preview-lock-hash`, which git ignores), runs `npm run build`, copies `dist/`, `server/`, `shared/`, `deploy/` and `package.json` into `/opt/tidal-next`, restarts `tidal-next`, and waits up to 20 seconds for `/api/preview` to answer. It then prints the commit now running, or exits with an error and the last 20 lines of the unit's log. It never touches `/var/lib/tidal-next`. The host, folder and unit are variables at the top of the script (`PREVIEW_HOST`, `PREVIEW_DIR`, `PREVIEW_UNIT`, `PREVIEW_URL`, `PREVIEW_WAIT`), and each can be set from the environment.
 
 ## How the other apps talk to Tidal
 
@@ -283,7 +284,8 @@ The page itself uses `/api/*`, which needs the sign-in cookie, apart from signin
 | `dist/` | The built page, made by `npm run build` (git ignores it) |
 | `vite.config.ts`, `tsconfig.json` | The build, the dev server's proxy and the page tests' settings, and the type checks |
 | `server/server.mjs` | The server: the routes, the first start, the sync routes, and the page |
-| `server/*.mjs` | Its parts: the settings, the database, accounts, passwords, sign-ins, the limits, Google sign-in, the sign-up notification, the preview's sums, each account's saved data and the study logic |
+| `server/*.mjs` | Its parts: the settings, the database, accounts, passwords, sign-ins, the limits, Google sign-in, the sign-up notification, the preview's sums, the island journey, each account's saved data and the study logic |
+| `shared/islands.json` | The ten islands: their names, costs, unlock points and living features, the four-hour cap and the boosts. The server reads it at start-up (a missing or broken one stops it), and the page uses the same file |
 | `test/` | The tests |
 | `deploy/tidal.service` | systemd unit |
 | `deploy/tidal-set-password` | Gives an account a new password (the way back when the admin forgets theirs) and restarts Tidal |

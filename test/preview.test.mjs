@@ -162,7 +162,8 @@ test('the preview never carries private fields', async () => {
   await t.api('POST', '/timer', { action: 'start', subjectId: subject.id })
   const res = await fetch(`${t.base}/api/preview`); const text = await res.text()
   assert.equal(res.status, 200)
-  for (const hidden of ['Secret Subject', 'Secret Exam', 'Room 9', '"subjects"', '"exams"', '"sessions"', '"timer"']) assert.equal(text.includes(hidden), false, hidden)
+  // The journey's features carry a count called "sessions"; the list of sessions would be "sessions":[.
+  for (const hidden of ['Secret Subject', 'Secret Exam', 'Room 9', '"subjects"', '"exams"', '"sessions":[', '"timer"']) assert.equal(text.includes(hidden), false, hidden)
 })
 test("anyone can read the admin's numbers, the reply is marked uncacheable, and reading them changes nothing", async () => {
   t = await startServer()
@@ -178,7 +179,7 @@ test("anyone can read the admin's numbers, the reply is marked uncacheable, and 
   const res = await fetch(`${t.base}/api/preview`)   // no sign-in cookie
   const body = await res.json()
   assert.equal(res.status, 200); assert.equal(res.headers.get('cache-control'), 'no-store')
-  assert.deepEqual(Object.keys(body).sort(), ['generatedAt', 'preview'])
+  assert.deepEqual(Object.keys(body).sort(), ['generatedAt', 'journey', 'preview'])
   assert.ok(body.generatedAt >= asked && body.generatedAt <= Date.now())
   const { preview } = body
   assert.deepEqual(Object.keys(preview).sort(), ['goalSecs', 'streakDays', 'todaySecs', 'totalSecs', 'week', 'weeksActive'])

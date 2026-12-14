@@ -1,0 +1,131 @@
+{
+  "capMins": 240,
+  "boost": {
+    "dailyDivisor": 8,
+    "weeklyDivisor": 2,
+    "weeklyDays": 5,
+    "minGoalMins": 60
+  },
+  "islands": [
+    {
+      "id": "sandbar",
+      "name": "Sandbar",
+      "finishMins": 180,
+      "upgradeMins": 10,
+      "unlockMins": 0,
+      "feature": {
+        "id": "lighthouse",
+        "title": "Lighthouse",
+        "line": "Rises with your total hours"
+      }
+    },
+    {
+      "id": "jungle",
+      "name": "Jungle Falls",
+      "finishMins": 480,
+      "upgradeMins": 15,
+      "unlockMins": 180,
+      "feature": {
+        "id": "waterfall",
+        "title": "Waterfall",
+        "line": "Grows with your best streak"
+      }
+    },
+    {
+      "id": "pharaoh",
+      "name": "Pharaoh's Sands",
+      "finishMins": 900,
+      "upgradeMins": 20,
+      "unlockMins": 660,
+      "feature": {
+        "id": "pyramid",
+        "title": "Pyramid",
+        "line": "A new layer every 5 days you meet your goal"
+      }
+    },
+    {
+      "id": "frost",
+      "name": "Frost Isle",
+      "finishMins": 1500,
+      "upgradeMins": 30,
+      "unlockMins": 1560,
+      "feature": {
+        "id": "aurora",
+        "title": "Aurora",
+        "line": "Brighter for every week you study"
+      }
+    },
+    {
+      "id": "candy",
+      "name": "Candy Isle",
+      "finishMins": 2160,
+      "upgradeMins": 45,
+      "unlockMins": 3060,
+      "feature": {
+        "id": "lollipops",
+        "title": "Lollipops",
+        "line": "One per subject, sized by its hours"
+      }
+    },
+    {
+      "id": "volcano",
+      "name": "Volcano Isle",
+      "finishMins": 2700,
+      "upgradeMins": 60,
+      "unlockMins": 5220,
+      "feature": {
+        "id": "lava",
+        "title": "Lava",
+        "line": "Glows with your longest session"
+      }
+    },
+    {
+      "id": "mushroom",
+      "name": "Mushroom Grove",
+      "finishMins": 3300,
+      "upgradeMins": 75,
+      "unlockMins": 7920,
+      "feature": {
+        "id": "mushrooms",
+        "title": "Mushrooms",
+        "line": "One more every 10 sessions"
+      }
+    },
+    {
+      "id": "aether",
+      "name": "Aether Isle",
+      "finishMins": 3960,
+      "upgradeMins": 90,
+      "unlockMins": 11220,
+      "feature": {
+        "id": "floatingIslands",
+        "title": "Floating islands",
+        "line": "Rise with every month you study 20 hours"
+      }
+    },
+    {
+      "id": "shadow",
+      "name": "Shadow Isle",
+      "finishMins": 4560,
+      "upgradeMins": 120,
+      "unlockMins": 15180,
+      "feature": {
+        "id": "lanterns",
+        "title": "Lanterns",
+        "line": "One for each exam or deadline you get through"
+      }
+    },
+    {
+      "id": "grand",
+      "name": "The Grand Isle",
+      "finishMins": null,
+      "upgradeMins": 120,
+      "unlockMins": 19740,
+      "feature": {
+        "id": "villas",
+        "title": "Never finishes",
+        "line": "It keeps adding villas, pools and a marina"
+      }
+    }
+  ]
+}

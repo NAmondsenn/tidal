@@ -8,6 +8,7 @@
  */
 import crypto from 'node:crypto'
 import { fail } from './errors.mjs'
+import { journeyOf } from './journey.mjs'
 
 /**
  * @typedef {object} State  everything one account keeps
@@ -24,6 +25,7 @@ import { fail } from './errors.mjs'
  * @property {number} promptSnoozedUntil   the "Are you studying?" pop-up is snoozed until this time, for every device and app
  * @property {{ at: number, mins: number }[]} goalHistory  the daily goal in force from each time on, oldest first
  * @property {number | null} importedAt    when tidal.json was brought into this account, or null
+ * @property {number | null} journeySeenAt when the account last saw its island journey, or null
  */
 
 const APPS = ['notes', 'flashcards']
@@ -76,6 +78,8 @@ export function emptyState(now) {
     goalHistory: [{ at: now, mins: settings.dailyGoalMins }],
     // When tidal.json was brought into this account (ms), or null for an account that started empty.
     importedAt: null,
+    // When the account last saw its island journey (ms), or null; the page plays what changed since then.
+    journeySeenAt: null,
   }
 }
 
@@ -100,6 +104,7 @@ export function normaliseState(saved, now) {
   // A restart is not inactivity: give a running session a fresh start on the idle clock.
   if (s.timer.active && !s.timer.paused) s.timer.lastActivity = now
   s.goalHistory = saved.goalHistory ?? [{ at: now, mins: s.settings.dailyGoalMins }]
+  s.journeySeenAt ??= null
   return s
 }
 
@@ -547,11 +552,12 @@ export function timerAction(s, action, subjectId, { source = null, detail = null
 }
 
 /**
- * The state as the page is sent it after every change: the lists, the timer as it stands at `now`, and the settings. The timer
- * carries `startedAt`, the start time the session it becomes will have (null when it is not running), so the page can count
- * its seconds on the day they began.
+ * The state as the page is sent it after every change: the lists, the timer as it stands at `now`, the settings, and the
+ * island journey (journey.mjs), worked out with `journeyOptions` ({ countsManual, timeZone }; hand-added sessions don't count
+ * unless countsManual is true). The timer carries `startedAt`, the start time the session it becomes will have (null when it
+ * is not running), so the page can count its seconds on the day they began.
  */
-export function publicState(s, now) {
+export function publicState(s, now, journeyOptions = {}) {
   const t = s.timer
   return {
     rev: s.rev,
@@ -563,6 +569,7 @@ export function publicState(s, now) {
       elapsedMs: elapsedMs(t, now), source: t.source ?? null, detail: t.detail ?? null, idle: Boolean(t.idle),
     },
     settings: s.settings,
+    journey: journeyOf(s, { countsManual: false, ...journeyOptions, now }),
   }
 }
 

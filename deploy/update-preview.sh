@@ -46,7 +46,7 @@ echo "Building..."
 nice -n 19 timeout 600 npm run build
 
 # On the host: empty the old build (tar only adds, so files a build no longer makes would pile up), unpack, hand the files to
-# root, restart, then wait for the preview to answer 200. Only dist is emptied: server and deploy are replaced file by file.
+# root, restart, then wait for the preview to answer 200. Only dist is emptied: server, shared and deploy are replaced file by file.
 remote_script="
 set -e
 [ -n '$PREVIEW_DIR' ] || { echo 'PREVIEW_DIR is empty.' >&2; exit 1; }
@@ -62,7 +62,7 @@ exit 1
 "
 
 echo "Copying to $PREVIEW_HOST:$PREVIEW_DIR and restarting $PREVIEW_UNIT..."
-if tar -c dist server deploy package.json | ssh "$PREVIEW_HOST" "$remote_script"; then
+if tar -c dist server shared deploy package.json | ssh "$PREVIEW_HOST" "$remote_script"; then
   echo "Preview updated to $(git log -1 --format='%h %s')"
 else
   echo "The preview did not answer 200 within ${PREVIEW_WAIT}s. Last 20 lines of its log:" >&2

@@ -249,7 +249,7 @@ test('PATCH changes a session, sends the whole state back and saves it, and a ti
   const timer = await withTimerSession(2 * HOUR, HOUR)   // a timed session with an hour of pause, from Tidal itself
   const res = await t.api('PATCH', `/sessions/${timer.id}`, { startTime: timer.startTime - HOUR, durationMins: 45 })
   assert.equal(res.status, 200)
-  assert.deepEqual(Object.keys(res.body), ['rev', 'subjects', 'exams', 'sessions', 'timer', 'settings'])
+  assert.deepEqual(Object.keys(res.body), ['rev', 'subjects', 'exams', 'sessions', 'timer', 'settings', 'journey'])
   const [changed] = res.body.sessions
   assert.deepEqual(changed, {
     id: timer.id, subjectId: 's1', startTime: timer.startTime - HOUR, endTime: timer.startTime - HOUR + 45 * MIN, duration: 2700,

@@ -854,7 +854,7 @@ test('publicState is what the page gets: the lists, the timer as it stands, and 
   hand(s, subject, NOW - 3 * HOUR, 30)
   timerAction(s, 'start', subject.id, { source: 'flashcards', detail: 'Deck 2' }, 1000)
   const state = publicState(s, 31_000)
-  assert.deepEqual(Object.keys(state), ['rev', 'subjects', 'exams', 'sessions', 'timer', 'settings'])
+  assert.deepEqual(Object.keys(state), ['rev', 'subjects', 'exams', 'sessions', 'timer', 'settings', 'journey'])
   assert.equal(state.rev, 7)
   assert.deepEqual(Object.keys(state.subjects[0]), ['id', 'name', 'color', 'createdAt', 'updatedAt', 'deletedAt'])
   assert.deepEqual(state.exams.map((e) => e.name), ['Live']); assert.equal(state.sessions.length, 1)

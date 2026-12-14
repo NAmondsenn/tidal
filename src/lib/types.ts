@@ -40,6 +40,8 @@ export interface Session {
   detail?: string | null
   /** Seconds. Set once a timed session's times are changed: islands count at most this much of it. Never set on one added by hand. */
   originalDuration?: number
+  /** Seconds. Set when a timer stops: how much of it counts towards the islands (its checked point plus the check interval, at most its length). Missing on older and hand-added ones. */
+  countedMax?: number
 }
 
 /**

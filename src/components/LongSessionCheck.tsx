@@ -1,24 +1,27 @@
 import { useEffect, useRef, useState } from 'react'
 import { fmtShort } from '../lib/dates'
 import { timerCounts, timerCountsNow } from '../lib/journey'
-import { currentState, elapsedSecs, showToast, timer as timerAction, useApp, useNow } from '../lib/store'
+import { currentState, elapsedSecs, isFresh, showToast, timer as timerAction, useApp, useNow } from '../lib/store'
 import { SessionSheet } from '../sheets/SessionSheet'
 import { Sheet } from './Sheet'
 
-/** Which timer runs have had their toast, each by when the run started (so a stop seen twice says it once). */
+/** The saved sessions that have had their toast (their ids, the last few), so a stop seen again, or on a later visit, says nothing. */
 const TOASTED_KEY = 'tidal_long_toasted'
+const TOASTED_KEPT = 20
+const RECENT_MS = 24 * 3600_000
 
-function toastedBefore(startedAt: number): boolean {
+function toastedList(): string[] {
   try {
-    return localStorage.getItem(TOASTED_KEY) === String(startedAt)
+    const list: unknown = JSON.parse(localStorage.getItem(TOASTED_KEY) ?? '[]')
+    return Array.isArray(list) ? list.filter((id): id is string => typeof id === 'string') : []
   } catch {
-    return false
+    return []
   }
 }
 
-function rememberToasted(startedAt: number): void {
+function rememberToasted(id: string): void {
   try {
-    localStorage.setItem(TOASTED_KEY, String(startedAt))
+    localStorage.setItem(TOASTED_KEY, JSON.stringify([...toastedList().filter((each) => each !== id), id].slice(-TOASTED_KEPT)))
   } catch {
     // Storage can be blocked: this visit still remembers it (see `toasted` below).
   }
@@ -31,18 +34,21 @@ function rememberToasted(startedAt: number): void {
  * Stop now, or Stop and fix the length (which stops it and opens the saved session's edit sheet). Nothing stops unless you press
  * a button. Closing it with Escape or by tapping outside confirms nothing: it comes back when the next interval passes, or when the
  * page is loaded again. If a celebration or the walkthrough is showing, the question waits until it closes. If such a run ends some
- * other way while it was not counting and nobody answered (End, Space, Notes, GetFlashed), this page says once, in a toast, how
- * long the session was.
+ * other way (End, Space, Notes, GetFlashed) and part of it was left uncounted, a state that holds the saved session says once, in a
+ * toast, how long it was and how much counted, unless this page's own Stop was the answer. Nothing is judged from a state the page
+ * received before it last became visible: a hidden tab hears nothing, so it waits for a fresh reply before it asks.
  */
 export function LongSessionCheck() {
-  const { study, momentOpen } = useApp()
+  const app = useApp()
+  const { study, momentOpen } = app
+  const fresh = isFresh(app)
   const now = useNow()
   const timer = study?.timer
   const startedAt = timer?.active ? timer.startedAt : null
   const secs = elapsedSecs(now)
-  // Past the checked point plus the interval and not confirmed. `round` counts the intervals the timer has gone past it: 1 for the
+  // Past the checked point plus the interval and not confirmed, as of a reply received while the page was visible. `round` counts the intervals the timer has gone past it: 1 for the
   // first, 2 for the next, and so on, so a question closed unanswered stays closed until the round moves on.
-  const over = !!study && !!timer && startedAt !== null && timerCounts(study) && !timerCountsNow(study, now)
+  const over = !!study && !!timer && startedAt !== null && timerCounts(study) && fresh && !timerCountsNow(study, now)
   const round = over ? Math.max(1, Math.floor((secs * 1000 - timer.checkedMs) / Math.max(1, timer.checkEveryMs))) : 0
   const due = over ? `${startedAt}:${timer.checkedMs}:${round}` : null
 
@@ -56,12 +62,11 @@ export function LongSessionCheck() {
   const [busy, setBusy] = useState(false)
   const wanted = due !== null && dismissed !== due
   const asking = wanted && asked
-  // What this visit knows, so a blocked storage still tells only once.
-  const toasted = useRef<number | null>(null)
-  // The run this page pressed Stop on (an answer, so no toast), and the last run it saw going (with how long it had counted, and
-  // whether it was past its limit).
+  // What this visit knows, so a blocked storage still tells only once, and when the page loaded.
+  const toasted = useRef(new Set<string>())
+  const loadedAt = useRef(Date.now())
+  // The run this page pressed Stop on: an answer, so no toast.
   const stopped = useRef<number | null>(null)
-  const last = useRef<{ startedAt: number; secs: number; over: boolean } | null>(null)
 
   // Past the limit and not closed: ask (one render later, so a celebration or the walkthrough that starts with it is already known).
   useEffect(() => setAsked(wanted), [wanted])
@@ -72,21 +77,21 @@ export function LongSessionCheck() {
     else if (!momentOpen) setOpened(true)
   }, [asking, momentOpen])
 
-  // The run that was going has ended, for any reason: if this page saw it past its limit and nobody answered, say how long it was, once.
+  // The newest timer session in the state, if part of it was left uncounted (a stop past its limit, here or elsewhere) and nobody has
+  // been told: say how long it was and how much counted, once. Only a session that ended after this page loaded or in the last
+  // 24 hours, never a hand-added or an edited one (the person has already seen to its length), and never the one this page's
+  // own Stop answered.
   useEffect(() => {
     if (!study) return
-    const prev = last.current
-    if (prev && prev.startedAt !== startedAt) {
-      const run = prev.startedAt
-      if (prev.over && stopped.current !== run && toasted.current !== run && !toastedBefore(run)) {
-        toasted.current = run
-        rememberToasted(run)
-        const saved = study.sessions.filter((s) => s.startTime === run).sort((a, b) => b.endTime - a.endTime)[0]
-        showToast(`That session was ${fmtShort(saved ? saved.duration : prev.secs)}. You can fix its length in Stats.`)
-      }
-    }
-    last.current = startedAt === null ? null : { startedAt, secs, over }
-  })
+    const newest = study.sessions.filter((s) => s.source !== 'manual').sort((a, b) => b.endTime - a.endTime)[0]
+    if (!newest || newest.countedMax === undefined || newest.countedMax >= newest.duration || newest.originalDuration !== undefined) return
+    if (toasted.current.has(newest.id) || toastedList().includes(newest.id)) return
+    if (newest.endTime < loadedAt.current && newest.endTime <= Date.now() - RECENT_MS) return
+    toasted.current.add(newest.id)
+    rememberToasted(newest.id)
+    if (stopped.current === newest.startTime) return
+    showToast(`That session was ${fmtShort(newest.duration)}; ${fmtShort(newest.countedMax)} counted towards your islands. You can fix its length in Stats.`)
+  }, [study])
 
   // Stopped with "fix the length": open the edit sheet for the session as soon as the state holds it (the newest with that start).
   useEffect(() => {

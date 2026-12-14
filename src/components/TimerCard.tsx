@@ -1,7 +1,7 @@
 import { useState, type CSSProperties } from 'react'
 import { fmtClock } from '../lib/dates'
 import { timerCounts, timerCountsNow } from '../lib/journey'
-import { elapsedSecs, selectSubject, timer as timerAction, useApp } from '../lib/store'
+import { elapsedSecs, isFresh, selectSubject, timer as timerAction, useApp } from '../lib/store'
 import { Card } from './Card'
 import { usePhone } from './usePhone'
 
@@ -14,7 +14,8 @@ const SOURCES: Record<string, string> = { notes: 'in Notes', flashcards: 'in Get
  * from the page, which re-reads it every second while the timer runs.
  */
 export function TimerCard({ now, onAddSession, island }: { now: number; onAddSession: () => void; island?: string }) {
-  const { study, selectedSubjectId } = useApp()
+  const app = useApp()
+  const { study, selectedSubjectId } = app
   const phone = usePhone()
   const [busy, setBusy] = useState(false)
   if (!study) return null
@@ -24,11 +25,13 @@ export function TimerCard({ now, onAddSession, island }: { now: number; onAddSes
   // Where the time goes (boards summaryC and p1): idle with a subject chosen, and running while the timer still counts. Past
   // its checked point plus the check interval the time stops counting, and the card says so until the person confirms.
   const counts = `Counts towards ${island}`
-  const notCounting = t.active && timerCounts(study) && !timerCountsNow(study, now)
-  const running = island && timerCountsNow(study, now) ? counts : 'Studying'
+  // Judged only on a reply received since the tab last became visible: a hidden tab's state can be behind the server's checked point.
+  const fresh = isFresh(app)
+  const notCounting = t.active && timerCounts(study) && fresh && !timerCountsNow(study, now)
+  const running = island && (timerCountsNow(study, now) || !fresh) ? counts : 'Studying'
   const note = !t.active
     ? island && selectedSubjectId ? counts : ''
-    : notCounting ? 'Not counting: are you still studying?'
+    : notCounting ? (t.paused ? 'Paused · not counting' : 'Not counting: are you still studying?')
     : t.idle ? 'Paused · no activity' : [t.paused ? 'Paused' : running, SOURCES[t.source ?? '']].filter(Boolean).join(' · ')
   const next = !t.active ? 'start' : t.paused ? 'resume' : 'pause'
 

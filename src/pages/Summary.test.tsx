@@ -283,6 +283,18 @@ test('past its limit a timer from Notes says it is not counting too, and a timer
   expect(button('I’m still studying')).toBeUndefined()
 })
 
+test('a timer paused past its limit says it is paused and not counting, and its button confirms', async () => {
+  const long = 300 * 60_000
+  await open({ journey: FROST, timer: { ...idle, active: true, paused: true, subjectId: 's1', startedAt: NOW - long, elapsedMs: long, from: NOW } as Timer })
+  expect(q('.timer-note')?.textContent).toBe('Paused · not counting')
+  expect(button('I’m still studying')).toBeDefined()
+  // Paused with time to spare, it is only paused.
+  const short = 60 * 60_000
+  await reopen({ journey: FROST, timer: { ...idle, active: true, paused: true, subjectId: 's1', startedAt: NOW - short, elapsedMs: short, from: NOW } as Timer })
+  expect(q('.timer-note')?.textContent).toBe('Paused')
+  expect(button('I’m still studying')).toBeUndefined()
+})
+
 /* ---------- The timer ---------- */
 
 test('the timer card shows the subjects as chips, the first chosen, 00:00, End off and Start on, and the Space hint', async () => {

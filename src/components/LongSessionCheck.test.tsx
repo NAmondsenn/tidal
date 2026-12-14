@@ -36,10 +36,16 @@ let refuseStop: boolean
 let refuseConfirm: boolean
 const fetchMock = vi.fn()
 const reply = (status: number, body: unknown) => ({ ok: status < 400, status, json: async () => body })
-/** Ends the timer the way the server does: a session that starts when the timer did and lasts what it counted. */
-function endTimer(secs: number) {
+/**
+ * Ends the timer the way the server does: a session that starts when the timer did and lasts what it counted, saved with
+ * countedMax (how much of it counts: up to the checked point plus the interval, unless `counted` says otherwise).
+ */
+function endTimer(secs: number, counted?: number) {
   const t = server.timer
-  const made: Session = { id: `made-${t.startedAt}`, subjectId: t.subjectId!, startTime: t.startedAt!, endTime: t.startedAt! + secs * 1000, duration: secs, source: t.source }
+  const countedMax = counted ?? Math.min(secs, Math.round((t.checkedMs + t.checkEveryMs) / 1000))
+  const made: Session = {
+    id: `made-${t.startedAt}`, subjectId: t.subjectId!, startTime: t.startedAt!, endTime: t.startedAt! + secs * 1000, duration: secs, source: t.source, countedMax,
+  }
   server = { ...server, rev: server.rev + 1, timer: idle, sessions: [...server.sessions, made] }
 }
 fetchMock.mockImplementation(async (url: string, init: RequestInit = {}) => {
@@ -129,6 +135,7 @@ afterEach(async () => {
   await act(async () => root.unmount())
   host.remove()
   vi.unstubAllGlobals()
+  vi.restoreAllMocks()
   vi.useRealTimers()
 })
 
@@ -316,18 +323,23 @@ test('if the stop is refused the question stays, so nothing is lost', async () =
   expect(toast()).toBe('Something went wrong.')
 })
 
-/* ---------- A stop nobody answered ---------- */
+/* ---------- A stop that left time uncounted ---------- */
 
-test('a long timer stopped elsewhere before the question was answered gives one toast, with its length', async () => {
+const TOASTED = 'tidal_long_toasted'
+const saved = (id: string, over: Partial<Session> = {}): Session => ({
+  id, subjectId: 's1', startTime: NOW - 4 * H, endTime: NOW - H, duration: 10_800 + 60, source: null, countedMax: 10_800, ...over,
+})
+
+test('a long timer stopped elsewhere before the question was answered gives one toast, with its length and what counted', async () => {
   await open({ timer: running(3 * H + 1000) })
   await advance(1000)
   expect(dialogTitle()).toBe('Still studying?')
-  // Stopped in Notes: a 3 h 1 min session. The page finds out on its next poll.
+  // Stopped in Notes: a 3 h 1 min session, 3 h of it counted. The page finds out on its next poll.
   endTimer(3 * 3600 + 60)
   await advance(5000)
   expect(dialog()).toBeNull()
-  expect(toast()).toBe('That session was 3h 1m. You can fix its length in Stats.')
-  expect(localStorage.getItem('tidal_long_toasted')).toBe(String(STARTED))
+  expect(toast()).toBe('That session was 3h 1m; 3h counted towards your islands. You can fix its length in Stats.')
+  expect(JSON.parse(localStorage.getItem(TOASTED)!)).toEqual([`made-${STARTED}`])
   await advance(5000) // the toast goes after four seconds
   expect(toast()).toBe('')
   await advance(30_000)
@@ -341,11 +353,20 @@ test('the toast also follows an End press, and no question stays on screen', asy
   endTimer(4 * 3600)
   await advance(5000)
   expect(dialog()).toBeNull()
-  expect(toast()).toBe('That session was 4h. You can fix its length in Stats.')
+  expect(toast()).toBe('That session was 4h; 3h counted towards your islands. You can fix its length in Stats.')
 })
 
-test('no toast when the question was answered, or when this page never saw the timer past its limit', async () => {
-  // Answered with Keep going, then stopped elsewhere.
+test('a stop this page never saw past its limit still says so once the state arrives (the toast follows the saved session)', async () => {
+  await open({ timer: running(H, { startedAt: STARTED + 1 }) })
+  await advance(2000)
+  expect(dialog()).toBeNull()
+  endTimer(4 * 3600)
+  await advance(5000)
+  expect(toast()).toBe('That session was 4h; 3h counted towards your islands. You can fix its length in Stats.')
+})
+
+test('no toast when the question was answered, or when all of the session counted', async () => {
+  // Answered with Keep going, then stopped elsewhere: the confirm moved the checked point, so everything counted.
   await open({ timer: running(3 * H + 1000) })
   await advance(1000)
   await click(button('Keep going')!)
@@ -354,26 +375,127 @@ test('no toast when the question was answered, or when this page never saw the t
   await advance(5000)
   expect(toast()).toBe('')
   await closePage()
-  // A timer this page only ever saw at one hour, stopped elsewhere: it never saw it past its limit, whatever the saved length.
+  // Stopped elsewhere with all of it counted (Notes kept the checked point up).
   await open({ timer: running(H, { startedAt: STARTED + 1 }) })
   await advance(2000)
-  endTimer(4 * 3600)
+  endTimer(4 * 3600, 4 * 3600)
   await advance(5000)
   expect(toast()).toBe('')
 })
 
-test('only one toast per run, even if the same stop is seen again', async () => {
+test('only one toast per session, even if the same stop is seen again or the page is loaded again', async () => {
   await open({ timer: running(3 * H + 1000) })
   await advance(1000)
   endTimer(3 * 3600 + 60)
   await advance(5000)
-  expect(toast()).toContain('That session was 3h 1m.')
+  expect(toast()).toContain('That session was 3h 1m;')
   await advance(5000)
-  // The same run comes back (an old reply arriving late is not a new stop): nothing more to say.
-  setServerTimer(running(3 * H + 60_000))
+  // Another change (a rev bump) brings the same session again: nothing more to say.
+  server = { ...server, rev: server.rev + 1 }
   await advance(5000)
-  setServerTimer(idle)
+  expect(toast()).toBe('')
+  const kept = server
+  await closePage()
+  await open(kept)
+  expect(toast()).toBe('')
+})
+
+test('a session that ended before the page loaded is told if it ended in the last 24 hours, and not if it is older', async () => {
+  await open({ sessions: [saved('recent')] })
+  expect(toast()).toBe('That session was 3h 1m; 3h counted towards your islands. You can fix its length in Stats.')
+  await closePage()
+  localStorage.clear()
+  await open({ sessions: [saved('old', { startTime: NOW - 30 * H, endTime: NOW - 26 * H })] })
+  expect(toast()).toBe('')
+})
+
+test('only the newest timer session is told, hand-added ones and edited ones never are, and a session with nothing left over is not', async () => {
+  await open({ sessions: [saved('hand', { source: 'manual', countedMax: undefined, endTime: NOW - 10 * 60_000 })] })
+  expect(toast()).toBe('')
+  await closePage()
+  await open({ sessions: [saved('edited', { originalDuration: 10_000 })] })
+  expect(toast()).toBe('')
+  await closePage()
+  await open({ sessions: [saved('whole', { countedMax: 10_860 })] })
+  expect(toast()).toBe('')
+  await closePage()
+  await open({ sessions: [saved('before', { endTime: NOW - 3 * H }), saved('newest', { endTime: NOW - H, duration: 7200 + 600, countedMax: 7200 })] })
+  expect(toast()).toBe('That session was 2h 10m; 2h counted towards your islands. You can fix its length in Stats.')
+  expect(JSON.parse(localStorage.getItem(TOASTED)!)).toEqual(['newest'])
+})
+
+test('the list of told sessions keeps the last 20, and a blocked storage still tells only once in a visit', async () => {
+  localStorage.setItem(TOASTED, JSON.stringify(Array.from({ length: 20 }, (_, i) => `old${i}`)))
+  await open({ sessions: [saved('new')] })
+  const list = JSON.parse(localStorage.getItem(TOASTED)!) as string[]
+  expect(list).toHaveLength(20)
+  expect(list[19]).toBe('new')
+  expect(list).not.toContain('old0')
+  await closePage()
+  const blocked = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw new Error('blocked') })
+  vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('blocked') })
+  await open({ sessions: [saved('again')] })
+  expect(toast()).toContain('That session was 3h 1m;')
   await advance(5000)
+  server = { ...server, rev: server.rev + 1 }
+  await advance(5000)
+  expect(toast()).toBe('')
+  blocked.mockRestore()
+  vi.restoreAllMocks()
+})
+
+/* ---------- Coming back to a hidden tab ---------- */
+
+type Tab = { mockReturnValue(value: 'visible' | 'hidden'): unknown }
+const hideTab = (tab: Tab) => act(async () => { tab.mockReturnValue('hidden'); document.dispatchEvent(new Event('visibilitychange')) })
+// Shown again without waiting for the reply the page asks for, so what the page does with the old state shows.
+const showTab = (tab: Tab) => act(() => { tab.mockReturnValue('visible'); document.dispatchEvent(new Event('visibilitychange')) })
+const note = () => q('.timer-note')?.textContent
+
+test('coming back to a hidden tab asks nothing and shows no "not counting" until the server has answered again', async () => {
+  const tab = vi.spyOn(document, 'visibilityState', 'get')
+  tab.mockReturnValue('visible')
+  await open({ timer: running(H) })
+  await hideTab(tab)
+  await advance(4 * H)
+  // Meanwhile Notes keeps the checked point moving, which this page does not hear about while hidden.
+  setServerTimer(running(5 * H, { checkedMs: 5 * H - 60_000 }))
+  showTab(tab)
+  expect(dialog()).toBeNull()
+  expect(note()).not.toContain('Not counting')
+  await settle()
+  await settle()
+  expect(dialog()).toBeNull()
+  expect(note()).not.toContain('Not counting')
+  expect(toast()).toBe('')
+})
+
+test('coming back to a hidden tab where the timer really is past its limit asks as soon as the reply (even "unchanged") arrives', async () => {
+  const tab = vi.spyOn(document, 'visibilityState', 'get')
+  tab.mockReturnValue('visible')
+  await open({ timer: running(H) })
+  await hideTab(tab)
+  await advance(4 * H)
+  showTab(tab)
+  expect(dialog()).toBeNull()
+  expect(note()).not.toContain('Not counting')
+  await settle()
+  await settle()
+  expect(dialogTitle()).toBe('Still studying?')
+  expect(note()).toBe('Not counting: are you still studying?')
+})
+
+test('a timer stopped elsewhere while the tab was hidden, with everything counted, gives no toast and no question', async () => {
+  const tab = vi.spyOn(document, 'visibilityState', 'get')
+  tab.mockReturnValue('visible')
+  await open({ timer: running(H) })
+  await hideTab(tab)
+  await advance(4 * H)
+  endTimer(5 * 3600, 5 * 3600)
+  showTab(tab)
+  await settle()
+  await settle()
+  expect(dialog()).toBeNull()
   expect(toast()).toBe('')
 })
 

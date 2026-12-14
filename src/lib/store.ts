@@ -26,6 +26,10 @@ export interface AppState {
   replays: number
   /** A journey overlay (the celebration or the walkthrough) is on screen: the long-session question waits until it closes. */
   momentOpen: boolean
+  /** When (ms) the page last became visible (0: it never was hidden). Nothing the page held before then is known to be current. */
+  visibleSince: number
+  /** When (ms) the server last answered with the study data (or said it was unchanged): fresh once it is not before visibleSince. */
+  freshAt: number
 }
 
 const POLL_MS = 5000
@@ -34,7 +38,7 @@ const TOAST_MS = 4000
 const ACTIVITY_EVENTS = ['keydown', 'pointerdown', 'pointermove', 'wheel', 'touchstart', 'scroll'] as const
 
 const initial = (): AppState => ({
-  phase: 'loading', user: null, study: null, syncedAt: 0, toast: null, notice: null, selectedSubjectId: null, replays: 0, momentOpen: false,
+  phase: 'loading', user: null, study: null, syncedAt: 0, toast: null, notice: null, selectedSubjectId: null, replays: 0, momentOpen: false, visibleSince: 0, freshAt: 0,
 })
 
 let state: AppState = initial()
@@ -55,6 +59,15 @@ const OFFLINE_TEXT = new OfflineError().message
 function set(patch: Partial<AppState>): void {
   state = { ...state, ...patch }
   listeners.forEach((l) => l())
+}
+
+/**
+ * Whether the study data was confirmed by the server since the page last became visible. While a tab is hidden the polls stop but
+ * the timer's checked point can move (Notes, GetFlashed), so on coming back what the page holds may be behind: anything that
+ * would act on "the timer is past its limit" waits for a fresh reply.
+ */
+export function isFresh(app: AppState): boolean {
+  return app.freshAt >= app.visibleSince
 }
 
 const subscribe = (listener: () => void) => {
@@ -124,7 +137,7 @@ const notOlder = (reply: StudyState) => !state.study || reply.rev >= state.study
 function applyStudy(reply: StudyState, extra: Partial<AppState> = {}): void {
   const now = Date.now()
   applied++
-  set({ study: { ...reply, receivedAt: now }, syncedAt: now, selectedSubjectId: chooseSubject(reply, state.selectedSubjectId), ...extra })
+  set({ study: { ...reply, receivedAt: now }, syncedAt: now, freshAt: now, selectedSubjectId: chooseSubject(reply, state.selectedSubjectId), ...extra })
   if (reply.settings?.appearance) applyAppearance(reply.settings.appearance)
 }
 
@@ -296,7 +309,11 @@ async function poll(): Promise<void> {
     regainedContact()
     // A change sent or applied while this was on its way is newer than this reply, even when its own reply has not come in yet
     // (applying this would flash the state from before it): the next poll catches up.
-    if (isState(reply) && applied === before && sent === sentBefore) applyStudy(reply)
+    if (applied === before && sent === sentBefore) {
+      if (isState(reply)) applyStudy(reply)
+      // "Unchanged" still confirms what the page holds (set only when it was waiting for that: it would redraw every screen).
+      else if (state.freshAt < state.visibleSince) set({ freshAt: Date.now() })
+    }
   } catch (err) {
     if (state.phase !== 'ready') return
     if (sessionEnded(err)) return
@@ -331,13 +348,16 @@ async function activity(): Promise<void> {
 export function startLiveUpdates(): () => void {
   const onPoll = () => void poll()
   const onActivity = () => void activity()
+  const onVisible = () => visible() && set({ visibleSince: Date.now() })
   const every = setInterval(onPoll, POLL_MS)
   window.addEventListener('focus', onPoll)
+  document.addEventListener('visibilitychange', onVisible)
   document.addEventListener('visibilitychange', onPoll)
   for (const name of ACTIVITY_EVENTS) document.addEventListener(name, onActivity, { capture: true, passive: true })
   return () => {
     clearInterval(every)
     window.removeEventListener('focus', onPoll)
+    document.removeEventListener('visibilitychange', onVisible)
     document.removeEventListener('visibilitychange', onPoll)
     for (const name of ACTIVITY_EVENTS) document.removeEventListener(name, onActivity, { capture: true })
   }

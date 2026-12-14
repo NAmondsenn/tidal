@@ -563,6 +563,7 @@ export function timerAction(s, action, subjectId, { source = null, detail = null
     if (!t.active) return
     const elapsed = elapsedMs(t, now)
     if (elapsed >= MIN_SESSION_MS) {
+      // The interval in force at the stop, whatever it was while the timer ran.
       const countedMax = Math.round(Math.min(elapsed, (t.checkedMs ?? 0) + checkEveryMs(s)) / 1000)
       insertSession(s, {
         id: crypto.randomUUID(), subjectId: t.subjectId, startTime: t.startedAt, endTime: now, duration: Math.round(elapsed / 1000),
@@ -614,7 +615,9 @@ export function publicState(s, now, journeyOptions = {}) {
 
 /**
  * Someone just did something in one of the apps: the idle clock starts again, an idle pause ends, and a running timer's
- * checked point moves up to now (a timer paused by hand keeps its own, so a break spent in the apps adds nothing to it).
+ * checked point moves up to now while the timer is still counting (elapsed no further than the checked point plus the
+ * interval). Past that, only an answer to "Still studying?" (confirm) moves it, so coming back to a forgotten timer doesn't
+ * count the hours it sat. A timer paused by hand keeps its checked point, so a break spent in the apps adds nothing to it.
  * Returns true when the state needs saving: when it ended an idle pause, or moved the checked point a minute or more. A
  * smaller move is left until it adds up to a minute, so the checked point in memory is always the saved one.
  */
@@ -630,6 +633,7 @@ export function noteActivity(s, now) {
   if (t.paused) return false
   const checked = t.checkedMs ?? 0
   const elapsed = elapsedMs(t, now)
+  if (elapsed > checked + checkEveryMs(s)) return woke
   if (!woke && elapsed - checked < CHECK_SAVE_MS) return false
   t.checkedMs = Math.max(checked, elapsed)
   return true

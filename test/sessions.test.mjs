@@ -351,6 +351,14 @@ test('POST /api/timer confirm moves the checked point up to now and saves it; al
   assert.equal(saved.countedMax, saved.duration)
 })
 
+test('activity on a forgotten 9-hour timer moves nothing, so stopping it still counts 3 hours', async () => {
+  await timerStarted(9 * HOUR)
+  await t.api('POST', '/timer', { action: 'activity' })
+  assert.equal((await t.api('GET', '/state')).body.timer.checkedMs, 0)
+  await t.api('POST', '/timer', { action: 'stop' })
+  assert.equal(t.readState().sessions[0].countedMax, 3 * 3600)
+})
+
 test('confirm with no timer running changes nothing', async () => {
   const res = await t.api('POST', '/timer', { action: 'confirm' })
   assert.equal(res.status, 200); assert.equal(res.body.timer.active, false); assert.equal(res.body.timer.checkedMs, 0)
@@ -362,10 +370,10 @@ test('activity in Tidal or in Notes moves the checked point and saves it, and No
   const first = t.readState().timer.checkedMs
   assert.ok(Math.abs(first - 2 * HOUR) < 5000, String(first))
   await t.stop()
-  await timerStarted(5 * HOUR, 'notes')
+  await timerStarted(2 * HOUR, 'notes')
   const reply = await t.internal('/timer', { app: 'notes', action: 'activity' })
   assert.equal(reply.status, 200)
-  assert.ok(Math.abs(t.readState().timer.checkedMs - 5 * HOUR) < 5000)
+  assert.ok(Math.abs(t.readState().timer.checkedMs - 2 * HOUR) < 5000)
   assert.deepEqual(Object.keys(reply.body), ['timer', 'goalSecs', 'prompt', 'subjects', 'sessions', 'url', 'flashcardsUrl'])
   assert.deepEqual(Object.keys(reply.body.timer), ['active', 'paused', 'idle', 'elapsedMs', 'source', 'detail', 'subject'])
   const stopped = await t.internal('/timer', { app: 'notes', action: 'stop' })

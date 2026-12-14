@@ -941,6 +941,30 @@ test('a forgotten 9-hour timer checking every 3 hours counts 3 hours; answered K
   assert.equal(answered.sessions[0].countedMax, 9 * 3600 + 20)
 })
 
+test('activity after a forgotten timer has passed its limit moves nothing; only an answer counts the hours it sat', () => {
+  const touched = running().s
+  assert.equal(noteActivity(touched, 9 * HOUR), false, 'nothing to save'); assert.equal(touched.timer.checkedMs, 0)
+  timerAction(touched, 'stop', null, {}, 9 * HOUR + MIN)
+  assert.equal(touched.sessions[0].countedMax, 3 * 3600)
+  const answered = running().s
+  noteActivity(answered, 9 * HOUR)
+  timerAction(answered, 'confirm', null, {}, 9 * HOUR + 10 * SEC)
+  timerAction(answered, 'stop', null, {}, 9 * HOUR + 10 * SEC)
+  assert.equal(answered.sessions[0].countedMax, 9 * 3600 + 10)
+  const edge = running().s
+  assert.equal(noteActivity(edge, 3 * HOUR), true, 'exactly at the limit it still counts'); assert.equal(edge.timer.checkedMs, 3 * HOUR)
+  assert.equal(noteActivity(running().s, 3 * HOUR + 1), false, 'a millisecond past it does not')
+})
+
+test('waking an idle pause still works when the time before the pause is past the limit, and moves nothing', () => {
+  const { s, subject } = withSubject()
+  updateSettings(s, { longSessionHours: 1 }, 0)
+  startFromNotes(s, subject, 0)
+  s.timer.lastActivity = 2 * HOUR                                  // as if the idle clock had been kept going without a check
+  assert.equal(pauseIfIdle(s, 2 * HOUR + 10 * MIN), true)
+  assert.equal(noteActivity(s, 3 * HOUR), true, 'woke it, so it saves'); assert.equal(s.timer.paused, false); assert.equal(s.timer.checkedMs, 0)
+})
+
 test('six hours in Notes with steady typing all count, and the time never passes the checked point and the interval', () => {
   const { s, subject } = withSubject()
   updateSettings(s, { longSessionHours: 1 }, 0)

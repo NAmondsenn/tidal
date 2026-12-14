@@ -1,0 +1,318 @@
+import { describe, expect, it } from 'vitest'
+import { Canvas, D, DP, K, S, T, drawSprite, escapeText, grey, mix, rng, seeded, shade, sprite } from './svg'
+import { KINDS, WATER, decor, drawIsland, drawTile, type IslandDesign } from './terrain'
+
+// Stub sprites stand in for the real ones (later tasks register those). 'test-mark' draws one rect in a known colour and
+// 'test-label' prints its option, so the tests can count what was drawn and where; the three tags say which extra was drawn.
+for (const tag of ['front', 'back', 'sky']) sprite(`test-${tag}`, (c, x, y) => c.text(x, y, tag))
+sprite('test-mark', (c, x, y) => c.rect(x, y, 1, 1, '#ff0000'))
+sprite('test-label', (c, x, y, o) => {
+  c.rect(x, y, 2, 2, '#00ff00')
+  c.text(x, y, String(o.label ?? ''), { size: 5 })
+})
+
+// 5x5: a water rim, a corner left empty ('.'), and cliffs: row 2 is higher than row 3.
+const design: IslandDesign = {
+  id: 'test',
+  name: 'Test',
+  seed: 7,
+  kinds: ['.wwww', 'wsggw', 'wgkgw', 'wsggw', 'wwwww'],
+  heights: ['22222', '23332', '24442', '22222', '22222'],
+  objects: [
+    ['test-mark', 1, 1],
+    ['test-mark', 2, 2],
+    ['test-mark', 3, 3],
+    ['test-label', 2, 1, { label: 'a<b>&' }],
+    ['test-mark', 0, 1],
+    ['test-mark', 4, 1],
+    ['test-mark', 0, 3],
+    ['test-mark', 4, 3],
+  ],
+  seaFront: [['test-front', 2, 6]],
+  seaBack: [['test-back', 2, -2]],
+  sky: [['test-sky', 3, -1]],
+}
+
+const draw = (opts: Parameters<typeof drawIsland>[4] = {}, d = design) => {
+  const c = new Canvas()
+  drawIsland(c, d, 200, 150, opts)
+  return c.markup()
+}
+const count = (s: string, sub: string) => s.split(sub).length - 1
+// Every land tile paints one top rect of this size (water tiles too); nothing else is this size.
+const TILE_TOP = `width="${(S + 0.5).toFixed(1)}" height="${(DP + 0.5).toFixed(1)}"`
+const tiles = (s: string) => count(s, TILE_TOP)
+const marks = (s: string) => count(s, 'fill="#ff0000"')
+
+describe('constants and colour helpers', () => {
+  it('keeps the original drawing constants', () => {
+    expect([T, S, K, DP, D]).toEqual([9, 18, 0.62, 18 * 0.62, 8])
+  })
+  it('mixes, shades and greys', () => {
+    expect(mix('#000000', '#ffffff', 0.5)).toBe('#808080')
+    expect(shade('#ffffff', -0.5)).toBe('#808080')
+    expect(shade('#336699', 0)).toBe('#336699')
+    expect(shade('#000000', 1)).toBe('#ffffff')
+    expect(grey('#000000')).toBe('#1f3a55')
+    expect(grey('#ffffff')).toBe('#7a8ca0')
+  })
+  it('knows every terrain kind and water kind', () => {
+    expect(Object.keys(KINDS)).toHaveLength(18)
+    expect(Object.keys(WATER)).toHaveLength(5)
+  })
+})
+
+describe('randomness', () => {
+  it('is the same for the same seed and spread over 0..1', () => {
+    const a = seeded(5)
+    const b = seeded(5)
+    const xs = Array.from({ length: 50 }, () => a.random())
+    expect(xs.every((v) => v === b.random() && v >= 0 && v < 1)).toBe(true)
+    expect(new Set(xs).size).toBe(50)
+    expect(seeded(6).random()).not.toBe(seeded(5).random())
+  })
+  it('gives uniform and choice in range', () => {
+    const r = seeded(1)
+    for (let k = 0; k < 100; k++) {
+      const u = r.uniform(-5, 5)
+      expect(u >= -5 && u < 5).toBe(true)
+      expect(['a', 'b', 'c']).toContain(r.choice(['a', 'b', 'c']))
+    }
+  })
+  it('rng depends on x, y and the salt', () => {
+    expect(rng(3, 4).random()).toBe(rng(3, 4).random())
+    expect(rng(3, 4).random()).not.toBe(rng(4, 3).random())
+    expect(rng(3, 4, 1).random()).not.toBe(rng(3, 4).random())
+  })
+})
+
+describe('the canvas', () => {
+  it('writes numbers the way the Python kit did', () => {
+    const c = new Canvas()
+    c.rect(1.25, 2, 3, 4, '#abcdef')
+    c.circ(5, 6, 2, '#112233', ' opacity="0.5"')
+    c.line(0, 0, 1, 1, '#000000', 2)
+    c.svgOpen(100, 50)
+    const m = c.markup()
+    expect(m).toContain('<rect x="1.3" y="2.0" width="3.0" height="4.0" fill="#abcdef"/>')
+    expect(m).toContain('<ellipse cx="5.0" cy="6.0" rx="2.0" ry="2.0" fill="#112233" opacity="0.5"/>')
+    expect(m).toContain('stroke-width="2"')
+    expect(m).toContain('viewBox="0 0 100 50"')
+  })
+  it('draws paths with a stroke and the composite shapes', () => {
+    const c = new Canvas()
+    c.path('M0 0 L1 1', { stroke: '#123456', sw: 3 })
+    c.path('M0 0 L1 1', '#654321')
+    c.box(10, 10, 5, 6, ['#111111', '#222222', '#333333'])
+    c.roof(10, 10, 5, 8, '#111111', '#222222')
+    c.cylinder(10, 10, 3, 9, '#111111', '#222222')
+    c.cone(10, 10, 3, 9, '#444444')
+    c.dome(10, 10, 3, 5, '#444444')
+    c.glow(10, 10, 4, '#ffee00')
+    c.leaf(10, 10, 30, 8, 2, '#00aa00')
+    c.shadow(1, 2, 3)
+    const m = c.markup()
+    expect(m).toContain('stroke="#123456" stroke-width="3"')
+    expect(m).toContain('fill="#654321"')
+    expect(count(m, '<polygon')).toBe(3)
+    expect(m).not.toContain('NaN')
+    expect(m).not.toContain('undefined')
+  })
+  it('escapes text', () => {
+    expect(escapeText(`<b>&"'`)).toBe('&lt;b&gt;&amp;&quot;&#39;')
+    const c = new Canvas()
+    c.text(1, 2, `<script>alert('x')</script> & "y"`)
+    const m = c.markup()
+    expect(m).not.toContain('<script')
+    expect(m).toContain('&lt;script&gt;')
+    expect(m).toContain('&amp;')
+    expect(count(m, '<text')).toBe(1)
+  })
+  it('keeps two canvases apart', () => {
+    const a = new Canvas()
+    const b = new Canvas()
+    a.filter = grey
+    a.rect(0, 0, 1, 1, '#ff0000')
+    b.rect(0, 0, 1, 1, '#ff0000')
+    expect(a.markup()).not.toBe(b.markup())
+    expect(b.markup()).toContain('#ff0000')
+  })
+})
+
+describe('sprites', () => {
+  it('draws a registered sprite and passes its options', () => {
+    const c = new Canvas()
+    drawSprite(c, 'test-label', 4, 5, { label: 'hi' })
+    expect(c.markup()).toContain('>hi</text>')
+  })
+  it('fails loudly on an unknown name', () => {
+    expect(() => drawSprite(new Canvas(), 'nope', 0, 0)).toThrow(/nope/)
+  })
+})
+
+describe('terrain tiles and decor', () => {
+  it('draws a tile and its cliff face against lower ground', () => {
+    const c = new Canvas()
+    const land = new Map<string, [string, number]>([['0,0', ['g', 4]]])
+    drawTile(c, 0, 0, 0, 0, 'g', 4, land)
+    expect(tiles(c.markup())).toBe(1)
+    expect(c.markup()).toContain('fill="#9b6a3f"') // the grass cliff face
+  })
+  it('scatters decor only from its random stream, the same way each time', () => {
+    const run = () => {
+      const c = new Canvas()
+      const r = seeded(3)
+      for (const k of Object.keys(KINDS).concat(Object.keys(WATER))) decor(c, k, 10, 10, r)
+      return c.markup()
+    }
+    const a = run()
+    expect(a.length).toBeGreaterThan(200)
+    expect(a === run()).toBe(true)
+  })
+})
+
+describe('drawIsland', () => {
+  it('is the same markup for the same input, and independent of other drawings', () => {
+    const a = draw({ scale: 0.8, progress: 0.5 })
+    const other = new Canvas()
+    drawIsland(other, design, 50, 50, { locked: true })
+    const b = draw({ scale: 0.8, progress: 0.5 })
+    expect(a.length).toBe(b.length)
+    expect(a === b).toBe(true)
+  })
+  it('returns where it drew', () => {
+    const c = new Canvas()
+    const p = drawIsland(c, design, 200, 150, { scale: 0.5 })
+    expect(p).toEqual({ ox: 200 - (5 * S) / 2, oy: 150 - (5 * DP) / 2, n: 5, scale: 0.5, cx: 200, cy: 150 })
+  })
+  it('draws every land tile at full size, skipping "."', () => {
+    expect(tiles(draw())).toBe(24)
+    expect(tiles(draw({ progress: 1 }))).toBe(24)
+  })
+  it('starts as a 3x3 floe and is whole by 30%', () => {
+    expect(tiles(draw({ progress: 0 }))).toBe(9)
+    expect(tiles(draw({ progress: 0.3 }))).toBe(24)
+    expect(tiles(draw({ progress: 0.9 }))).toBe(24)
+    // in between the floe grows: 3 + 2 * (0.15 / 0.3) = 4 across, 4x4 minus the empty corner is outside it (start 0 or 1)
+    const mid = tiles(draw({ progress: 0.15 }))
+    expect(mid).toBeGreaterThan(9)
+    expect(mid).toBeLessThan(24)
+  })
+  it('lets the heights rise from 15% to 50%', () => {
+    // the cliff faces are taller the more it has risen: the markup grows with progress, then stops at 50%
+    const len = (p: number) => draw({ progress: p }).length
+    expect(len(0.15)).toBeLessThan(len(0.5))
+    expect(draw({ progress: 0.5 }).includes('fill="#9b6a3f"')).toBe(true)
+    const a = draw({ progress: 0.5, locked: false })
+    const b = draw({ progress: 0.5 })
+    expect(a === b).toBe(true)
+  })
+  it('adds objects from 25% to 100%', () => {
+    // the 8 objects: 7 marks and 1 label; three marks are in the 3x3 floe
+    expect(marks(draw({ progress: 0 }))).toBe(0)
+    expect(marks(draw({ progress: 0.25 }))).toBe(0)
+    expect(marks(draw({ progress: 0.3 }))).toBe(0) // floor(8 * 0.0667) = 0
+    // at 0.625 half of the 8 objects: the first four in order are mark, mark, mark, label
+    const half = draw({ progress: 0.625 })
+    expect(marks(half)).toBe(3)
+    expect(count(half, 'fill="#00ff00"')).toBe(1)
+    expect(count(half, '>front<')).toBe(1) // 62.5% is past the 60% the sea and sky things come in at
+    const full = draw({ progress: 1 })
+    expect(marks(full)).toBe(7)
+    expect(count(full, '<text')).toBe(4) // the label plus the three extras
+    expect(marks(draw())).toBe(7)
+  })
+  it('keeps only objects that sit on land while it is a floe', () => {
+    const d2: IslandDesign = { ...design, objects: [['test-mark', 2, 2], ['test-mark', 0, 1]] }
+    expect(marks(draw({ progress: 1 }, d2))).toBe(2)
+    expect(marks(draw({ progress: 0.9 }, d2))).toBe(1) // floor(2 * 0.867)
+    // at the first moments only the objects on the 3x3 floe count, and then none of them has appeared yet
+    const d3: IslandDesign = { ...design, objects: [['test-mark', 0, 1], ['test-mark', 2, 2]] }
+    expect(marks(draw({ progress: 0 }, d3))).toBe(0)
+    expect(marks(draw({ progress: 0.3 }, d3))).toBe(0)
+    const d4: IslandDesign = { ...design, objects: Array.from({ length: 40 }, () => ['test-mark', 2, 2] as [string, number, number]) }
+    expect(marks(draw({ progress: 0.625 }, d4))).toBe(20)
+    expect(marks(draw({ progress: 0 }, d4))).toBe(0)
+  })
+  it('brings sea and sky things in from 60%', () => {
+    const extras = (s: string) => ['>front<', '>back<', '>sky<'].map((t) => count(s, t))
+    expect(extras(draw({ progress: 0.59 }))).toEqual([0, 0, 0])
+    expect(extras(draw({ progress: 0.6 }))).toEqual([1, 1, 1])
+    expect(extras(draw({ progress: 1 }))).toEqual([1, 1, 1])
+    expect(extras(draw())).toEqual([1, 1, 1])
+  })
+  it('shifts and orders objects with dx, dy and z, and keeps those out of the sprite options', () => {
+    const d: IslandDesign = {
+      ...design,
+      seaFront: [],
+      seaBack: [],
+      sky: [],
+      objects: [
+        ['test-label', 2, 2, { label: 'plain' }],
+        ['test-label', 2, 2, { label: 'moved', dx: 10, dy: -4, z: 1 }],
+      ],
+    }
+    const m = draw({}, d)
+    const x = (label: string) => {
+      const mt = m.match(new RegExp(`<text x="([-0-9.]+)" y="([-0-9.]+)"[^>]*>${label}<`))
+      return mt ? [Number(mt[1]), Number(mt[2])] : [NaN, NaN]
+    }
+    const [px, py] = x('plain')
+    const [mx, my] = x('moved')
+    expect(mx - px).toBeCloseTo(10, 5)
+    expect(my - py).toBeCloseTo(-4, 5)
+    expect(m).not.toContain('dx=')
+  })
+  it('draws feature layers over the island', () => {
+    const base = draw()
+    const withExtras = draw({ extras: [[['test-mark', 2, 3]], [['test-mark', 3, 2], ['test-mark', 1, 3]]] })
+    expect(marks(withExtras)).toBe(marks(base) + 3)
+    // extras show whatever the progress
+    expect(marks(draw({ progress: 0.7, extras: [[['test-mark', 2, 2]]] }))).toBeGreaterThan(marks(draw({ progress: 0.7 })))
+  })
+  it('wraps the island in a scaled group', () => {
+    const m = draw({ scale: 0.62 })
+    expect(m.startsWith('<g transform="translate(200.0 150.0) scale(0.62) translate(-200.0 -150.0)"')).toBe(true)
+    expect(m.endsWith('</g>')).toBe(true)
+  })
+  it('greys every colour when locked', () => {
+    const open = draw()
+    const locked = draw({ locked: true })
+    expect(open).toContain('#ff0000')
+    expect(open).toContain('#4fc3ec')
+    expect(locked).not.toContain('#ff0000')
+    expect(locked).not.toContain('#00ff00')
+    expect(locked).not.toContain('#4fc3ec')
+    expect(locked).toContain('opacity="0.92"')
+    expect(open).not.toContain('opacity="0.92"')
+    // Every colour is on the grey ramp from #1f3a55 to #7a8ca0, except the black of the soft shadows
+    const hexes = [...locked.matchAll(/#([0-9a-f]{6})/g)].map((m) => m[1]).filter((h) => h !== '000000')
+    expect(hexes.length).toBeGreaterThan(50)
+    const bad = hexes.filter((h) => {
+      const r = parseInt(h.slice(0, 2), 16)
+      const g = parseInt(h.slice(2, 4), 16)
+      const b = parseInt(h.slice(4, 6), 16)
+      return r < 0x1f || r > 0x7a || g < 0x3a || g > 0x8c || b < 0x55 || b > 0xa0
+    })
+    expect(bad).toEqual([])
+  })
+  it('does not leave the grey filter on after a locked island', () => {
+    const c = new Canvas()
+    drawIsland(c, design, 0, 0, { locked: true })
+    expect(c.filter).toBeNull()
+    c.rect(0, 0, 1, 1, '#ff0000')
+    expect(c.markup().endsWith('fill="#ff0000"/>')).toBe(true)
+  })
+  it('escapes text from objects and never writes style', () => {
+    for (const opts of [{}, { locked: true }, { progress: 0 }, { progress: 0.5 }, { progress: 1 }]) {
+      const m = draw(opts)
+      expect(m).not.toContain('style=')
+      expect(m).not.toContain('<style')
+      expect(m).not.toContain('NaN')
+      expect(m).not.toContain('undefined')
+    }
+    const m = draw()
+    expect(m).toContain('a&lt;b&gt;&amp;')
+    expect(m).not.toContain('a<b>')
+  })
+})

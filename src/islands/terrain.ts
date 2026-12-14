@@ -1,0 +1,316 @@
+/**
+ * Island ground: seamless square tiles, cliff faces, water, and small scattered details, and `drawIsland` with the progress
+ * rules. A port of terrain.py from the island mockups (.superpowers/island-mockups). The sprites are registered by name in
+ * svg.ts (the later tasks add the real ones); terrain.py imported its sprite modules here, which the page's scene code does
+ * instead.
+ */
+import { Canvas, D, DP, S, Rng, drawSprite, grey, pyRound, seeded, shade, type SpriteOpts } from './svg'
+
+/** top, cliff face, lip along the top of a cliff (or null) */
+export const KINDS: Record<string, readonly [string, string, string | null]> = {
+  s: ['#f4dca0', '#d9b46f', null], // sand
+  d: ['#f2c46e', '#cf9b4b', null], // desert sand
+  t: ['#e9cd92', '#c49c58', null], // sandstone paving
+  g: ['#6cc96f', '#9b6a3f', '#58b85e'], // grass
+  j: ['#3e9f57', '#8a5c36', '#33904c'], // jungle floor
+  r: ['#a7a7ad', '#86868d', null], // rock
+  b: ['#4a4246', '#2f2a2d', null], // basalt
+  n: ['#f4f8fc', '#c3d2df', '#ffffff'], // snow
+  i: ['#c6ecfc', '#93cbe6', null], // ice
+  k: ['#ffc6dc', '#f09bbf', '#ffffff'], // candy floor with icing drips
+  f: ['#fff4f8', '#f5c9da', '#ffffff'], // frosting
+  m: ['#2fae9f', '#5a3f2e', '#259486'], // glow moss
+  e: ['#bba3ff', '#7d5fd1', '#d8caff'], // aether ground
+  h: ['#3d3557', '#221d33', null], // shadow stone
+  M: ['#f7f4ee', '#d6d0c2', null], // marble
+  u: ['#7ad46f', '#9b6a3f', '#66c45e'], // lawn
+  y: ['#c99a62', '#8c6538', null], // wooden decking
+  p: ['#d9c7a2', '#b39d74', null], // dirt path
+}
+
+/** top, face */
+export const WATER: Record<string, readonly [string, string]> = {
+  w: ['#4fc3ec', '#3aa6d4'],
+  o: ['#5fe0f5', '#36bdd6'],
+  c: ['#7a4528', '#5e331d'],
+  l: ['#ff7a1f', '#e05310'],
+  q: ['#5ef2b3', '#2fc08a'],
+}
+
+const SPR = ['#ff5fa2', '#7ad7ff', '#ffe066', '#8ef0a0', '#ffffff', '#b07cf5']
+
+/** [sprite name, column, row, options]. The options go to the sprite, except z (draw row shift), dx and dy (pixel shift). */
+export interface ObjOpts extends SpriteOpts {
+  z?: number
+  dx?: number
+  dy?: number
+}
+export type ObjectSpec = readonly [string, number, number, ObjOpts?]
+/** A list of sprites placed on an island (the living feature): [name, i, j, opts]. */
+export type FeatureLayer = readonly ObjectSpec[]
+
+export interface IslandDesign {
+  id: string
+  name: string
+  seed: number
+  /** Rows of tile kinds, back (row 0) to front; '.' is no tile. */
+  kinds: readonly string[]
+  /** Rows of heights in levels, same shape as kinds. */
+  heights: readonly string[]
+  objects: readonly ObjectSpec[]
+  seaFront?: readonly ObjectSpec[]
+  seaBack?: readonly ObjectSpec[]
+  sky?: readonly ObjectSpec[]
+}
+
+export interface DrawOpts {
+  scale?: number
+  locked?: boolean
+  /** 0..1: how far along the island is. Left out, the island is drawn whole. */
+  progress?: number
+  /** Feature layers, drawn on top of the island's own objects whatever the progress. */
+  extras?: readonly FeatureLayer[]
+}
+
+export interface Placed {
+  ox: number
+  oy: number
+  n: number
+  scale: number
+  cx: number
+  cy: number
+}
+
+type Land = Map<string, [string, number]>
+const key = (i: number, j: number) => `${i},${j}`
+const f1 = (v: number) => v.toFixed(1)
+const clamp01 = (v: number) => Math.max(0, Math.min(1, v))
+
+export function decor(c: Canvas, k: string, x: number, y: number, r: Rng): void {
+  const cx = x + S / 2
+  const cy = y + DP / 2
+  const p = r.random()
+  const ux = cx + r.uniform(-5, 5)
+  const uy = cy + r.uniform(-2.5, 2.5)
+  if (k === 's') {
+    if (p < 0.3) {
+      c.circ(ux, uy, 0.9, '#fff3dc')
+      c.circ(ux + 2.4, uy + 1, 0.7, '#e8c98a')
+    }
+  } else if (k === 'd') {
+    if (p < 0.4) c.path(`M${f1(ux - 5)} ${f1(uy)} q2.5 -1.6 5 0 t5 0`, { stroke: '#d9a95a', sw: 0.7 })
+  } else if (k === 'g' || k === 'u') {
+    if (p < 0.4) {
+      for (const dx of [-1.6, 0, 1.6]) c.line(ux + dx, uy, ux + dx * 1.6, uy - 3, '#3f9e52', 0.8)
+    } else if (p < 0.55) {
+      c.circ(ux, uy, 1.1, r.choice(['#ff6b8a', '#ffd84f', '#ffffff', '#b07cf5']))
+      c.circ(ux, uy, 0.4, '#fff3b0')
+    }
+  } else if (k === 'j') {
+    if (p < 0.45) {
+      for (const a of [220, 270, 320]) c.leaf(ux, uy, a, 5, 1.1, '#2a7a42', 0.1)
+    } else if (p < 0.55) c.circ(ux, uy, 1.2, r.choice(['#ff4f4f', '#ffb000', '#ff6bd5']))
+  } else if (k === 'r') {
+    if (p < 0.25) c.path(`M${f1(ux - 3)} ${f1(uy)} l2 1 l2 -1.5 l2 1`, { stroke: '#86868d', sw: 0.7 })
+  } else if (k === 'b') {
+    if (p < 0.3) c.path(`M${f1(ux - 4)} ${f1(uy)} l2.5 1 l2 -1.5 l3 1`, { stroke: '#ff7a1f', sw: 1, extra: ' opacity="0.9"' })
+    else if (p < 0.45) c.circ(ux, uy, 0.9, '#6a6064')
+  } else if (k === 'n') {
+    if (p < 0.3) c.path(`M${f1(ux)} ${f1(uy - 2)} v4 M${f1(ux - 2)} ${f1(uy)} h4`, { stroke: '#ffffff', sw: 0.8 })
+    else if (p < 0.45) c.ell(ux, uy, 3, 1.3, '#dbe6f0')
+  } else if (k === 'i') {
+    if (p < 0.4) c.path(`M${f1(ux - 4)} ${f1(uy - 1)} l3 1.5 l2 -1 l3 2`, { stroke: '#ffffff', sw: 0.7, extra: ' opacity="0.9"' })
+    else if (p < 0.55) c.ell(ux, uy, 2.4, 0.8, '#ffffff', ' opacity="0.7"')
+  } else if (k === 'k') {
+    for (let n = p < 0.7 ? 3 : 0; n > 0; n--) {
+      const sx = cx + r.uniform(-7, 7)
+      const sy = cy + r.uniform(-4, 4)
+      c.line(sx, sy, sx + r.choice([-1.2, 1.2]), sy + 0.6, r.choice(SPR), 1)
+    }
+  } else if (k === 'f') {
+    if (p < 0.5) {
+      for (let n = 0; n < 3; n++) c.circ(cx + r.uniform(-7, 7), cy + r.uniform(-4, 4), 0.9, r.choice(['#ff9cc6', '#9fd8ff', '#ffe066']))
+    }
+  } else if (k === 'm') {
+    if (p < 0.3) {
+      c.circ(ux, uy, 2, '#7ff7ef', ' opacity="0.25"')
+      c.circ(ux, uy, 0.7, '#b6fff8')
+    } else if (p < 0.45) {
+      c.line(ux, uy, ux, uy - 2.4, '#f2e8d5', 0.8)
+      c.circ(ux, uy - 2.6, 1.2, '#e8434b')
+    }
+  } else if (k === 'e') {
+    if (p < 0.35) c.path(`M${f1(ux)} ${f1(uy - 1.8)} v3.6 M${f1(ux - 1.8)} ${f1(uy)} h3.6`, { stroke: '#f3edff', sw: 0.7 })
+    else if (p < 0.45) c.circ(ux, uy, 1.6, '#e6dcff', ' opacity="0.5"')
+  } else if (k === 'h') {
+    if (p < 0.25) c.path(`M${f1(ux - 3)} ${f1(uy)} l2 1 l2 -1.5 l2 1`, { stroke: '#1c182b', sw: 0.8 })
+    else if (p < 0.33) {
+      c.circ(ux, uy, 2, '#8dffb8', ' opacity="0.2"')
+      c.circ(ux, uy, 0.6, '#8dffb8')
+    } else if (p < 0.4) c.line(ux - 1.5, uy, ux + 1.5, uy + 0.4, '#d9d4e8', 0.9)
+  } else if (k === 'M' || k === 't') {
+    const seam = k === 'M' ? '#d6d0c2' : '#c9a868'
+    c.rect(x + S - 0.5, y, 0.5, DP, seam, ' opacity="0.6"')
+    c.rect(x, y + DP - 0.5, S, 0.5, seam, ' opacity="0.6"')
+  } else if (k === 'y') {
+    for (let kk = 1; kk < 4; kk++) c.rect(x, y + (kk * DP) / 4, S, 0.5, '#8c6538')
+  } else if (k === 'w' || k === 'o') {
+    if (p < 0.35) c.path(`M${f1(ux - 3)} ${f1(uy)} q1.5 -1.2 3 0 t3 0`, { stroke: '#ffffff', sw: 0.7, extra: ' opacity="0.6"' })
+  } else if (k === 'c') {
+    if (p < 0.4) c.path(`M${f1(ux - 3)} ${f1(uy)} q1.5 -1.2 3 0 t3 0`, { stroke: '#a0623a', sw: 0.9 })
+  } else if (k === 'l') {
+    if (p < 0.5) c.ell(ux, uy, 2.4, 1.1, '#ffd25c', ' opacity="0.9"')
+  } else if (k === 'q') {
+    if (p < 0.4) c.circ(ux, uy, 1, '#c9ffe9', ' opacity="0.8"')
+  }
+}
+
+const STREAK: Record<string, string> = { c: '#a8693f', l: '#ffe08a', q: '#d9fff0' }
+
+/** One tile at column i, row j of the island whose top left is (ox, oy), of kind k and height h; land holds the neighbours. */
+export function drawTile(c: Canvas, ox: number, oy: number, i: number, j: number, k: string, h: number, land: Land): void {
+  const x = ox + i * S
+  const y = oy + j * DP - h * D
+  const water = k in WATER
+  const [top, face] = water ? WATER[k] : [KINDS[k][0], KINDS[k][1]]
+  const lip = water ? null : KINDS[k][2]
+  const fr = land.get(key(i, j + 1))
+  const hf = fr ? fr[1] : 0
+  if (h > hf + 0.01) {
+    const fh = (h - hf) * D
+    c.rect(x, y + DP - 0.3, S, fh + 0.6, face)
+    if (water) {
+      const streak = STREAK[k] ?? '#ffffff'
+      for (const fx of [0.25, 0.55, 0.8]) c.line(x + S * fx, y + DP, x + S * fx, y + DP + fh, streak, 0.9, ' opacity="0.6"')
+      if (hf === 0) c.ell(x + S / 2, y + DP + fh, S * 0.6, 2.2, k === 'w' || k === 'o' ? '#ffffff' : streak, ' opacity="0.7"')
+    } else {
+      for (let kk = 1; kk <= Math.floor(fh / D); kk++) {
+        if (kk * D < fh - 1.5) c.rect(x, y + DP + kk * D - 0.5, S, 1, shade(face, -0.14))
+      }
+      c.rect(x, y + DP + fh - 1.2, S, 1.2, shade(face, -0.25))
+      if (lip) {
+        c.rect(x, y + DP - 0.3, S, Math.min(2.6, fh), lip)
+        if (k === 'k' || k === 'f') {
+          const r = seeded(i * 31 + j * 17)
+          for (let n = 0; n < 2; n++) {
+            const dl = r.uniform(2, Math.min(7, fh))
+            c.rect(x + r.uniform(1, S - 3), y + DP, 2.2, dl, '#ffffff', ' rx="1.1"')
+          }
+        }
+      }
+    }
+  }
+  c.rect(x - 0.25, y - 0.25, S + 0.5, DP + 0.5, top)
+  const bk = land.get(key(i, j - 1))
+  if (bk !== undefined && bk[1] > h + 0.01) {
+    c.rect(x, y, S, 3.2, '#000000', ' opacity="0.13"')
+    c.rect(x, y, S, 1.4, '#000000', ' opacity="0.1"')
+  }
+  const sides: [number, number][] = [[-1, x], [1, x + S - 2.6]]
+  for (const [di, xx] of sides) {
+    const sd = land.get(key(i + di, j))
+    if (sd !== undefined && sd[1] > h + 0.01) c.rect(xx, y, 2.6, DP, '#000000', ' opacity="0.1"')
+  }
+  if (!water) {
+    if (bk === undefined || bk[1] < h - 0.01) c.rect(x, y, S, 1.1, shade(top, 0.22))
+    const edges: [number, number][] = [[-1, x], [1, x + S - 1]]
+    for (const [di, xx] of edges) {
+      const sd = land.get(key(i + di, j))
+      if (sd === undefined || sd[1] < h - 0.01) c.rect(xx, y, 1, DP, shade(top, -0.12))
+    }
+  }
+}
+
+/**
+ * Draws an island centred on (cx, cy). With `progress` it is built up as it goes: a 3x3 floe growing to the whole footprint by
+ * 30%, the heights rising from 15% to 50%, the objects appearing from 25% to 100% (in their listed order), and the sea and sky
+ * extras from 60%. `locked` draws it in greys with the sea ring left off.
+ */
+export function drawIsland(c: Canvas, design: IslandDesign, cx: number, cy: number, opts: DrawOpts = {}): Placed {
+  const { scale = 1, locked = false, progress, extras = [] } = opts
+  const { kinds, heights } = design
+  const n = kinds.length
+  const before = c.filter
+  c.filter = locked ? grey : null
+  c.emit(
+    `<g transform="translate(${f1(cx)} ${f1(cy)}) scale(${scale}) translate(${f1(-cx)} ${f1(-cy)})"${locked ? ' opacity="0.92"' : ''}>`,
+  )
+  let start = 0
+  let size = n
+  let rise = 1
+  if (progress !== undefined) {
+    size = Math.max(3, Math.min(n, pyRound(3 + (n - 3) * Math.min(1, progress / 0.3))))
+    start = Math.floor((n - size) / 2)
+    rise = clamp01((progress - 0.15) / 0.35)
+  }
+  const ox = cx - (n * S) / 2
+  const oy = cy - (n * DP) / 2
+  const land: Land = new Map()
+  for (let j = start; j < start + size; j++) {
+    for (let i = start; i < start + size; i++) {
+      const k = kinds[j][i]
+      if (k === '.') continue
+      let h = Number(heights[j][i]) - (k in WATER ? 0.35 : 0)
+      if (progress !== undefined && h > 2) h = 2 + (h - 2) * rise
+      land.set(key(i, j), [k, h])
+    }
+  }
+  const x0 = ox + start * S
+  const y0 = oy + start * DP
+  const w = size * S
+  const hh = size * DP
+  c.rect(x0 + 6, y0 + 6, w, hh + D, '#021326', ' opacity="0.3" rx="6"')
+  if (locked) {
+    c.rect(x0 - 0.8 * S, y0 - 0.8 * DP - 3 * D, w + 1.6 * S, hh + 1.6 * DP + 4 * D, '#7d93a8', ' opacity="0.12" rx="8"')
+  } else {
+    for (const [m, col, o] of [[1.2, '#3aa0dc', 0.28], [0.6, '#62c4f0', 0.42]] as const) {
+      c.rect(x0 - m * S, y0 - m * DP - 3 * D, w + 2 * m * S, hh + 2 * m * DP + 4 * D, col, ` opacity="${o}" rx="8"`)
+    }
+    c.emit(
+      `<rect x="${f1(x0 - 3)}" y="${f1(y0 - 3)}" width="${f1(w + 6)}" height="${f1(hh + 6)}" rx="3" fill="none" stroke="#ffffff" stroke-opacity="0.7" stroke-width="1.6"/>`,
+    )
+    c.emit(
+      `<rect x="${f1(x0 - 10)}" y="${f1(y0 - 3 * D)}" width="${f1(w + 20)}" height="${f1(hh + 3 * D + 12)}" rx="8" fill="none" stroke="#ffffff" stroke-opacity="0.25" stroke-width="1" stroke-dasharray="6 7"/>`,
+    )
+  }
+  // The ground point of a thing at (i, j): on the tile's top (or at height h if given), moved by its dx and dy.
+  const at = (i: number, j: number, h?: number, o?: ObjOpts): [number, number] => [
+    ox + i * S + S / 2 + (o?.dx ?? 0),
+    oy + j * DP + DP / 2 - (h === undefined ? (land.get(key(i, j))?.[1] ?? 2) : h) * D + (o?.dy ?? 0),
+  ]
+  let objs = design.objects.filter((o) => land.has(key(o[1], o[2])))
+  if (progress !== undefined) objs = objs.slice(0, Math.floor(objs.length * clamp01((progress - 0.25) / 0.75) + 1e-9))
+  const shown = [...objs, ...extras.flat().filter((o) => land.has(key(o[1], o[2])))]
+  const showExtras = progress === undefined || progress >= 0.6
+  if (showExtras) for (const o of design.seaBack ?? []) drawSprite(c, o[0], ...at(o[1], o[2], 0))
+  const rows = new Map<number, { o: ObjectSpec; opt: ObjOpts }[]>()
+  for (const o of shown) {
+    const opt = o[3] ?? {}
+    const row = o[2] + (opt.z ?? 0)
+    if (!rows.has(row)) rows.set(row, [])
+    rows.get(row)!.push({ o, opt })
+  }
+  const taken = new Set(shown.map((o) => key(o[1], o[2])))
+  const r = seeded(design.seed ?? 1)
+  for (let j = start; j < start + size + 3; j++) {
+    for (let i = start; i < start + size; i++) {
+      const t = land.get(key(i, j))
+      if (t) drawTile(c, ox, oy, i, j, t[0], t[1], land)
+    }
+    for (let i = start; i < start + size; i++) {
+      const t = land.get(key(i, j))
+      if (t && !taken.has(key(i, j))) decor(c, t[0], ox + i * S, oy + j * DP - t[1] * D, r)
+    }
+    for (const { o, opt } of [...(rows.get(j) ?? [])].sort((a, b) => a.o[1] - b.o[1])) {
+      const { z: _z, dx: _dx, dy: _dy, ...args } = opt
+      drawSprite(c, o[0], ...at(o[1], o[2], undefined, opt), args)
+    }
+  }
+  if (showExtras) {
+    for (const o of design.seaFront ?? []) drawSprite(c, o[0], ...at(o[1], o[2], 0))
+    for (const o of design.sky ?? []) drawSprite(c, o[0], ...at(o[1], o[2], 0))
+  }
+  c.emit('</g>')
+  c.filter = before
+  return { ox, oy, n, scale, cx, cy }
+}

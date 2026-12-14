@@ -93,11 +93,11 @@ const timerCalls = () =>
 const press = async (target: Element, key = ' ') =>
   act(async () => { target.dispatchEvent(new KeyboardEvent('keydown', { key, code: key === ' ' ? 'Space' : key, bubbles: true, cancelable: true })) })
 
-test('the top navigation lists the four pages and marks the one the address names', async () => {
+test('the top navigation lists the five pages and marks the one the address names', async () => {
   window.history.replaceState(null, '', '/stats')
   await open()
   const links = [...host.querySelectorAll('.topnav a')]
-  expect(links.map((a) => a.textContent)).toEqual(['Summary', 'Stats', 'Exams', 'Settings'])
+  expect(links.map((a) => a.textContent)).toEqual(['Summary', 'Map', 'Stats', 'Exams', 'Settings'])
   const current = host.querySelectorAll('.topnav a[aria-current="page"]')
   expect(current.length).toBe(1)
   expect(current[0].textContent).toBe('Stats')
@@ -287,14 +287,14 @@ test('Space leaves a held key alone and a modifier combination to the browser', 
   expect(timerCalls()).toEqual([])
 })
 
-test('on a phone the page has a tab bar (Summary, Stats, Exams, Settings) with the current page marked', async () => {
+test('on a phone the page has a tab bar (Summary, Map, Stats, Exams, Settings) with the current page marked', async () => {
   setMedia(true)
   window.history.replaceState(null, '', '/exams')
   await open()
   const bar = host.querySelector('nav.tabbar')!
   expect(bar).not.toBeNull()
-  expect([...bar.querySelectorAll('a')].map((a) => a.textContent)).toEqual(['Summary', 'Stats', 'Exams', 'Settings'])
-  expect(bar.querySelectorAll('a svg').length).toBe(4)
+  expect([...bar.querySelectorAll('a')].map((a) => a.textContent)).toEqual(['Summary', 'Map', 'Stats', 'Exams', 'Settings'])
+  expect(bar.querySelectorAll('a svg').length).toBe(5)
   expect(bar.querySelector('a[aria-current="page"]')?.textContent).toBe('Exams')
   expect(host.querySelector('.shell')?.className).toContain('is-phone')
 })

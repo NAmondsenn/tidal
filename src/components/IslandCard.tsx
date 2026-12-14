@@ -1,6 +1,6 @@
 import { useMemo } from 'react'
 import { cardKey, islandCard } from '../islands/scenes'
-import { ISLANDS, fmtNextIn } from '../lib/journey'
+import { ISLANDS, fmtNextIn, upgradesText } from '../lib/journey'
 import type { FeatureFigures, Journey } from '../lib/types'
 import { IslandPicture } from './IslandPicture'
 
@@ -12,12 +12,6 @@ function every(mins: number): string {
 }
 
 const lowerFirst = (s: string) => s.charAt(0).toLowerCase() + s.slice(1)
-
-/** "20 of 50 upgrades", or on the Grand Isle, which never finishes, "12 upgrades" (and "1 upgrade"). */
-export function upgradesText(upgrades: number, total: number | null): string {
-  if (total !== null) return `${upgrades} of ${total} upgrades`
-  return upgrades === 1 ? '1 upgrade' : `${upgrades} upgrades`
-}
 
 interface Props {
   journey: Journey

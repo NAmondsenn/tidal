@@ -11,14 +11,15 @@ import { LongSessionCheck } from './LongSessionCheck'
 import { ShellContext } from './PageHead'
 import { Admin } from '../pages/Admin'
 import { Exams } from '../pages/Exams'
+import { MapPage } from '../pages/MapPage'
 import { Settings, takeGoogleReturn } from '../pages/Settings'
 import { Stats } from '../pages/Stats'
 import { Summary } from '../pages/Summary'
 import { TabBar } from './TabBar'
 import { usePhone } from './usePhone'
 
-/** The page for each path the shell shows (it sends /map, until Part 3, to the Summary). */
-const PAGES: Record<Exclude<Path, '/map'>, () => ReactNode> = { '/': Summary, '/stats': Stats, '/exams': Exams, '/settings': Settings, '/admin': Admin }
+/** The page for each path the shell shows. */
+const PAGES: Record<Path, () => ReactNode> = { '/': Summary, '/map': MapPage, '/stats': Stats, '/exams': Exams, '/settings': Settings, '/admin': Admin }
 
 /** "Tidal", or the time on the clock first while the timer is on ("12:05 · Tidal", "Paused · Tidal"). */
 function DocumentTitle() {
@@ -93,8 +94,8 @@ export function Shell() {
   const isAdmin = user?.role === 'admin'
   const waiting = useWaitingCount(isAdmin, path)
 
-  // A path the page does not have, the admin page for anyone else (and, until Part 3, the map) is the Summary.
-  const shown: Exclude<Path, '/map'> = path === '/map' || (path === '/admin' && !isAdmin) ? '/' : path
+  // A path the page does not have, and the admin page for anyone else, is the Summary.
+  const shown: Path = path === '/admin' && !isAdmin ? '/' : path
   useEffect(() => {
     const raw = window.location.pathname.replace(/\/+$/, '') || '/'
     if (raw !== shown) redirect(shown)
@@ -111,7 +112,8 @@ export function Shell() {
   const first = useRef(true)
   useEffect(() => {
     if (first.current) first.current = false
-    else window.scrollTo(0, 0)
+    // The map opens scrolled to the current island by itself, which the top of the page would undo (the shell's effect runs last).
+    else if (shown !== '/map') window.scrollTo(0, 0)
   }, [shown])
 
   const appearance = study?.settings.appearance

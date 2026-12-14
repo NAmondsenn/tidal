@@ -228,6 +228,13 @@ export function drawTile(c: Canvas, ox: number, oy: number, i: number, j: number
   }
 }
 
+/** How far an island of n by n tiles is built at `progress` (left out: whole): the square's first tile and side, and how far the heights have risen, 0 to 1. */
+export function builtAt(n: number, progress?: number): { start: number; size: number; rise: number } {
+  if (progress === undefined) return { start: 0, size: n, rise: 1 }
+  const size = Math.max(3, Math.min(n, pyRound(3 + (n - 3) * Math.min(1, progress / 0.3))))
+  return { start: Math.floor((n - size) / 2), size, rise: clamp01((progress - 0.15) / 0.35) }
+}
+
 /**
  * Draws an island centred on (cx, cy). With `progress` it is built up as it goes: a 3x3 floe growing to the whole footprint by
  * 30%, the heights rising from 15% to 50%, the objects appearing from 25% to 100% (in their listed order), and the sea and sky
@@ -250,14 +257,7 @@ function drawIslandBody(c: Canvas, design: IslandDesign, cx: number, cy: number,
   c.emit(
     `<g transform="translate(${f1(cx)} ${f1(cy)}) scale(${scale}) translate(${f1(-cx)} ${f1(-cy)})"${locked ? ' opacity="0.92"' : ''}>`,
   )
-  let start = 0
-  let size = n
-  let rise = 1
-  if (progress !== undefined) {
-    size = Math.max(3, Math.min(n, pyRound(3 + (n - 3) * Math.min(1, progress / 0.3))))
-    start = Math.floor((n - size) / 2)
-    rise = clamp01((progress - 0.15) / 0.35)
-  }
+  const { start, size, rise } = builtAt(n, progress)
   const ox = cx - (n * S) / 2
   const oy = cy - (n * DP) / 2
   const land: Land = new Map()

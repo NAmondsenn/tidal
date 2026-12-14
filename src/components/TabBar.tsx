@@ -2,7 +2,7 @@ import { usePath } from '../lib/router'
 import { AppLink } from './AppLink'
 import { NAV } from './nav'
 
-/** The phone's bottom navigation (Summary, Stats, Exams, Settings), padded for the home bar. */
+/** The phone's bottom navigation (Summary, Map, Stats, Exams, Settings), padded for the home bar. */
 export function TabBar() {
   const path = usePath()
   return (

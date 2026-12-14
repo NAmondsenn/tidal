@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react'
-import { api } from '../lib/api'
 import { addDays, dayKey, parseDayKey } from '../lib/dates'
 import { boostLine } from '../lib/journey'
 import { navigate } from '../lib/router'
 import { signOut, useApp, useNow } from '../lib/store'
-import type { Preview, PreviewReply } from '../lib/types'
+import { usePreview } from '../lib/usePreview'
+import type { Preview } from '../lib/types'
 import { Brand } from '../components/Brand'
 import { IslandCard } from '../components/IslandCard'
 import { JourneyStrip } from '../components/JourneyStrip'
@@ -13,8 +13,6 @@ import { TotalsCard } from '../components/TotalsCard'
 import { WeekStrip } from '../components/WeekStrip'
 import { SignInCard, type Mode } from './SignInCard'
 import { DeclinedCard, OfflineCard, WaitingCard } from './WaitingCard'
-
-const REFRESH_MS = 30_000
 
 const ADDRESS_MESSAGES: Record<string, string> = {
   failed: "Google sign-in didn't work. Try again.",
@@ -34,40 +32,6 @@ function clearAddressMessage(): void {
   if (!url.searchParams.has('signin')) return
   url.searchParams.delete('signin')
   window.history.replaceState(window.history.state, '', url.pathname + url.search + url.hash)
-}
-
-/** The public numbers, read now and again every 30 seconds while the page is visible (and when it comes back). */
-function usePreview(): { preview: Preview | null; failed: boolean } {
-  const [preview, setPreview] = useState<Preview | null>(null)
-  const [failed, setFailed] = useState(false)
-  useEffect(() => {
-    let live = true
-    const load = async () => {
-      try {
-        const reply = await api<PreviewReply>('GET', '/preview')
-        if (!reply.preview) throw new Error('No preview.')
-        if (live) {
-          setPreview({ ...reply.preview, journey: reply.journey })
-          setFailed(false)
-        }
-      } catch {
-        // Keeps what it has; the next read tries again.
-        if (live) setFailed(true)
-      }
-    }
-    const refresh = () => {
-      if (document.visibilityState === 'visible') void load()
-    }
-    void load()
-    const id = setInterval(refresh, REFRESH_MS)
-    document.addEventListener('visibilitychange', refresh)
-    return () => {
-      live = false
-      clearInterval(id)
-      document.removeEventListener('visibilitychange', refresh)
-    }
-  }, [])
-  return { preview, failed }
 }
 
 /** Today's island boost, once earned. "The boost needs timer time" is advice for the owner, so the preview leaves it out. */

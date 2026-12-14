@@ -2,12 +2,14 @@ import { describe, expect, it } from 'vitest'
 import { placeAt } from '../lib/journey'
 import { NEW_JOURNEY } from '../lib/journeyFixture'
 import type { FeatureFigures, Journey } from '../lib/types'
-import { cardKey, islandCard, journeyStrip, stripKey } from './scenes'
+import { cardKey, islandCard, journeyStrip, mapKey, mapScene, stripKey } from './scenes'
 
 const count = (s: string, sub: string) => s.split(sub).length - 1
 /** The islands drawn: each is one scaled group (drawIsland's wrapper). */
 const islandsIn = (m: string) => count(m, 'scale(')
 const lockedIn = (m: string) => (m.match(/scale\([^)]*\) translate\([^)]*\)" opacity="0\.92"/g) ?? []).length
+/** The planks of the map's built bridges (one deck each, 16 wide at the middle). */
+const decks = (m: string) => (m.match(/<rect x="192\.0" [^>]*width="16\.0"[^>]*fill="#c99a62"/g) ?? []).length
 const viewBox = (m: string) => (m.match(/viewBox="0 0 (\d+) (\d+)"/) ?? []).slice(1).map(Number)
 
 /** A journey at `progress` seconds, placed the page's way. */
@@ -85,5 +87,89 @@ describe('the journey strip scene', () => {
     expect(stripKey({ ...FROST, nextInSecs: 5 })).toBe(k)
     expect(stripKey(at((1560 + 630) * 60))).not.toBe(k)
     expect(stripKey({ ...FROST, features: figures({ totalHours: 50 }) })).not.toBe(k)
+  })
+})
+
+describe('the map scene', () => {
+  const scene = mapScene(FROST, figures())
+
+  it('is ten islands in one tall picture, 400 wide, with no style', () => {
+    expect(islandsIn(scene.markup)).toBe(10)
+    expect(lockedIn(scene.markup)).toBe(6)
+    const [w, h] = viewBox(scene.markup)
+    expect(w).toBe(400)
+    expect(h).toBe(scene.height)
+    expect(scene.height).toBeGreaterThan(2000)
+    expect(scene.markup).not.toMatch(/style[=>]/)
+    expect(scene.markup).not.toMatch(/<svg[^>]* width=/)
+  })
+
+  it('climbs: one spot per island, the Sandbar at the bottom and the Grand Isle at the top, none overlapping and all inside the picture', () => {
+    expect(scene.spots.map((s) => s.island)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9])
+    for (let k = 1; k < 10; k++) {
+      const below = scene.spots[k - 1]
+      const above = scene.spots[k]
+      expect(above.y + above.h).toBeLessThan(below.y)
+    }
+    for (const s of scene.spots) {
+      expect(s.x).toBeGreaterThanOrEqual(0)
+      expect(s.x + s.w).toBeLessThanOrEqual(400)
+      expect(s.y).toBeGreaterThanOrEqual(0)
+      expect(s.y + s.h).toBeLessThanOrEqual(scene.height)
+      expect(s.w).toBeGreaterThan(100)
+      expect(s.h).toBeGreaterThan(100)
+    }
+  })
+
+  it('builds the bridges up to the current island and dots the route after it', () => {
+    expect(decks(scene.markup)).toBe(3)
+    expect(count(scene.markup, 'stroke-dasharray="1 7"')).toBe(6)
+    const end = mapScene(GRAND, figures())
+    expect(decks(end.markup)).toBe(9)
+    expect(count(end.markup, 'stroke-dasharray="1 7"')).toBe(0)
+    expect(lockedIn(end.markup)).toBe(0)
+    const fresh = mapScene(NEW_JOURNEY, figures())
+    expect(decks(fresh.markup)).toBe(0)
+    expect(count(fresh.markup, 'stroke-dasharray="1 7"')).toBe(9)
+  })
+
+  it('reaches a new island that is still a small floe', () => {
+    // The first upgrade of Frost Isle: the floe is three tiles wide, far from the full square's front edge, and the bridge goes to it.
+    const floe = mapScene(at((1560 + 1) * 60), figures())
+    const whole = mapScene(at((1560 + 1400) * 60), figures())
+    expect(decks(floe.markup)).toBe(3)
+    expect(floe.markup).not.toBe(whole.markup)
+    expect(floe.height).toBe(whole.height)
+  })
+
+  it('says where each island is: its name, "Unlocks at N h" for locked ones, and "You are here" with the upgrades on the current one', () => {
+    const t = (m: string) => (m.match(/<text[^>]*>[^<]*(?:<tspan[^>]*>[^<]*<\/tspan>)?/g) ?? []).join('|').replace(/<[^>]+>/g, '')
+    const words = t(scene.markup)
+    expect(words).toContain('You are here')
+    expect(words).toContain('20 of 50 upgrades')
+    expect(words).toContain('Unlocks at 51 h')
+    expect(words).toContain('Unlocks at 87 h')
+    expect(words).toContain('Unlocks at 329 h')
+    expect(words).not.toContain('Unlocks at 26 h')
+    expect(words).toContain('Sandbar')
+    // Text goes into the picture escaped.
+    expect(scene.markup).toContain('Pharaoh&#39;s Sands')
+    expect(scene.markup).not.toContain("Pharaoh's")
+  })
+
+  it('draws no feature on a locked island and the features of the others', () => {
+    const base = mapScene(FROST, figures()).markup
+    // Shadow Isle (lanterns) is locked here: its exams change nothing; Sandbar (the lighthouse) is finished: its hours do.
+    expect(mapScene(FROST, figures({ examsPassed: 10 })).markup).toBe(base)
+    expect(mapScene(FROST, figures({ totalHours: 100 })).markup.length).toBeGreaterThan(base.length)
+  })
+
+  it('has a key that changes with the island, the upgrades and the features, not with the seconds', () => {
+    const k = mapKey(FROST, figures())
+    expect(mapKey({ ...FROST, nextInSecs: 5, countedSecs: FROST.countedSecs + 30 }, figures())).toBe(k)
+    expect(mapKey(at((1560 + 630) * 60), figures())).not.toBe(k)
+    expect(mapKey(FROST, figures({ totalHours: 50 }))).not.toBe(k)
+    // A feature of an island that is still locked cannot change the picture, so it does not change the key.
+    expect(mapKey(FROST, figures({ examsPassed: 10 }))).toBe(k)
   })
 })

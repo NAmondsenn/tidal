@@ -30,3 +30,15 @@ export function writeCelebrated(userId: string, islands: Iterable<number>): void
     // Blocked or full: this visit still remembers.
   }
 }
+
+/** Forgets what the account has celebrated (its data was cleared, so finishing the islands again is new). */
+export function clearCelebrated(userId: string): void {
+  try {
+    const all = readAll()
+    if (!(userId in all)) return
+    delete all[userId]
+    localStorage.setItem(KEY, JSON.stringify(all))
+  } catch {
+    // Blocked: nothing was kept, or nothing can be changed.
+  }
+}

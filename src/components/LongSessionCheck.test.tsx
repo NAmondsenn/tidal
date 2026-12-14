@@ -55,6 +55,10 @@ fetchMock.mockImplementation(async (url: string, init: RequestInit = {}) => {
     return reply(200, server)
   }
   if (path.startsWith('/sessions/') && method === 'PATCH') return reply(200, server)
+  if (path === '/journey/seen' && method === 'POST') {
+    server = { ...server, rev: server.rev + 1, journey: { ...server.journey, seenAt: Date.now() } }
+    return reply(200, server)
+  }
   return reply(404, { error: 'Not found.' })
 })
 /** When the page last learned the server's elapsed time (the server counts on from there). */
@@ -304,4 +308,33 @@ test('only one toast per run, even if the same stop is seen again', async () => 
   setServerTimer(idle)
   await advance(5000)
   expect(toast()).toBe('')
+})
+
+/* ---------- Not over a celebration or the walkthrough ---------- */
+
+test('the question waits for the walkthrough: it opens when Done is pressed, and focus and Escape go to the walkthrough meanwhile', async () => {
+  await open({ journey: { ...JOURNEY, seenAt: null }, timer: running(3 * H + 1000) })
+  await advance(1000)
+  expect(dialog()?.classList.contains('moment')).toBe(true)
+  expect(dialogTitle()).not.toBe('Still studying?')
+  expect(host.textContent).not.toContain('Still studying?')
+  expect(dialog()!.contains(document.activeElement)).toBe(true)
+  await click(button('Done') ?? button('Skip')!)
+  expect(dialogTitle()).toBe('Still studying?')
+  expect(dialog()!.contains(document.activeElement)).toBe(true)
+  await act(async () => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })) })
+  expect(dialog()).toBeNull()
+  expect(checked()).toBe(String(STARTED))
+})
+
+test('the question waits for a celebration that starts with it, and opens as that closes', async () => {
+  // The Sandbar finishes in five seconds, the same moment the timer reaches three hours.
+  await open({ journey: { ...NEW_JOURNEY, countedSecs: 0 }, timer: running(3 * H - 5000) })
+  await advance(6000)
+  expect(dialog()?.classList.contains('moment')).toBe(true)
+  expect(host.textContent).not.toContain('Still studying?')
+  await advance(5000)
+  expect(dialogTitle()).toBe('Still studying?')
+  expect(host.querySelector('.moment')).toBeNull()
+  expect(dialog()!.contains(document.activeElement)).toBe(true)
 })

@@ -28,11 +28,12 @@ function remember(key: string, startedAt: number | null): void {
 /**
  * The guard against a forgotten timer, mounted once for every signed-in page. When the running timer (whoever started it) has counted
  * as long as Settings says, it asks whether you are still studying, once per run: Keep going, Stop now, or Stop and fix the length
- * (which stops it and opens the saved session's edit sheet). Nothing stops unless you press a button. If such a run ends some other
- * way before it was answered (End, Space, Notes, GetFlashed), this page says once, in a toast, how long the session was.
+ * (which stops it and opens the saved session's edit sheet). Nothing stops unless you press a button. If a celebration or the
+ * walkthrough is showing, the question waits until it closes. If such a run ends some other way before it was answered (End, Space,
+ * Notes, GetFlashed), this page says once, in a toast, how long the session was.
  */
 export function LongSessionCheck() {
-  const { study } = useApp()
+  const { study, momentOpen } = useApp()
   const now = useNow()
   const timer = study?.timer
   const hours = study?.settings.longSessionHours ?? 0
@@ -42,6 +43,8 @@ export function LongSessionCheck() {
 
   // The run the question is open for, the run to open the edit sheet for once it is saved, and the session being edited.
   const [asking, setAsking] = useState<number | null>(null)
+  // The run whose question is on screen: it waits for a celebration or the walkthrough to close, and once on screen stays.
+  const [opened, setOpened] = useState<number | null>(null)
   const [fixing, setFixing] = useState<number | null>(null)
   const [editing, setEditing] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -64,6 +67,11 @@ export function LongSessionCheck() {
     sawLong.current = startedAt
     if (!isAnswered(startedAt)) setAsking(startedAt)
   }, [over, startedAt])
+
+  useEffect(() => {
+    if (asking === null) setOpened(null)
+    else if (!momentOpen) setOpened(asking)
+  }, [asking, momentOpen])
 
   // The run that was going has ended, for any reason: if this page saw it past the setting and nobody answered, say how long it was, once.
   useEffect(() => {
@@ -116,7 +124,7 @@ export function LongSessionCheck() {
 
   return (
     <>
-      {asking !== null && asking === startedAt && (
+      {asking !== null && asking === startedAt && opened === asking && (
         <Sheet title="Still studying?" onClose={() => void answer(false, false)}>
           <div className="sheet-form">
             <p className="sheet-message">{`This timer has been running for ${fmtShort(secs)}.`}</p>

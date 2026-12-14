@@ -24,6 +24,8 @@ export interface AppState {
   selectedSubjectId: string | null
   /** How many times Replay journey has been pressed: the walkthrough plays when it goes up. */
   replays: number
+  /** A journey overlay (the celebration or the walkthrough) is on screen: the long-session question waits until it closes. */
+  momentOpen: boolean
 }
 
 const POLL_MS = 5000
@@ -32,7 +34,7 @@ const TOAST_MS = 4000
 const ACTIVITY_EVENTS = ['keydown', 'pointerdown', 'pointermove', 'wheel', 'touchstart', 'scroll'] as const
 
 const initial = (): AppState => ({
-  phase: 'loading', user: null, study: null, syncedAt: 0, toast: null, notice: null, selectedSubjectId: null, replays: 0,
+  phase: 'loading', user: null, study: null, syncedAt: 0, toast: null, notice: null, selectedSubjectId: null, replays: 0, momentOpen: false,
 })
 
 let state: AppState = initial()
@@ -216,6 +218,11 @@ export async function mutate(method: string, path: string, body?: unknown): Prom
 /** Replay journey was pressed (on the island card): the journey's overlay plays the walkthrough again, without telling the server. */
 export function replayJourney(): void {
   set({ replays: state.replays + 1 })
+}
+
+/** The journey's overlay says whether it is on screen, so the long-session question does not open over it. */
+export function setMomentOpen(momentOpen: boolean): void {
+  if (state.momentOpen !== momentOpen) set({ momentOpen })
 }
 
 /** The first walkthrough has been seen (it ended or was skipped): the server remembers, so it is not shown again. */

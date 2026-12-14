@@ -236,6 +236,32 @@ test('with storage blocked the page still celebrates an island once', async () =
   expect(dialog()).toBeNull()
 })
 
+test('Clear all session data forgets what was celebrated: finishing the islands afresh celebrates again', async () => {
+  await open({ journey: journeyAt(SANDBAR_END - 3), timer: running })
+  await advance(5000)
+  expect(q('.moment h2')?.textContent).toBe('Sandbar finished. Next: Jungle Falls.')
+  expect(celebrated()).toEqual([0])
+  await click(button('Continue')!)
+  // The data is cleared: the server's next reply has an empty journey and no timer.
+  serverNow({ journey: NEW_JOURNEY, timer: idle, sessions: [] })
+  await advance(5000)
+  expect(q('.island-card h2')?.textContent).toBe('Sandbar')
+  expect(storedFor('u1')).toBeUndefined()
+  // The Sandbar is finished again: celebrated again.
+  serverNow({ journey: journeyAt(SANDBAR_END - 3), timer: { ...running, startedAt: Date.now() } })
+  await advance(5000)
+  await advance(5000)
+  expect(q('.moment h2')?.textContent).toBe('Sandbar finished. Next: Jungle Falls.')
+  expect(celebrated()).toEqual([0])
+})
+
+test('Clear all session data leaves another account\'s celebrated list alone', async () => {
+  localStorage.setItem('tidal_celebrated', JSON.stringify({ u1: [0, 1], u2: [0] }))
+  await open({ journey: NEW_JOURNEY })
+  expect(storedFor('u1') ?? []).toEqual([])
+  expect(storedFor('u2')).toEqual([0])
+})
+
 test('reduced motion: the celebration is still, with the same words, and waits for Continue', async () => {
   setReducedMotion(true)
   await open({ journey: journeyAt(SANDBAR_END - 3), timer: running })

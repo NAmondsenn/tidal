@@ -265,12 +265,57 @@ describe('drawIsland', () => {
     expect(my - py).toBeCloseTo(-4, 5)
     expect(m).not.toContain('dx=')
   })
-  it('draws feature layers over the island', () => {
+  it('draws feature layers over the island, from 60% like the sea and sky things', () => {
     const base = draw()
-    const withExtras = draw({ extras: [[['test-mark', 2, 3]], [['test-mark', 3, 2], ['test-mark', 1, 3]]] })
+    const extras = [[['test-mark', 2, 3]], [['test-mark', 3, 2], ['test-mark', 1, 3]]] as const
+    const withExtras = draw({ extras })
     expect(marks(withExtras)).toBe(marks(base) + 3)
-    // extras show whatever the progress
+    // while it is still being built they wait (a floe at 59%, a bare island at 0)
+    expect(marks(draw({ progress: 0.59, extras }))).toBe(marks(draw({ progress: 0.59 })))
+    expect(marks(draw({ progress: 0, extras }))).toBe(0)
+    expect(marks(draw({ progress: 0.6, extras }))).toBe(marks(draw({ progress: 0.6 })) + 3)
+    expect(marks(draw({ progress: 1, extras }))).toBe(marks(base) + 3)
     expect(marks(draw({ progress: 0.7, extras: [[['test-mark', 2, 2]]] }))).toBeGreaterThan(marks(draw({ progress: 0.7 })))
+  })
+  it('lets a feature sprite float: only a sprite that takes its tile hides the ground detail there', () => {
+    const tilesOf = (kind: string) => Array.from({ length: 5 }, (_, j) => Array.from({ length: 5 }, (_, i) => [i, j] as const)).flat().filter(([i, j]) => design.kinds[j][i] === kind)
+    const onGround = tilesOf('g').concat(tilesOf('s')).filter(([i, j]) => !design.objects.some((o) => o[1] === i && o[2] === j))
+    const spec = (air: boolean) => [onGround.map(([i, j]) => ['test-mark', i, j, air ? { air: true } : {}] as const)]
+    const base = draw({ extras: [[]] })
+    const taking = draw({ extras: spec(false) })
+    const floating = draw({ extras: spec(true) })
+    // same marks either way, and the floating ones leave the grass and sand detail alone
+    expect(marks(floating)).toBe(marks(taking))
+    expect(marks(floating)).toBe(marks(base) + onGround.length)
+    expect(floating.length).toBeGreaterThan(taking.length)
+    expect(floating.length).toBeGreaterThan(base.length)
+    expect(floating).not.toContain('air=')
+    expect(floating).not.toContain('over=')
+  })
+  it('keeps the ground detail of every other tile the same whatever a feature stands on', () => {
+    const els = (m: string) => m.split('/>')
+    const base = els(draw())
+    const seen = new Map<string, number>()
+    for (const e of els(draw({ extras: [[['test-mark', 1, 2], ['test-mark', 3, 2]]] }))) seen.set(e, (seen.get(e) ?? 0) + 1)
+    let missing = 0
+    for (const e of base) {
+      const n = seen.get(e) ?? 0
+      if (n === 0) missing++
+      else seen.set(e, n - 1)
+    }
+    // only the specks of the two tiles the marks stand on go; had the random stream moved on, most of the island would differ
+    expect(missing).toBeLessThanOrEqual(10)
+    expect(base.length).toBeGreaterThan(60)
+  })
+  it('lets a feature sprite stand in for the design one of the same name on the same tile', () => {
+    const base = marks(draw())
+    expect(marks(draw({ extras: [[['test-mark', 2, 2, { over: true }]]] }))).toBe(base)
+    expect(marks(draw({ extras: [[['test-mark', 2, 3, { over: true }]]] }))).toBe(base + 1)
+    // another name on that tile stands in for nothing
+    const other = draw({ extras: [[['test-label', 2, 2, { over: true }]]] })
+    expect(marks(other)).toBe(base)
+    expect(count(other, 'fill="#00ff00"')).toBe(2)
+    expect(draw({ extras: [[['test-mark', 2, 2, { over: true }]]] })).not.toContain('over=')
   })
   it('wraps the island in a scaled group', () => {
     const m = draw({ scale: 0.62 })

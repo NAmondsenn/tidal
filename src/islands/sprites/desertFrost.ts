@@ -30,6 +30,27 @@ export function pyramid(c: Canvas, x: number, y: number, w = 30, ht = 40): void 
 sprite('pyramid', (c, x, y, o) => pyramid(c, x, y, o.w, o.ht))
 sprite('pyramid_s', (c, x, y) => pyramid(c, x, y, 15, 21))
 
+/**
+ * A stepped pyramid of `n` layers (0 to 8), each a block 5.5 px tall and a little narrower than the one under it; with all
+ * eight it gets its gold cap. Standing on the ground point (x, y).
+ */
+sprite('pyramid_layers', (c, x, y, o) => {
+  const n = Math.max(0, Math.min(8, Math.trunc(Number(o.n) || 0)))
+  const h = 5.5
+  const w0 = 12
+  if (n === 0) return
+  c.shadow(x + 6, y + 2, w0 + 2, 4.5)
+  for (let k = 0; k < n; k++) {
+    const w = w0 - k * 1.3
+    c.box(x, y - h * (k + 1), w, h, [shade(STONE, 0.12 - k * 0.01), STONE_SIDE, STONE_DARK])
+  }
+  if (n === 8) {
+    const wt = w0 - 7 * 1.3
+    const ty = y - h * 8
+    c.roof(x, ty, wt * 0.7, 7, GOLD, GOLD_D, wt * 0.7 * K)
+  }
+})
+
 sprite('sphinx', (c, x, y) => {
   const cols = [STONE, STONE_SIDE, STONE_DARK] as const
   c.shadow(x + 5, y + 2, 15, 4)
@@ -167,8 +188,26 @@ sprite('cabin', (c, x, y) => {
   })
 })
 
-sprite('aurora', (c, x, y) => {
-  for (const [dy, col, w, op] of [[0, '#5cf2b0', 7, 0.35], [8, '#b48cff', 5, 0.3], [-7, '#7cf0ff', 3, 0.3]] as const) {
-    c.path(`M${f1(x - 80)} ${f1(y + dy)} q20 -14 40 -4 t40 -6 t40 2 t40 -8`, { stroke: col, sw: w, extra: ` opacity="${op}"` })
+const AURORA_BANDS: readonly (readonly [string, number])[] = [
+  ['#5cf2b0', 5], ['#b48cff', 4], ['#7cf0ff', 3], ['#ff9ad5', 3.5], ['#ffe66b', 3], ['#7aa8ff', 4],
+]
+
+/**
+ * Three bands of northern light across the sky. With `bands` it draws that many more (up to 6) above where the three are,
+ * and not the three again: the island's own aurora stays, and each of its steps adds one.
+ */
+sprite('aurora', (c, x, y, o) => {
+  if (o.bands === undefined) {
+    for (const [dy, col, w, op] of [[0, '#5cf2b0', 7, 0.35], [8, '#b48cff', 5, 0.3], [-7, '#7cf0ff', 3, 0.3]] as const) {
+      c.path(`M${f1(x - 80)} ${f1(y + dy)} q20 -14 40 -4 t40 -6 t40 2 t40 -8`, { stroke: col, sw: w, extra: ` opacity="${op}"` })
+    }
+    return
+  }
+  const n = Math.max(0, Math.min(6, Math.trunc(Number(o.bands) || 0)))
+  for (let k = 0; k < n; k++) {
+    const [col, w] = AURORA_BANDS[k]
+    const dy = -14 - 7 * k
+    const s = k % 2 === 0 ? 1 : -1
+    c.path(`M${f1(x - 80)} ${f1(y + dy)} q20 ${14 * s} 40 ${-4 * s} t40 ${-6 * s} t40 ${2 * s} t40 ${-8 * s}`, { stroke: col, sw: w, extra: ' opacity="0.32"' })
   }
 })

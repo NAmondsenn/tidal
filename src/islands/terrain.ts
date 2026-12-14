@@ -39,11 +39,18 @@ export const WATER: Record<string, readonly [string, string]> = {
 
 const SPR = ['#ff5fa2', '#7ad7ff', '#ffe066', '#8ef0a0', '#ffffff', '#b07cf5']
 
-/** [sprite name, column, row, options]. The options go to the sprite, except z (draw row shift), dx and dy (pixel shift). */
+/**
+ * [sprite name, column, row, options]. The options go to the sprite, except z (draw row shift), dx and dy (pixel shift), and
+ * for a feature layer air and over.
+ */
 export interface ObjOpts extends SpriteOpts {
   z?: number
   dx?: number
   dy?: number
+  /** A feature sprite that does not stand on its tile (in the sky, over the sea, hovering): the tile keeps its ground detail. */
+  air?: boolean
+  /** A feature sprite that stands in for the design's own sprite of the same name on the same tile (its taller or bigger self). */
+  over?: boolean
 }
 export type ObjectSpec = readonly [string, number, number, ObjOpts?]
 /** A list of sprites placed on an island (the living feature): [name, i, j, opts]. */
@@ -68,7 +75,7 @@ export interface DrawOpts {
   locked?: boolean
   /** 0..1: how far along the island is. Left out, the island is drawn whole. */
   progress?: number
-  /** Feature layers, drawn on top of the island's own objects whatever the progress. */
+  /** Feature layers, drawn on top of the island's own objects, from 60% like the sea and sky things (always when drawn whole). */
   extras?: readonly FeatureLayer[]
 }
 
@@ -224,7 +231,7 @@ export function drawTile(c: Canvas, ox: number, oy: number, i: number, j: number
 /**
  * Draws an island centred on (cx, cy). With `progress` it is built up as it goes: a 3x3 floe growing to the whole footprint by
  * 30%, the heights rising from 15% to 50%, the objects appearing from 25% to 100% (in their listed order), and the sea and sky
- * extras from 60%. `locked` draws it in greys with the sea ring left off.
+ * extras and the feature layers from 60%. `locked` draws it in greys with the sea ring left off.
  */
 export function drawIsland(c: Canvas, design: IslandDesign, cx: number, cy: number, opts: DrawOpts = {}): Placed {
   const before = c.filter
@@ -286,10 +293,15 @@ function drawIslandBody(c: Canvas, design: IslandDesign, cx: number, cy: number,
     ox + i * S + S / 2 + (o?.dx ?? 0),
     oy + j * DP + DP / 2 - (h === undefined ? (land.get(key(i, j))?.[1] ?? 2) : h) * D + (o?.dy ?? 0),
   ]
+  const showExtras = progress === undefined || progress >= 0.6
+  const layers = showExtras ? extras.flat().filter((o) => land.has(key(o[1], o[2]))) : []
   let objs = design.objects.filter((o) => land.has(key(o[1], o[2])))
   if (progress !== undefined) objs = objs.slice(0, Math.floor(objs.length * clamp01((progress - 0.25) / 0.75) + 1e-9))
-  const shown = [...objs, ...extras.flat().filter((o) => land.has(key(o[1], o[2])))]
-  const showExtras = progress === undefined || progress >= 0.6
+  // a feature sprite marked `over` takes the place of the design's own of the same name on the same tile
+  const designShown = objs
+  const stoodIn = new Set(layers.filter((o) => o[3]?.over).map((o) => `${o[0]}@${key(o[1], o[2])}`))
+  if (stoodIn.size > 0) objs = objs.filter((o) => !stoodIn.has(`${o[0]}@${key(o[1], o[2])}`))
+  const shown = [...objs, ...layers]
   if (showExtras) for (const o of design.seaBack ?? []) drawSprite(c, o[0], ...at(o[1], o[2], 0))
   const rows = new Map<number, { o: ObjectSpec; opt: ObjOpts }[]>()
   for (const o of shown) {
@@ -298,7 +310,12 @@ function drawIslandBody(c: Canvas, design: IslandDesign, cx: number, cy: number,
     if (!rows.has(row)) rows.set(row, [])
     rows.get(row)!.push({ o, opt })
   }
-  const taken = new Set(shown.map((o) => key(o[1], o[2])))
+  // The ground detail goes only from the tiles something stands on, not from those a floating sprite is anchored to. The detail
+  // of the tiles only a feature stands on is still worked out (and thrown away), so the detail everywhere else is the same
+  // whatever the feature has grown to: every step would otherwise shuffle the specks on the whole island.
+  const taken = new Set(designShown.map((o) => key(o[1], o[2])))
+  const featureTaken = new Set(layers.filter((o) => !o[3]?.air).map((o) => key(o[1], o[2])))
+  const quiet = new Canvas()
   const r = seeded(design.seed ?? 1)
   for (let j = start; j < start + size + 3; j++) {
     for (let i = start; i < start + size; i++) {
@@ -307,10 +324,11 @@ function drawIslandBody(c: Canvas, design: IslandDesign, cx: number, cy: number,
     }
     for (let i = start; i < start + size; i++) {
       const t = land.get(key(i, j))
-      if (t && !taken.has(key(i, j))) decor(c, t[0], ox + i * S, oy + j * DP - t[1] * D, r)
+      if (!t || taken.has(key(i, j))) continue
+      decor(featureTaken.has(key(i, j)) ? quiet : c, t[0], ox + i * S, oy + j * DP - t[1] * D, r)
     }
     for (const { o, opt } of [...(rows.get(j) ?? [])].sort((a, b) => a.o[1] - b.o[1])) {
-      const { z: _z, dx: _dx, dy: _dy, ...args } = opt
+      const { z: _z, dx: _dx, dy: _dy, air: _air, over: _over, ...args } = opt
       drawSprite(c, o[0], ...at(o[1], o[2], undefined, opt), args)
     }
   }

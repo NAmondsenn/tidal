@@ -194,16 +194,46 @@ sprite('jetty', (c, x, y, o) => {
   c.rect(x - 7, y - 2 + L, 14, 2.4, '#8c6538')
 })
 
-sprite('lighthouse', (c, x, y) => {
-  c.shadow(x + 6, y + 1, 10, 3.5)
-  c.cylinder(x, y, 7, 4, '#b9b9c0', '#8e8e96')
-  ;['#f5f5f7', '#e5483e', '#f5f5f7', '#e5483e'].forEach((col, k) => c.cylinder(x, y - 4 - 8 * k, 5.2 - k * 0.35, 8, col, col))
-  const top = y - 36
+/**
+ * `extra` more sections of tower (8 px each) make it taller, the lamp room on top as ever; with none it is the original. The
+ * tower keeps its original top width, and widens at the foot a little with the height, so a tall one still stands.
+ */
+sprite('lighthouse', (c, x, y, o) => {
+  const extra = Math.max(0, Math.trunc(Number(o.extra) || 0))
+  const n = 4 + extra
+  const foot = 5.2 + Math.min(extra, 10) * 0.3
+  const topR = 5.2 - 3 * 0.35
+  c.shadow(x + 6, y + 1, 10 + Math.min(extra, 10) * 0.6, 3.5)
+  c.cylinder(x, y, foot + 1.8, 4, '#b9b9c0', '#8e8e96')
+  for (let k = 0; k < n; k++) {
+    const col = k % 2 === 0 ? '#f5f5f7' : '#e5483e'
+    c.cylinder(x, y - 4 - 8 * k, foot - (foot - topR) * (k / (n - 1)), 8, col, col)
+  }
+  const top = y - 4 - 8 * n
   c.ell(x, top, 6.4, 6.4 * K, '#3a3a40')
   c.cylinder(x, top, 3.6, 6, '#fff3b0', '#ffd84f')
   c.cone(x, top - 6, 4.6, 7, '#e5483e')
   c.poly([[x + 3, top - 3], [x + 46, top - 14], [x + 46, top + 6]], '#fff3b0', ' opacity="0.18"')
   c.rect(x - 1.6, y - 6.5, 3.2, 5, '#5c3a19')
+})
+
+/**
+ * A waterfall down a cliff face of `h` px (what the river drops) and `w` px wide, standing on the ground point of the tile at
+ * its foot, in front of the cliff, with mist where it lands.
+ */
+sprite('fall', (c, x, y, o) => {
+  const w: number = o.w ?? 8
+  const h: number = o.h ?? 24
+  const base = y - DP / 2
+  const top = base - h
+  c.rect(x - w / 2, top, w, h, '#e9f9ff', ' opacity="0.92"')
+  c.rect(x - w / 2, top, w * 0.28, h, '#ffffff', ' opacity="0.7"')
+  c.rect(x + w * 0.2, top, w * 0.3, h, '#8fd8f2', ' opacity="0.55"')
+  const streaks = Math.max(1, Math.floor(w / 6))
+  for (let k = 0; k < streaks; k++) c.line(x - w / 2 + ((k + 0.5) * w) / streaks, top, x - w / 2 + ((k + 0.5) * w) / streaks, base, '#ffffff', 0.9, ' opacity="0.8"')
+  c.ell(x, top, w / 2 + 1, 1.8, '#ffffff', ' opacity="0.9"')
+  c.ell(x, base + 1, w * 0.7 + 3, 3, '#ffffff', ' opacity="0.55"')
+  c.ell(x, base + 1, w * 0.4 + 1.5, 1.6, '#ffffff', ' opacity="0.8"')
 })
 
 sprite('hut', (c, x, y) => {

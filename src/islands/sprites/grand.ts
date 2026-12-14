@@ -52,6 +52,16 @@ sprite('villa', (c, x, y) => {
   c.circ(x - 3, y - 13, 1, '#ffffff', ' opacity="0.6"')
 })
 
+/** A small swimming pool in the lawn: a rim of marble round a blue pool with a ladder and a ring of light on the water. */
+sprite('pool', (c, x, y) => {
+  c.rect(x - 8.5, y - 4, 17, 9, MARBLE[1], ' rx="2"')
+  c.rect(x - 7.5, y - 5, 15, 9, MARBLE[0], ' rx="2"')
+  c.rect(x - 6, y - 3.6, 12, 6.2, '#3aa0dc', ' rx="1.6"')
+  c.rect(x - 6, y - 3.6, 12, 2, '#5fc4f0', ' rx="1.2"')
+  c.path(`M${f1(x - 3.5)} ${f1(y - 0.6)} q1.2 -1 2.4 0 t2.4 0`, { stroke: '#ffffff', sw: 0.7, extra: ' opacity="0.8"' })
+  c.line(x + 4.2, y - 3.6, x + 4.2, y - 6.2, '#c9c3b4', 0.7)
+})
+
 sprite('tower', (c, x, y) => {
   c.shadow(x + 7, y + 2, 9, 3)
   c.cylinder(x, y, 6, 44, '#fbf9f4', '#e2ddd0')

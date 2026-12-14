@@ -259,6 +259,12 @@ test('the picture is as wide as its box and as tall as its shape, so the map scr
   expect(rule('.map-spot')).toMatch(/position: absolute/)
 })
 
+test('the hover tint on an island is only for a pointer that can hover, so it never sticks after a touch', () => {
+  expect(appCss).toMatch(/@media \(hover: hover\) \{\s*\.map-spot:hover \{[^}]*background/)
+  // No other .map-spot:hover rule sits outside that media query.
+  expect(appCss.match(/\.map-spot:hover/g)).toHaveLength(1)
+})
+
 /* ---------- Signed out ---------- */
 
 test('signed out, /map is the same page read-only from the preview alone: no Replay, the same sheets, nothing else read', async () => {

@@ -42,7 +42,7 @@ const LOW: FeatureFigures = { totalHours: 10, bestStreak: 3, goalDays: 5, weeksA
 const HIGH: FeatureFigures = { totalHours: 130, bestStreak: 40, goalDays: 45, weeksActive: 14, subjectHours: [60, 36, 20, 12, 8, 5, 3, 2, 1, 0.4], longestSessionMins: 250, sessions: 310, months20h: 9, examsPassed: 30 }
 describe.skipIf(!process.env.ISLAND_SVG_DIR)('island SVGs with their living features', () => {
   it('writes feat0-low.svg to feat9-high.svg', () => {
-    const grandUnlock = islands.islands[9].unlockMins * 3600
+    const grandUnlock = islands.islands[9].unlockMins * 60
     DESIGNS.forEach((d, k) => {
       for (const [name, f, progress] of [['low', LOW, grandUnlock + 10 * 3600], ['high', HIGH, grandUnlock + 250 * 3600]] as const) {
         const n = d.kinds.length

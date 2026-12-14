@@ -194,9 +194,12 @@ test('a preview that cannot be read says so, and one that fails later keeps the 
   routes['GET /preview'] = 'offline'
   await mount()
   expect(host.textContent).toContain('The live preview is not available right now.')
+  // No empty sea block beside the words.
+  expect(host.querySelector('.island-card-waiting')).toBeNull()
   routes['GET /preview'] = ok({ preview, journey: NEW_JOURNEY, generatedAt: NOON })
   await advance(30_000)
   expect(host.textContent).toContain('36h 5m')
+  expect(host.querySelector('.island-card-waiting')).toBeNull()
   routes['GET /preview'] = 'offline'
   await advance(30_000)
   expect(host.textContent).toContain('36h 5m')

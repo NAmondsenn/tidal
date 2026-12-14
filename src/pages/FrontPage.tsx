@@ -104,7 +104,7 @@ export function FrontPage() {
         {/* The admin's island, from the preview's journey alone: no names, and nothing about a timer. */}
         {preview ? (
           <IslandCard className="span-2" journey={preview.journey} figures={preview.journey.features} onMap={() => navigate('/map')} preview />
-        ) : (
+        ) : failed ? null : (
           <section className="card island-card island-card-waiting span-2" aria-hidden="true" />
         )}
         {card}

@@ -3,7 +3,6 @@
   --radius-card: 22px;
   /* The sea behind the islands (the same blue in every appearance). */
   --sea: #0f4a7e;
-  --on-sea: #c9d9ea;
   --font: 'Inter Variable', Inter, system-ui, sans-serif;
   color-scheme: dark;
 }

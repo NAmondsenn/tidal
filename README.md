@@ -249,6 +249,15 @@ systemctl stop tidal
 
 The export writes the admin's data from `tidal.db` to `/var/lib/tidal/tidal.json`, the file the old Tidal keeps its data in, and keeps the `tidal.json` that was there as `tidal.json.before-export-<date>-<time>`, a new one each time. Run it only while Tidal is stopped. Only the admin's data goes, since the old Tidal has one account. Then put the old code back with the rollback command that the switch-over's `./deploy.sh tidal` printed (a later deploy's only goes back to that deploy), or, once that backup is gone (`deploy.sh` keeps the newest 10), by deploying the old Tidal, commit `692970c`. Then `systemctl start tidal`. The old Tidal needs `TIDAL_PASSWORD` in `/etc/tidal.env`.
 
+To go back only as far as the Tidal with accounts but without sign-in for Notes and GetFlashed, keeping every account, session, subject and exam made since the switch, as root on the container:
+
+```bash
+systemctl stop tidal
+sudo -u tidal TIDAL_DATA=/var/lib/tidal /opt/node24/bin/node /opt/tidal/deploy/accounts-down.mjs
+```
+
+It takes `tidal.db` from version 2 to version 1: it drops the grants Notes and GetFlashed hold (their sign-ins end), the one-time sign-in codes and the list of deleted accounts, and keeps all else. Run it only while Tidal is stopped, as the user that owns `tidal.db`. It changes a version-2 file and nothing else: a file already at version 1 is left alone, and a newer or missing one is refused. Then put that Tidal's code back and `systemctl start tidal`. This Tidal brings a version-1 file forward to version 2 again by itself at its next start. The preview (`tidal-next`) rehearses this first: stop it, run the script with `TIDAL_DATA=/var/lib/tidal-next`, and start it again, before doing it on `/var/lib/tidal`.
+
 An export that is not followed by a switch back leaves a `tidal.json` newer than the import, so every start then warns `tidal.json changed after it was imported`. Move `tidal.json` out of `/var/lib/tidal` to stop it.
 
 To go forward again, first move `tidal.db`, `tidal.db-wal` and `tidal.db-shm` aside, into a folder of their own, then update and restart as usual. The next start is a first start again: it imports `tidal.json`, with what the old Tidal saved meanwhile, and makes the admin account with `TIDAL_PASSWORD`. Accounts made since the switch-over are lost (they stay in the `tidal.db` you moved), and every device signs in again. If `tidal.db` is left where it is, Tidal carries on from it and does not import `tidal.json` again; the log then says `tidal.json changed after it was imported`.
@@ -300,4 +309,5 @@ The page itself uses `/api/*`, which needs the sign-in cookie, apart from signin
 | `deploy/set-password.mjs` | What that script runs: it changes the password in `tidal.db` and signs the account out everywhere |
 | `deploy/update-preview.sh` | Builds the page and updates the LAN preview (see "The LAN preview") |
 | `deploy/export-tidal-json.mjs` | Writes the admin's data from `tidal.db` to `tidal.json`, for switching back to the single-password Tidal |
+| `deploy/accounts-down.mjs` | Takes `tidal.db` back from version 2 to version 1 (drops the Notes and GetFlashed sign-in tables), for switching back to the Tidal before accounts in those apps |
 | `.github/workflows/checks.yml` | The checks GitHub runs on every push |

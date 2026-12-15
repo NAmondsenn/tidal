@@ -164,14 +164,14 @@ test('openDatabase creates the schema once and keeps data', () => {
   const db = openDatabase(file); setSetting(db, 'account_limit', '100'); db.close()
   const again = openDatabase(file)
   assert.equal(getSetting(again, 'account_limit', '0'), '100')
-  assert.equal(again.prepare('PRAGMA user_version').get().user_version, 1)
+  assert.equal(again.prepare('PRAGMA user_version').get().user_version, 2)
   again.close()
 })
 
-test('openDatabase makes the five tables and turns on write-ahead logging and foreign keys', () => {
+test('openDatabase makes the eight tables and turns on write-ahead logging and foreign keys', () => {
   const db = openDatabase(tempFile())
   const tables = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name").all().map((row) => row.name)
-  assert.deepEqual(tables, ['config', 'identities', 'login_sessions', 'user_state', 'users'])
+  assert.deepEqual(tables, ['config', 'connect_codes', 'deleted_accounts', 'grants', 'identities', 'login_sessions', 'user_state', 'users'])
   assert.equal(db.prepare('PRAGMA journal_mode').get().journal_mode, 'wal')
   assert.equal(db.prepare('PRAGMA foreign_keys').get().foreign_keys, 1)
   db.close()
@@ -232,9 +232,20 @@ test('a set-up that fails part-way leaves nothing half made', () => {
 test('openDatabase refuses a file from a newer Tidal and leaves it as it was', () => {
   const file = tempFile()
   openDatabase(file).close()
-  const newer = new DatabaseSync(file); newer.exec('PRAGMA user_version = 2'); newer.close()
+  const newer = new DatabaseSync(file); newer.exec('PRAGMA user_version = 3'); newer.close()
   assert.throws(() => openDatabase(file), /newer Tidal/)
   const check = new DatabaseSync(file, { readOnly: true })
-  assert.equal(check.prepare('PRAGMA user_version').get().user_version, 2)
+  assert.equal(check.prepare('PRAGMA user_version').get().user_version, 3)
   check.close()
+})
+
+test('deleting an account takes its codes but keeps its grants', () => {
+  const db = openDatabase(tempFile())
+  db.prepare("INSERT INTO users (id, username, username_key, display_name, role, status, created_at) VALUES ('u1', 'Sam', 'sam', 'Sam', 'user', 'approved', 1)").run()
+  db.prepare("INSERT INTO connect_codes (code_hash, app, user_id, challenge, created_at, expires_at) VALUES ('c1', 'notes', 'u1', 'x', 1, 9)").run()
+  db.prepare("INSERT INTO grants (grant_hash, app, user_id, created_at, last_used_at) VALUES ('g1', 'notes', 'u1', 1, 1)").run()
+  db.prepare("DELETE FROM users WHERE id = 'u1'").run()
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM connect_codes').get().n, 0)
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM grants').get().n, 1)
+  db.close()
 })

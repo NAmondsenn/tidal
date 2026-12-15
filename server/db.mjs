@@ -58,6 +58,37 @@ const MIGRATIONS = [
     value TEXT NOT NULL
   );
   `,
+  // Version 2: signing in to Notes and GetFlashed through Tidal.
+  //   connect_codes   a one-time code handed to an app after approval; code_hash is a hash of the code, never the code itself,
+  //                   and challenge is the app's PKCE challenge. The code goes with the account (cascade).
+  //   grants          what an app holds to say "this account": grant_hash is a hash of it, never the grant itself.
+  //                   user_id has no foreign key on purpose: when an account is deleted its grants stay, so that the app
+  //                   is told "deleted" rather than "unknown". revoked_at and revoked_reason are set when one ends.
+  //   deleted_accounts  ids of deleted accounts, so an app can tidy up its own copies of their data.
+  `
+  CREATE TABLE connect_codes (
+    code_hash TEXT PRIMARY KEY,
+    app TEXT NOT NULL CHECK (app IN ('notes','flashcards')),
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    challenge TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    expires_at INTEGER NOT NULL
+  );
+  CREATE TABLE grants (
+    grant_hash TEXT PRIMARY KEY,
+    app TEXT NOT NULL CHECK (app IN ('notes','flashcards')),
+    user_id TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    last_used_at INTEGER NOT NULL,
+    revoked_at INTEGER,
+    revoked_reason TEXT CHECK (revoked_reason IN ('revoked','declined','deleted'))
+  );
+  CREATE INDEX grants_by_account ON grants (user_id, app);
+  CREATE TABLE deleted_accounts (
+    user_id TEXT PRIMARY KEY,
+    deleted_at INTEGER NOT NULL
+  );
+  `,
 ]
 
 /** Runs `work` as one transaction: all of it or none of it. */

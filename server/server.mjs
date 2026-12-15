@@ -17,9 +17,12 @@
  * Visitors who aren't signed in see the admin's numbers (today, this week, the streak and the total, nothing private) and his
  * island journey from /api/preview (worked out in stats.mjs and journey.mjs), and the page asks /api/auth-options whether to
  * offer Google. Each account's state carries its own island journey too. Notes (notebooks) and GetFlashed (top-level decks)
- * keep their own lists in step with the admin's subjects through /internal/reconcile; GetFlashed does the same for exams
+ * keep their own lists in step with each account's subjects through /internal/reconcile; GetFlashed does the same for exams
  * through /internal/exams/flashcards. Notes and GetFlashed send people to /connect to sign in here: a signed cookie holds the
  * request while the person signs in, and approving it sends the browser back to the app with a one-time code (connect.mjs).
+ * The app swaps the code at /internal/connect/token, with its own key, for the account and a grant; its later /internal calls
+ * send the key and the grant (X-Tidal-Grant) and act for that grant's account only. The old shared TIDAL_SYNC_KEY, while set,
+ * still acts on the admin's account with no grant. Nothing under /internal is open to a request that came through the tunnel.
  *
  * No dependencies beyond Node 22.13+. The settings are environment variables, listed in config.mjs. The data is one
  * SQLite file, tidal.db, in TIDAL_DATA; tidal.json is read on the first start and never written, and auth.json is left
@@ -45,7 +48,7 @@ import { GoogleError, newPkce, startUrl, exchangeCode, verifyIdToken, signFlow, 
 import { SESSION_DAYS, startSession, sessionUser, signedInRecently, replaceToken, endSession, endAllSessions } from './login-sessions.mjs'
 import { createLockout, createRateLimit, lockoutMessage, addressKey } from './limits.mjs'
 import { notifySignup } from './notify.mjs'
-import { createCode } from './connect.mjs'
+import { createCode, takeCode, issueGrant, checkGrant, accountOf } from './connect.mjs'
 import { dayKey, previewSummary } from './stats.mjs'
 import { islandTable, journeyOf } from './journey.mjs'
 import { createStore } from './store.mjs'
@@ -950,29 +953,113 @@ function sameSecret(given, secret) {
   return crypto.timingSafeEqual(a, b)
 }
 
-/** Notes and GetFlashed come in with the sync key, and work on the admin's study data. */
-async function internal(req, res, route) {
+/**
+ * Who is calling /internal, from its bearer key: `{ app }` for an app's own key, `{ old: true }` for the old shared sync key
+ * (which counts only while TIDAL_SYNC_KEY is set), or null. A key that is not set is never compared, so an empty bearer matches none.
+ */
+function callerOf(req) {
   const header = String(req.headers.authorization ?? '')
-  if (!config.syncKey) return send(res, 503, { error: 'Syncing is not set up on this server.' })
-  if (!header.startsWith('Bearer ') || !sameSecret(header.slice(7), config.syncKey)) return send(res, 401, { error: 'Wrong sync key.' })
+  if (!header.startsWith('Bearer ')) return null
+  const given = header.slice(7)
+  for (const app of APPS) {
+    if (config.apps[app].key && sameSecret(given, config.apps[app].key)) return { app }
+  }
+  return config.syncKey && sameSecret(given, config.syncKey) ? { old: true } : null
+}
+
+const WRONG_KEY = { error: 'Wrong key.' }
+// What the old sync key can still reach: the routes that act on an account's study data, as they did before accounts.
+const OLD_ROUTE = /^\/(timer|reconcile\/(notes|flashcards)|exams\/flashcards)$/
+
+/**
+ * Notes and GetFlashed call /internal with their own key, and for anything of an account's own also send the grant Tidal gave
+ * them when that account signed in (X-Tidal-Grant), so that what they do is done for that account and no other. The old shared
+ * sync key, while it is set, still acts on the admin's account with no grant, as before accounts.
+ * A request that came through the tunnel (Cloudflare adds cf-connecting-ip) is refused whatever it carries: these routes are
+ * for the servers on this network, not the internet.
+ */
+async function internal(req, res, route) {
+  if (req.headers['cf-connecting-ip'] !== undefined) return send(res, 403, { error: 'Internal routes are not open from outside.' })
+  if (!config.syncKey && !config.apps.notes.key && !config.apps.flashcards.key) {
+    return send(res, 503, { error: 'Syncing is not set up on this server.' })
+  }
+  const caller = callerOf(req)
+  if (!caller) return send(res, 401, WRONG_KEY)
+  const grant = req.headers['x-tidal-grant']
+  if (caller.old) {
+    // The old key must never be mixed with a grant: whose account would the request be for?
+    if (grant !== undefined) return send(res, 400, { error: 'The sync key takes no grant.' })
+    if (!OLD_ROUTE.test(route)) return send(res, 401, WRONG_KEY)
+    return accountRoutes(req, res, route, adminId)
+  }
+
+  if (route === '/connect/token' && req.method === 'POST') return swapCode(req, res, caller.app)
+  if (route === '/account' && req.method === 'GET') {
+    const checked = checkGrant(db, { app: caller.app, grant, now: Date.now(), allowPending: true })
+    if (!checked.user) return send(res, checked.status, checked.body)
+    return send(res, 200, { account: accountOf(checked.user) })
+  }
+
+  // The app a per-account route is for: the timer's is named in the request, the others belong to one app. It is checked before
+  // the grant, so one app's key can never be used to look at another app's grants.
+  let wanted, body
+  const reconciling = route.match(/^\/reconcile\/(notes|flashcards)$/)
+  if (route === '/timer' && req.method === 'GET') {
+    wanted = new URL(req.url, 'http://tidal').searchParams.get('app')
+  } else if (route === '/timer' && req.method === 'POST') {
+    body = (await readJson(req, 10_000)) ?? {}
+    wanted = body.app
+  } else if (reconciling && req.method === 'POST') {
+    wanted = reconciling[1]
+  } else if (route === '/exams/flashcards' && req.method === 'POST') {
+    wanted = 'flashcards'
+  } else {
+    return send(res, 404, { error: 'Not found.' })
+  }
+  if (!APPS.includes(wanted)) return send(res, 400, { error: 'Unknown app.' })
+  if (wanted !== caller.app) return send(res, 403, { error: 'Not for this app.' })
+  const checked = checkGrant(db, { app: caller.app, grant, now: Date.now() })
+  if (!checked.user) return send(res, checked.status, checked.body)
+  return accountRoutes(req, res, route, checked.user.id, body)
+}
+
+/**
+ * POST /internal/connect/token: the app swaps the one-time code it was sent back with for the account and a grant. Every
+ * failure, including an account that was declined or deleted after the code was made, is the one answer invalid_code. The code
+ * is taken and the grant made with nothing awaited between, so two swaps of one code cannot both succeed.
+ */
+async function swapCode(req, res, app) {
+  const body = (await readJson(req, 10_000)) ?? {}
+  const now = Date.now()
+  const userId = takeCode(db, { app, code: body.code, codeVerifier: body.codeVerifier, now })
+  const user = userId === null ? null : findUser(db, userId)
+  if (!user || user.status === 'declined') return send(res, 400, { error: 'invalid_code' })
+  send(res, 200, { account: accountOf(user), grant: issueGrant(db, { app, userId: user.id, now }) })
+}
+
+/**
+ * The timer, reconcile and exams routes, on the study data of `userId`: the admin for the old sync key, the grant's account for an
+ * app. `given` is the body of a timer POST that has already been read (to see which app it is for).
+ */
+async function accountRoutes(req, res, route, userId, given) {
   if (route === '/timer') {
     const app = req.method === 'GET' ? new URL(req.url, 'http://tidal').searchParams.get('app') : null
     if (req.method === 'GET') {
       if (!APPS.includes(app)) return send(res, 400, { error: 'Unknown app.' })
-      return send(res, 200, appTimerState(store.get(adminId), app, config, Date.now()))
+      return send(res, 200, appTimerState(store.get(userId), app, config, Date.now()))
     }
     if (req.method === 'POST') {
-      const body = (await readJson(req, 10_000)) ?? {}
+      const body = given ?? (await readJson(req, 10_000)) ?? {}
       if (!APPS.includes(body.app)) return send(res, 400, { error: 'Unknown app.' })
-      if (body.action === 'activity') await activity(adminId)
-      else await store.change(adminId, (s) => appTimerAction(s, body.app, body, Date.now()))
-      return send(res, 200, appTimerState(store.get(adminId), body.app, config, Date.now()))
+      if (body.action === 'activity') await activity(userId)
+      else await store.change(userId, (s) => appTimerAction(s, body.app, body, Date.now()))
+      return send(res, 200, appTimerState(store.get(userId), body.app, config, Date.now()))
     }
   }
   const match = route.match(/^\/reconcile\/(notes|flashcards)$/)
   if (match && req.method === 'POST') {
     const body = (await readJson(req, 2_000_000)) ?? {}
-    const actions = await store.maybeChange(adminId, (s) => {
+    const actions = await store.maybeChange(userId, (s) => {
       const round = reconcile(s, match[1], body, Date.now())
       return { changed: round.changed, value: round.actions }
     })
@@ -980,7 +1067,7 @@ async function internal(req, res, route) {
   }
   if (route === '/exams/flashcards' && req.method === 'POST') {
     const body = (await readJson(req, 2_000_000)) ?? {}
-    const actions = await store.maybeChange(adminId, (s) => {
+    const actions = await store.maybeChange(userId, (s) => {
       const round = reconcileExams(s, body, Date.now())
       return { changed: round.changed, value: round.actions }
     })

@@ -227,7 +227,7 @@ Add a public hostname to the `websites` tunnel with the service `http://localhos
 
 ### 6. Link Notes and GetFlashed
 
-Give both the same key, and Tidal's address as they reach it: `TIDAL_URL=http://127.0.0.1:8790` and `TIDAL_SYNC_KEY` in `/etc/notes.env` (see the Notes README, "Linking Tidal and GetFlashed"), and the same two in GetFlashed's `.env`. To read the key, run `grep TIDAL_SYNC_KEY /etc/tidal.env` on the container, and restart each app after changing its settings. Tidal works alone without any of this: with no key, `/internal/*` answers 503 and the log says syncing is off.
+Each app has its own key. Make one for each (`openssl rand -hex 24`) and put them in `/etc/tidal.env` as `TIDAL_NOTES_KEY` and `TIDAL_FLASHCARDS_KEY`, with the apps' addresses as people reach them (`TIDAL_NOTES_URL`, `TIDAL_FLASHCARDS_URL`) and Tidal's own public address (`TIDAL_PUBLIC_URL`). Each app is given its key as `TIDAL_APP_KEY`, with `TIDAL_URL=http://127.0.0.1:8790` (Tidal as the app reaches it) and `TIDAL_PUBLIC_URL` (where it sends the browser to sign in); see the Notes README, "Linking Tidal and GetFlashed". Restart each app after changing its settings. `TIDAL_SYNC_KEY` is the old contract, one key shared by both apps and acting on the admin's account with no sign-in: keep it only for the switch-over, and remove it from Tidal and the apps once both use their own keys. Tidal works alone without any of this: with no key set at all, `/internal/*` answers 503 and the log says Notes and GetFlashed can't reach Tidal.
 
 ### Looking after it
 
@@ -265,14 +265,20 @@ It refuses a working tree that is not clean, runs `npm ci` only when `package-lo
 
 ## How the other apps talk to Tidal
 
-Notes and GetFlashed call `/internal/*` with `Authorization: Bearer <TIDAL_SYNC_KEY>`. Without a key set on the server these answer 503, and with the wrong key, 401. They work on the admin's account.
+Notes and GetFlashed call `/internal/*` with `Authorization: Bearer <their own key>` (`TIDAL_NOTES_KEY` or `TIDAL_FLASHCARDS_KEY`). A request that came through the tunnel (it carries `cf-connecting-ip`) is refused with 403 on every route, whatever it sends, so these routes are for the servers on the same network only. Without any key set on the server they answer 503, and with a wrong or missing key, 401.
+
+An app first swaps the one-time code it was sent back with for the account and a **grant**, a long-lived token Tidal keeps only as a hash. For everything of an account's own the app then sends the grant too, as `X-Tidal-Grant: <grant>`, and Tidal acts for that account and no other. The key must be the app's own as well: a route for one app refuses the other's key with 403 `Not for this app.`, before the grant is looked at. A missing, made-up or other app's grant is 401 `unknown_grant`; one that has ended is 403 `grant_ended` with the reason `revoked`, `declined`, `deleted` or `pending` (an account still waiting for approval is refused everywhere but `/internal/account`).
 
 | Route | What it does |
 | --- | --- |
-| `GET /internal/timer?app=notes` or `app=flashcards` | The timer, the daily goal in seconds, the Studying? settings, the subjects with that app's own ids, the last 40 sessions, and Tidal's public address. |
-| `POST /internal/timer` | `{ app, action }` where action is `start` (with `itemId`, the app's own folder or deck, and an optional `detail`), `pause`, `resume`, `stop`, `activity` or `snooze`. Starting a different subject ends the running session first. |
-| `POST /internal/reconcile/notes` and `/internal/reconcile/flashcards` | Bring the app's folders or decks in step with the subjects. The reply lists what the app must create, update and remove. |
-| `POST /internal/exams/flashcards` | Brings GetFlashed's exams and coursework in step with Tidal's list, newest change winning. Deleted entries are remembered for 90 days so a sync cannot bring them back. |
+| `POST /internal/connect/token` | Key only. `{ code, codeVerifier }` gives `{ account, grant }`, where `account` is `{ id, username, displayName, status, role }`. Every failure (unknown, used, expired, the other app's, a wrong verifier, an account declined or deleted since) is 400 `{ error: "invalid_code" }`, and the code is used up whatever happens. |
+| `GET /internal/account` | Key and grant. `{ account }`, for a waiting account too. |
+| `GET /internal/timer?app=notes` or `app=flashcards` | The timer, the daily goal in seconds, the Studying? settings, the subjects with that app's own ids, the last 40 sessions, and Tidal's public address. The `app` must be the key's. |
+| `POST /internal/timer` | `{ app, action }` where action is `start` (with `itemId`, the app's own folder or deck, and an optional `detail`), `pause`, `resume`, `stop`, `activity` or `snooze`. Starting a different subject ends the running session first. The `app` must be the key's. |
+| `POST /internal/reconcile/notes` (Notes' key) and `/internal/reconcile/flashcards` (GetFlashed's) | Bring the app's folders or decks in step with the subjects. The reply lists what the app must create, update and remove. |
+| `POST /internal/exams/flashcards` (GetFlashed's key) | Brings GetFlashed's exams and coursework in step with Tidal's list, newest change winning. Deleted entries are remembered for 90 days so a sync cannot bring them back. |
+
+The timer, reconcile and exams routes work on the grant's account. The old `TIDAL_SYNC_KEY`, while it is set, still reaches those four routes (and nothing else) with no grant, on the admin's account, exactly as before accounts; sent together with an `X-Tidal-Grant` it is refused with 400, and once it is unset it is 401.
 
 The page itself uses `/api/*`, which needs the sign-in cookie, apart from signing up (`POST /api/signup`), signing in (`POST /api/login`) and the public `GET /api/preview`.
 

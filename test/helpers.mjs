@@ -178,7 +178,41 @@ export async function startServer({ seed, env } = {}) {
     return { status: res.status, location: res.headers.get('location'), connectCookie, state, verifier: pair.verifier, challenge: pair.challenge }
   }
 
-  return { base, dir, cookie, post, signup, approved, api, apiAs, internal, exams, readState, readStateText, restart, halt, stop, logs, startConnect }
+  /**
+   * A call to /internal with an app's key (Notes' unless `key` says otherwise; `key: null` sends none) and, when `grant` is given, X-Tidal-Grant; `headers`
+   * adds or overrides any header. Returns { status, body }.
+   */
+  async function internalCall(method, route, { key = NOTES_KEY, grant, body, headers } = {}) {
+    const res = await fetch(`${base}/internal${route}`, {
+      method,
+      headers: {
+        ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+        ...(key === null ? {} : { Authorization: `Bearer ${key}` }),
+        ...(grant === undefined ? {} : { 'X-Tidal-Grant': grant }),
+        ...headers,
+      },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    })
+    return { status: res.status, body: await res.json() }
+  }
+
+  /** The first two steps of an app's sign-in: the person at `cookie` approves `app`. Returns the one-time code and the verifier to swap it with. */
+  async function codeFor(cookie, app = 'notes') {
+    const sent = await startConnect({ app })
+    const approved = await apiAs(`${cookie}; ${sent.connectCookie}`, 'POST', '/connect/approve', {})
+    if (approved.status !== 200) throw new Error(`approving ${app} failed: ${approved.status} ${JSON.stringify(approved.body)}`)
+    return { code: new URL(approved.body.redirect).searchParams.get('code'), verifier: sent.verifier }
+  }
+
+  /** A whole sign-in to `app` for the person at `cookie`: returns { account, grant }, and throws unless Tidal says 200. */
+  async function signInApp(cookie, app = 'notes') {
+    const { code, verifier } = await codeFor(cookie, app)
+    const swapped = await internalCall('POST', '/connect/token', { key: app === 'notes' ? NOTES_KEY : FLASHCARDS_KEY, body: { code, codeVerifier: verifier } })
+    if (swapped.status !== 200) throw new Error(`swapping the code failed: ${swapped.status} ${JSON.stringify(swapped.body)}`)
+    return swapped.body
+  }
+
+  return { base, dir, cookie, post, signup, approved, api, apiAs, internal, internalCall, codeFor, signInApp, exams, readState, readStateText, restart, halt, stop, logs, startConnect }
 }
 
 /* ---------- A stand-in for ntfy ---------- */

@@ -5,6 +5,7 @@ import { test, describe, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import crypto from 'node:crypto'
 import path from 'node:path'
+import http from 'node:http'
 import { DatabaseSync } from 'node:sqlite'
 import { startServer, NOTES_KEY, FLASHCARDS_KEY, SYNC_KEY } from './helpers.mjs'
 
@@ -258,6 +259,64 @@ describe('what a grant lets an app do', () => {
       assert.equal(res.status, 403, route); assert.deepEqual(res.body, { error: 'grant_ended', reason: 'declined' })
     }
   })
+})
+
+describe('an account that ends while its request body is still arriving', () => {
+  let t
+  before(async () => { t = await startServer() })
+  after(() => t.stop())
+
+  // Sends the body in two halves with `between` run in the gap, so that the account changes while the server is reading it.
+  function slowPost(route, grant, body, between, key = NOTES_KEY) {
+    const text = JSON.stringify(body)
+    const cut = Math.floor(text.length / 2)
+    return new Promise((resolve, reject) => {
+      const req = http.request(`${t.base}/internal${route}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(text), Authorization: `Bearer ${key}`, 'X-Tidal-Grant': grant },
+      }, (res) => {
+        let data = ''
+        res.on('data', (d) => (data += d))
+        res.on('end', () => resolve({ status: res.statusCode, body: JSON.parse(data) }))
+      })
+      req.on('error', reject)
+      req.write(text.slice(0, cut))
+      setTimeout(async () => {
+        try { await between() } catch (err) { return reject(err) }
+        req.end(text.slice(cut))
+      }, 150)
+    })
+  }
+
+  const stateOf = (id) => {
+    const db = new DatabaseSync(path.join(t.dir, 'tidal.db'), { readOnly: true })
+    try { return db.prepare('SELECT json FROM user_state WHERE user_id = ?').get(id)?.json ?? null } finally { db.close() }
+  }
+
+  for (const [route, key, app] of [['/reconcile/notes', NOTES_KEY, 'notes'], ['/exams/flashcards', FLASHCARDS_KEY, 'flashcards']]) {
+    test(`${route}: a decline during the read is answered grant_ended and writes nothing`, async () => {
+      const lee = await t.approved(`lee-${app}`)
+      const { grant } = await t.signInApp(lee.cookie, app)
+      const body = app === 'notes'
+        ? { items: [{ id: 'late', name: 'Latecomer', color: '#2f5bd7', updatedAt: 5 }], deleted: [] }
+        : { items: [], deleted: [{ id: 'late', at: 5 }] }
+      const before = stateOf(lee.id)
+      const res = await slowPost(route, grant, body, async () => {
+        assert.equal((await t.api('POST', `/admin/accounts/${lee.id}/decline`, {})).status, 200)
+      }, key)
+      assert.equal(res.status, 403); assert.deepEqual(res.body, { error: 'grant_ended', reason: 'declined' })
+      assert.equal(stateOf(lee.id), before, 'nothing was written')
+    })
+
+    test(`${route}: a deletion during the read is answered grant_ended, not a 500`, async () => {
+      const kim = await t.approved(`kim-${app}`)
+      const { grant } = await t.signInApp(kim.cookie, app)
+      const res = await slowPost(route, grant, { items: [], deleted: [] }, async () => {
+        assert.equal((await t.api('DELETE', `/admin/accounts/${kim.id}`)).status, 200)
+      }, key)
+      assert.equal(res.status, 403); assert.deepEqual(res.body, { error: 'grant_ended', reason: 'deleted' })
+    })
+  }
 })
 
 describe('the old sync key', () => {

@@ -124,9 +124,9 @@ test('loadConfig refuses a short app key, one key for both apps, or an app key t
   assert.throws(() => loadConfig({ TIDAL_FLASHCARDS_KEY: 'x'.repeat(40), TIDAL_SYNC_KEY: 'x'.repeat(40) }), /TIDAL_FLASHCARDS_KEY must be different from TIDAL_SYNC_KEY/)
 })
 
-test('loadConfig refuses an app address that is not http or https, or carries a query or a fragment', () => {
-  for (const TIDAL_NOTES_URL of ['notes.example', 'ftp://notes.example', 'https://notes.example/?a=1', 'https://notes.example/#x', 'https://']) {
-    assert.throws(() => loadConfig({ TIDAL_NOTES_URL }), /TIDAL_NOTES_URL must be an http or https address with no query/, TIDAL_NOTES_URL)
+test('loadConfig refuses an app address that is not http or https, or carries a query, a fragment or a sign-in', () => {
+  for (const TIDAL_NOTES_URL of ['notes.example', 'ftp://notes.example', 'https://notes.example/?a=1', 'https://notes.example/#x', 'https://', 'https://notes.example?', 'https://notes.example/#', 'https://notes.example/path?', 'https://user@notes.example', 'https://user:pass@notes.example', 'https://:pass@notes.example']) {
+    assert.throws(() => loadConfig({ TIDAL_NOTES_URL }), /TIDAL_NOTES_URL must be an http or https address with no query, fragment or sign-in/, TIDAL_NOTES_URL)
   }
 })
 

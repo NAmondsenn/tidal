@@ -1071,8 +1071,16 @@ async function internal(req, res, route) {
   }
   if (!APPS.includes(wanted)) return send(res, 400, { error: 'Unknown app.' })
   if (wanted !== caller.app) return send(res, 403, { error: 'Not for this app.' })
+  // The up-to-2 MB body is read before the grant is checked: the account may be declined or deleted while it arrives, and the
+  // check has to be the last thing before the write. A body that is too big or not JSON is only reported once the grant is
+  // good, so a bad grant is answered as it always was.
+  let bodyError
+  if (body === undefined && req.method === 'POST') {
+    try { body = (await readJson(req, 2_000_000)) ?? {} } catch (err) { bodyError = err }
+  }
   const checked = checkGrant(db, { app: caller.app, grant, now: Date.now() })
   if (!checked.user) return send(res, checked.status, checked.body)
+  if (bodyError) throw bodyError
   return accountRoutes(req, res, route, checked.user.id, body)
 }
 
@@ -1092,7 +1100,8 @@ async function swapCode(req, res, app) {
 
 /**
  * The timer, reconcile and exams routes, on the study data of `userId`: the admin for the old sync key, the grant's account for an
- * app. `given` is the body of a timer POST that has already been read (to see which app it is for).
+ * app. `given` is the body of a POST that has already been read (the timer's, to see which app it is for; the others, so that the
+ * grant is checked after it).
  */
 async function accountRoutes(req, res, route, userId, given) {
   if (route === '/timer') {
@@ -1111,7 +1120,7 @@ async function accountRoutes(req, res, route, userId, given) {
   }
   const match = route.match(/^\/reconcile\/(notes|flashcards)$/)
   if (match && req.method === 'POST') {
-    const body = (await readJson(req, 2_000_000)) ?? {}
+    const body = given ?? (await readJson(req, 2_000_000)) ?? {}
     const actions = await store.maybeChange(userId, (s) => {
       const round = reconcile(s, match[1], body, Date.now())
       return { changed: round.changed, value: round.actions }
@@ -1119,7 +1128,7 @@ async function accountRoutes(req, res, route, userId, given) {
     return send(res, 200, { actions })
   }
   if (route === '/exams/flashcards' && req.method === 'POST') {
-    const body = (await readJson(req, 2_000_000)) ?? {}
+    const body = given ?? (await readJson(req, 2_000_000)) ?? {}
     const actions = await store.maybeChange(userId, (s) => {
       const round = reconcileExams(s, body, Date.now())
       return { changed: round.changed, value: round.actions }

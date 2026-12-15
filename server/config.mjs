@@ -110,16 +110,18 @@ export function loadConfig(env) {
   const syncKey = text('TIDAL_SYNC_KEY')
   if (syncKey && syncKey.length < 32) throw new Error('TIDAL_SYNC_KEY must be at least 32 characters.')
 
-  // An app's address must be one Tidal can send a browser to, with room to add a path and a query.
+  // An app's address must be one Tidal can send a browser to, with room to add a path and a query. A bare ? or # leaves URL's
+  // search and hash empty, so the raw text is checked too, and a sign-in in the address would be sent on with every redirect.
   const appUrl = (name) => {
     const url = address(name)
     if (!url) return ''
     let ok = false
     try {
       const parsed = new URL(url)
-      ok = (parsed.protocol === 'http:' || parsed.protocol === 'https:') && parsed.hostname !== '' && parsed.search === '' && parsed.hash === ''
+      ok = (parsed.protocol === 'http:' || parsed.protocol === 'https:') && parsed.hostname !== '' && !/[?#]/.test(url)
+        && parsed.search === '' && parsed.hash === '' && parsed.username === '' && parsed.password === ''
     } catch { /* not an address at all */ }
-    if (!ok) throw new Error(`${name} must be an http or https address with no query or fragment.`)
+    if (!ok) throw new Error(`${name} must be an http or https address with no query, fragment or sign-in.`)
     return url
   }
   const appKey = (name) => {

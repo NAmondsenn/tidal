@@ -8,8 +8,12 @@
  * TIDAL_DATA, which has to be the folder Tidal uses (default: data/ beside the code). One that isn't there is never made.
  *
  * It keeps every account, sign-in, subject, session, exam and setting, including all made since the switch. It loses what only
- * the new Tidal knows: the grants Notes and GetFlashed hold (so their sign-ins end, and each person signs in to them again
- * after going forward), the one-time sign-in codes, and the list of deleted accounts.
+ * the new Tidal knows: the grants Notes and GetFlashed hold, the one-time sign-in codes, and the list of deleted accounts.
+ *
+ * Notes' and GetFlashed's own sign-ins do NOT end by themselves: they keep their sessions and their stored grants, which the
+ * Tidal that comes back no longer knows (a grant it doesn't know ends nothing, by contract), so their sync just stops. Going
+ * forward again must therefore clear Notes' and GetFlashed's sessions and stored grants, so that everyone signs in again. And an
+ * account deleted in the 7 days before this ran is gone from the list, so its data in the apps has to be removed by hand.
  *
  * Only a file at version 2 is changed, in one transaction that drops those three tables and sets the version to 1: it is all done
  * or none of it. A file at version 1 is left as it is. A newer one, an unreadable one or a missing one is refused with nothing

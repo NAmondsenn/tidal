@@ -130,11 +130,8 @@ test('loadConfig refuses an app address that is not http or https, or carries a 
   }
 })
 
-test('a server whose app keys are wrong does not start, and says why', async () => {
-  const { startServer } = await import('./helpers.mjs')
-  await assert.rejects(startServer({ env: { TIDAL_FLASHCARDS_KEY: 'n'.repeat(40) } }), /TIDAL_NOTES_KEY and TIDAL_FLASHCARDS_KEY must be different/)
-})
-
+// This must be the first test in the file to load ./helpers.mjs: the module is cached, so an earlier import would read the
+// environment before the shell values below are set, and this test would no longer exercise the filter.
 test("a server under test takes none of Tidal's settings from the shell the tests run in", async () => {
   // As a shell might have them: another admin's username, and Tidal's and GetFlashed's public addresses. They are set before the
   // helpers are loaded, which is when the helpers read the environment.
@@ -153,6 +150,11 @@ test("a server under test takes none of Tidal's settings from the shell the test
   } finally {
     for (const name of Object.keys(shell)) delete process.env[name]
   }
+})
+
+test('a server whose app keys are wrong does not start, and says why', async () => {
+  const { startServer } = await import('./helpers.mjs')
+  await assert.rejects(startServer({ env: { TIDAL_FLASHCARDS_KEY: 'n'.repeat(40) } }), /TIDAL_NOTES_KEY and TIDAL_FLASHCARDS_KEY must be different/)
 })
 
 /* ---------- Database ---------- */

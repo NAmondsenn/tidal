@@ -5,7 +5,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { DatabaseSync } from 'node:sqlite'
-import { loadConfig } from '../server/config.mjs'
+import { loadConfig, canSignIn } from '../server/config.mjs'
 import { openDatabase, getSetting, setSetting } from '../server/db.mjs'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
@@ -100,6 +100,39 @@ test('loadConfig refuses an admin username that is not an allowed username, with
       { message: 'TIDAL_ADMIN_USERNAME must be 3 to 24 letters, digits, dots, dashes or underscores.' }, TIDAL_ADMIN_USERNAME)
   }
   assert.equal(loadConfig({ TIDAL_ADMIN_USERNAME: 'Boss.1_x-y' }).adminUsername, 'Boss.1_x-y')
+})
+
+test('loadConfig reads the two apps, their addresses without trailing slashes', () => {
+  const c = loadConfig({ TIDAL_NOTES_URL: 'https://notes.example/', TIDAL_NOTES_KEY: 'n'.repeat(40),
+    TIDAL_FLASHCARDS_URL: 'https://flashcards.example', TIDAL_FLASHCARDS_KEY: 'f'.repeat(40) })
+  assert.deepEqual(c.apps.notes, { id: 'notes', name: 'Notes', url: 'https://notes.example', key: 'n'.repeat(40) })
+  assert.deepEqual(c.apps.flashcards, { id: 'flashcards', name: 'GetFlashed', url: 'https://flashcards.example', key: 'f'.repeat(40) })
+  assert.equal(canSignIn(c.apps.notes), true)
+})
+
+test('an app with no address or no key cannot sign in, and nothing set means neither can', () => {
+  assert.equal(canSignIn(loadConfig({ TIDAL_NOTES_KEY: 'n'.repeat(40) }).apps.notes), false)
+  assert.equal(canSignIn(loadConfig({ TIDAL_NOTES_URL: 'https://notes.example' }).apps.notes), false)
+  assert.deepEqual(loadConfig({}).apps.flashcards, { id: 'flashcards', name: 'GetFlashed', url: '', key: '' })
+})
+
+test('loadConfig refuses a short app key, one key for both apps, or an app key that is the sync key', () => {
+  assert.throws(() => loadConfig({ TIDAL_NOTES_KEY: 'short' }), /TIDAL_NOTES_KEY must be at least 32 characters/)
+  assert.throws(() => loadConfig({ TIDAL_FLASHCARDS_KEY: 'short' }), /TIDAL_FLASHCARDS_KEY must be at least 32 characters/)
+  assert.throws(() => loadConfig({ TIDAL_NOTES_KEY: 'x'.repeat(40), TIDAL_FLASHCARDS_KEY: 'x'.repeat(40) }), /TIDAL_NOTES_KEY and TIDAL_FLASHCARDS_KEY must be different/)
+  assert.throws(() => loadConfig({ TIDAL_NOTES_KEY: 'x'.repeat(40), TIDAL_SYNC_KEY: 'x'.repeat(40) }), /TIDAL_NOTES_KEY must be different from TIDAL_SYNC_KEY/)
+  assert.throws(() => loadConfig({ TIDAL_FLASHCARDS_KEY: 'x'.repeat(40), TIDAL_SYNC_KEY: 'x'.repeat(40) }), /TIDAL_FLASHCARDS_KEY must be different from TIDAL_SYNC_KEY/)
+})
+
+test('loadConfig refuses an app address that is not http or https, or carries a query or a fragment', () => {
+  for (const TIDAL_NOTES_URL of ['notes.example', 'ftp://notes.example', 'https://notes.example/?a=1', 'https://notes.example/#x', 'https://']) {
+    assert.throws(() => loadConfig({ TIDAL_NOTES_URL }), /TIDAL_NOTES_URL must be an http or https address with no query/, TIDAL_NOTES_URL)
+  }
+})
+
+test('a server whose app keys are wrong does not start, and says why', async () => {
+  const { startServer } = await import('./helpers.mjs')
+  await assert.rejects(startServer({ env: { TIDAL_FLASHCARDS_KEY: 'n'.repeat(40) } }), /TIDAL_NOTES_KEY and TIDAL_FLASHCARDS_KEY must be different/)
 })
 
 test("a server under test takes none of Tidal's settings from the shell the tests run in", async () => {

@@ -11,6 +11,10 @@ import { DatabaseSync } from 'node:sqlite'
 const SERVER = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../server/server.mjs')
 export const PASSWORD = 'Test-password-1'
 export const SYNC_KEY = 'k'.repeat(40)
+export const NOTES_KEY = 'n'.repeat(40)
+export const FLASHCARDS_KEY = 'f'.repeat(40)
+export const NOTES_URL = 'https://notes.example'
+export const FLASHCARDS_URL = 'https://flashcards.example'
 
 // This machine's own environment, without any of Tidal's settings (every TIDAL_* and FLASHCARDS_* one): a server under test that
 // inherited them would use them, such as a real ntfy address, which would send a phone notification for every sign-up, or another
@@ -47,7 +51,8 @@ export async function startServer({ seed, env } = {}) {
   async function launch(settings) {
     output = ''
     child = spawn(process.execPath, [SERVER], {
-      env: { ...INHERITED_ENV, TIDAL_DATA: dir, TIDAL_PASSWORD: PASSWORD, TIDAL_SYNC_KEY: SYNC_KEY, PORT: String(port), HOST: '127.0.0.1', ...settings },
+      env: { ...INHERITED_ENV, TIDAL_DATA: dir, TIDAL_PASSWORD: PASSWORD, TIDAL_SYNC_KEY: SYNC_KEY,
+        TIDAL_NOTES_URL: NOTES_URL, TIDAL_NOTES_KEY: NOTES_KEY, TIDAL_FLASHCARDS_URL: FLASHCARDS_URL, TIDAL_FLASHCARDS_KEY: FLASHCARDS_KEY, PORT: String(port), HOST: '127.0.0.1', ...settings },
       stdio: ['ignore', 'pipe', 'pipe'],
     })
     child.stderr.on('data', (d) => (output += d))

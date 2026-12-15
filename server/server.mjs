@@ -893,7 +893,7 @@ const server = http.createServer((req, res) => {
 
 server.listen(config.port, config.host, () => {
   console.log(`Tidal is running on http://${config.host === '0.0.0.0' ? 'localhost' : config.host}:${config.port}`)
-  console.log(`Data is stored in ${config.dataDir}${config.syncKey ? '' : ' (subject syncing is off: TIDAL_SYNC_KEY is not set)'}`)
+  console.log(`Data is stored in ${config.dataDir}${config.syncKey || config.apps.notes.key || config.apps.flashcards.key ? '' : " (Notes and GetFlashed can't reach Tidal: no app keys and no TIDAL_SYNC_KEY)"}`)
 })
 
 for (const signal of ['SIGINT', 'SIGTERM']) {

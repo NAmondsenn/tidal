@@ -102,7 +102,7 @@ npm run build
 TIDAL_PASSWORD="a test password" npm start
 ```
 
-Then open http://127.0.0.1:8790 and sign in as `nathaniel` with that password. Only the first start reads the password. Without `npm run build` the server has no page to show and answers `The page hasn't been built.` Data goes to `data/` in this folder, which git ignores (the database is `data/tidal.db`). To try syncing with Notes or GetFlashed, also set `TIDAL_SYNC_KEY` (32 or more characters); without it, syncing is off.
+Then open http://127.0.0.1:8790 and sign in as `nathaniel` with that password. Only the first start reads the password. Without `npm run build` the server has no page to show and answers `The page hasn't been built.` Data goes to `data/` in this folder, which git ignores (the database is `data/tidal.db`). To try Notes or GetFlashed signing in through Tidal, also set that app's address and key (`TIDAL_NOTES_URL` and `TIDAL_NOTES_KEY`, or the `FLASHCARDS` pair; keys are 32 or more characters); without them the apps cannot reach Tidal. `TIDAL_SYNC_KEY` still works as the old shared key, while set.
 
 ## Working on the page
 
@@ -134,7 +134,9 @@ The server reads these environment variables. An empty one counts as not set, an
 | --- | --- | --- |
 | `TIDAL_PASSWORD` | none | **Needed on the first start only.** The admin's password, 8 to 200 characters (the rule for new passwords is not applied to it), for the admin account that start makes (see "First start"). Later starts ignore it, but the single-password Tidal won't start without it, so keep it while you might switch back (see "Switching back"). |
 | `TIDAL_ADMIN_USERNAME` | `nathaniel` | The admin's username (3 to 24 letters, digits, `.`, `_` or `-`), used on that first start. |
-| `TIDAL_SYNC_KEY` | none | The key Notes and GetFlashed use to talk to Tidal, 32 or more characters. Without it syncing is off. |
+| `TIDAL_NOTES_URL` and `TIDAL_FLASHCARDS_URL` | none | The public addresses of Notes and GetFlashed (`http` or `https`, no query or fragment). Tidal sends a person's sign-in code there. An app needs its address and its key before people can sign in to it through Tidal. |
+| `TIDAL_NOTES_KEY` and `TIDAL_FLASHCARDS_KEY` | none | Each app's own key to Tidal, 32 or more characters. They must differ from each other and from `TIDAL_SYNC_KEY`. |
+| `TIDAL_SYNC_KEY` | none | Optional: the old contract, a key shared by Notes and GetFlashed (32 or more characters), acting on the admin with no grant, while set. |
 | `TIDAL_PUBLIC_URL` | none | Tidal's public address, for the *Open Tidal* links in the other apps, Google's redirect address and the link in the sign-up notification. |
 | `FLASHCARDS_PUBLIC_URL` | none | GetFlashed's public address, so Notes can link a subject to its deck. |
 | `TIDAL_TIME_ZONE` | `Europe/London` | The time zone that decides where a day starts and ends in the public preview, as a name such as `Europe/London`. |

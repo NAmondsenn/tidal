@@ -184,7 +184,7 @@ export interface PreviewReply {
   generatedAt: number
 }
 
-export type AdminAccount = User & { totalSecs: number }
+export type AdminAccount = User & { totalSecs: number; apps: ('notes' | 'flashcards')[] }
 
 /** GET /api/admin/accounts. */
 export interface AdminAccountsReply {

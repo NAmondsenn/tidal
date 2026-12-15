@@ -26,14 +26,14 @@ const STUDY: StudyState = {
 }
 const account = (patch: Partial<AdminAccount>): AdminAccount => ({
   id: 'x', username: 'x', displayName: 'X', email: null, role: 'user', status: 'approved',
-  createdAt: at(1, 9), approvedAt: at(1, 10), lastSeenAt: null, hasPassword: true, hasGoogle: false, totalSecs: 0, ...patch,
+  createdAt: at(1, 9), approvedAt: at(1, 10), lastSeenAt: null, hasPassword: true, hasGoogle: false, totalSecs: 0, apps: [], ...patch,
 })
 const ACCOUNTS: AdminAccount[] = [
   account({ id: 'a0', username: 'nathaniel', displayName: 'Nathaniel', role: 'admin', createdAt: at(1, 8), lastSeenAt: at(9, 13, 30), totalSecs: 36000 }),
-  account({ id: 'u1', username: 'sam.k', displayName: 'Sam Kerr', hasGoogle: true, createdAt: at(2, 9), totalSecs: 5400 }),
+  account({ id: 'u1', username: 'sam.k', displayName: 'Sam Kerr', hasGoogle: true, createdAt: at(2, 9), totalSecs: 5400, apps: ['notes', 'flashcards'] }),
   account({ id: 'p1', username: 'ada', displayName: 'Ada Lovelace', status: 'pending', hasPassword: false, hasGoogle: true, createdAt: at(8, 9, 5), approvedAt: null }),
   account({ id: 'p2', username: 'bob.b', displayName: 'Bob Brown', status: 'pending', createdAt: at(9, 8, 40), approvedAt: null }),
-  account({ id: 'd1', username: 'dee', displayName: 'Dee Dunne', status: 'declined', hasPassword: false, hasGoogle: true, createdAt: at(3, 9), approvedAt: null, lastSeenAt: at(5, 18, 15) }),
+  account({ id: 'd1', username: 'dee', displayName: 'Dee Dunne', status: 'declined', hasPassword: false, hasGoogle: true, createdAt: at(3, 9), approvedAt: null, lastSeenAt: at(5, 18, 15), apps: ['flashcards'] }),
 ]
 
 /* ---------- A pretend server ---------- */
@@ -46,7 +46,7 @@ let me: User
 let refusals: Record<string, { status: number; error: string }>
 const fetchMock = vi.fn()
 const reply = (status: number, body: unknown) => ({ ok: status < 400, status, json: async () => body })
-const toUser = ({ totalSecs, ...user }: AdminAccount): User => (void totalSecs, user)
+const toUser = ({ totalSecs, apps, ...user }: AdminAccount): User => (void totalSecs, void apps, user)
 fetchMock.mockImplementation(async (url: string, init: RequestInit = {}) => {
   const method = init.method ?? 'GET'
   const path = url.replace(/^\/api/, '')
@@ -313,6 +313,15 @@ test('Reset password shows the temporary password once, with Copy, and never kee
   expect(window.location.href).not.toContain(TEMPORARY)
   expect(logged.join('\n')).not.toContain(TEMPORARY)
   expect(sent('/admin/accounts/u1/reset-password')).toHaveLength(1)
+})
+
+test('each account shows the apps it has signed in to, or None', async () => {
+  await open()
+  const apps = (name: string) => row('Accounts', name).querySelector('[data-label="Apps"]')?.textContent
+  expect(apps('Sam Kerr')).toBe('Notes, GetFlashed')
+  expect(apps('Dee Dunne')).toBe('GetFlashed')
+  expect(apps('Nathaniel')).toBe('None')
+  expect(qa('.admin-head span', section('Accounts')).map((s) => s.textContent)).toContain('Apps')
 })
 
 test('after resetting a Google-only account its row says it signs in with a password too', async () => {

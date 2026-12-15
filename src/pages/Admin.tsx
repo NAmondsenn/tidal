@@ -29,6 +29,11 @@ function signsInWith(a: AdminAccount): string {
   return a.hasGoogle ? 'Google' : 'Password'
 }
 
+const APP_NAMES = { notes: 'Notes', flashcards: 'GetFlashed' } as const
+
+/** "Notes", "GetFlashed", "Notes, GetFlashed" or "None": the apps with a live sign-in. */
+const appsOf = (a: AdminAccount) => (a.apps.length ? a.apps.map((id) => APP_NAMES[id]).join(', ') : 'None')
+
 const STATUS_WORDS = { pending: 'Waiting', approved: 'Approved', declined: 'Declined' } as const
 
 /** 13 Dec 2026 */
@@ -127,6 +132,9 @@ function AccountRow({ account, mine, busy, onApprove, onReset, onDelete }: {
       </div>
       <span className="admin-fact" data-label="Signs in with">
         {signsInWith(account)}
+      </span>
+      <span className="admin-fact" data-label="Apps">
+        {appsOf(account)}
       </span>
       <span className={`admin-fact admin-status ${account.status}`} data-label="Status">
         {STATUS_WORDS[account.status]}
@@ -341,6 +349,7 @@ function AdminPage({ me }: { me: User }) {
           <div className="admin-head" aria-hidden="true">
             <span>Account</span>
             <span>Signs in with</span>
+            <span>Apps</span>
             <span>Status</span>
             <span>Created</span>
             <span>Last used</span>

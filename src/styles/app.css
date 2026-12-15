@@ -2751,6 +2751,8 @@ button.settings-row {
 
 .settings-actions {
   display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
   padding: 14px 0;
 }
 
@@ -2883,7 +2885,7 @@ a.btn {
 /* The accounts: the same columns under their headings and in each row. */
 .admin-head,
 .admin-account {
-  grid-template-columns: minmax(150px, 1.3fr) minmax(0, 1.1fr) minmax(0, 0.8fr) minmax(0, 1fr) minmax(0, 1.3fr) minmax(0, 0.7fr) auto;
+  grid-template-columns: minmax(150px, 1.3fr) minmax(0, 1.1fr) minmax(0, 0.9fr) minmax(0, 0.8fr) minmax(0, 1fr) minmax(0, 1.3fr) minmax(0, 0.7fr) auto;
 }
 
 .admin-head {

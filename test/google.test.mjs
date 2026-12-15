@@ -331,6 +331,61 @@ describe('signing in with Google', () => {
     assert.equal(done.location, '/?google=linked'); assert.equal((await t.api('GET', '/me')).body.user.hasGoogle, true)
   })
 
+  /* ---------- From Notes or GetFlashed ---------- */
+
+  // The browser has been sent to Tidal by `app` (GET /connect), and so carries the connect cookie through the whole flow.
+  async function connectFlow(claims, { app = 'notes', tamper, ...token } = {}) {
+    const sent = await t.startConnect({ app, via: 'google' })
+    const flow = await beginFlow(t, claims, token)
+    const state = tamper === 'wrong-state' ? 'not-the-state' : flow.state
+    return { sent, ...(await callback(t, { code: flow.code, state, cookie: [flow.cookie, sent.connectCookie].join('; ') })) }
+  }
+
+  test('a Google sign-in begun from a connect request comes back to /?connect=resume, and a new account\'s push names the app', async () => {
+    const done = await connectFlow({ sub: 'g-c1', email: 'sam.k@example.com', name: 'Sam K' }, { app: 'flashcards' })
+    assert.equal(done.location, '/?connect=resume'); assert.ok(done.cookie, 'signed in')
+    assert.equal((await ntfy.next()).body, `Sam K (${(await t.apiAs(done.cookie, 'GET', '/me')).body.user.username}) signed up with Google from GetFlashed and is waiting for approval.`)
+    // A known account comes back the same way, and says nothing to the phone.
+    const again = await connectFlow({ sub: 'g-c1' })
+    assert.equal(again.location, '/?connect=resume')
+    assert.equal(ntfy.requests.length, 1)
+    // Without a connect request it is as it always was.
+    assert.equal((await googleFlow({ sub: 'g-c1' })).location, '/')
+    const plain = await googleFlow({ sub: 'g-c2', email: 'lee@example.com', name: 'Lee' })
+    assert.equal(plain.location, '/')
+    assert.match((await ntfy.next()).body, /^Lee \(lee\) signed up with Google and is waiting/)
+  })
+
+  test('a Google sign-in that fails during a connect request comes back to /?signin=failed&connect=1', async () => {
+    const wrong = await connectFlow({ sub: 'g-c3' }, { tamper: 'wrong-state' })
+    assert.equal(wrong.location, '/?signin=failed&connect=1'); assert.equal(wrong.cookie, null)
+    const badToken = await connectFlow({ sub: 'g-c3' }, { aud: 'someone-else' })
+    assert.equal(badToken.location, '/?signin=failed&connect=1')
+    // No flow cookie at all, from a browser that holds the connect request.
+    const sent = await t.startConnect()
+    const lost = await callback(t, { code: 'x', state: 'y', cookie: sent.connectCookie })
+    assert.equal(lost.location, '/?signin=failed&connect=1')
+
+    const first = await googleFlow({ sub: 'g-c4', email: 'dee@example.com' })
+    await t.api('PATCH', '/admin/config', { accountLimit: 2 })   // the admin and dee: full
+    const closed = await connectFlow({ sub: 'g-c5', email: 'new@example.com' })
+    assert.equal(closed.location, '/?signin=closed&connect=1'); assert.equal(closed.cookie, null)
+    assert.equal((await googleFlow({ sub: 'g-c5' })).location, '/?signin=closed', 'without a request, as it was')
+    await t.api('POST', `/admin/accounts/${(await t.apiAs(first.cookie, 'GET', '/me')).body.user.id}/decline`, {})
+    assert.equal((await connectFlow({ sub: 'g-c4' })).location, '/?signin=declined&connect=1')
+    assert.equal((await googleFlow({ sub: 'g-c4' })).location, '/?signin=declined', 'without a request, as it was')
+  })
+
+  test('linking Google during a connect request still comes back to /?google=linked', async () => {
+    const sent = await t.startConnect()
+    const flow = await beginFlow(t, { sub: 'g-c6' }, { signedIn: t.cookie })
+    const done = await callback(t, { code: flow.code, state: flow.state, cookie: [flow.cookie, t.cookie, sent.connectCookie].join('; ') })
+    assert.equal(done.location, '/?google=linked'); assert.equal(done.cookie, null)
+    const failed = await beginFlow(t, { sub: 'g-c7' }, { signedIn: t.cookie })
+    const back = await callback(t, { code: failed.code, state: 'not-the-state', cookie: [failed.cookie, t.cookie, sent.connectCookie].join('; ') })
+    assert.equal(back.location, '/?google=failed', 'a failed link is as it was')
+  })
+
   /* ---------- Starting ---------- */
 
   test('the start sends the browser to Google with PKCE, and keeps the flow in a signed cookie for ten minutes', async () => {

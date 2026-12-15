@@ -18,7 +18,8 @@
  * island journey from /api/preview (worked out in stats.mjs and journey.mjs), and the page asks /api/auth-options whether to
  * offer Google. Each account's state carries its own island journey too. Notes (notebooks) and GetFlashed (top-level decks)
  * keep their own lists in step with the admin's subjects through /internal/reconcile; GetFlashed does the same for exams
- * through /internal/exams/flashcards.
+ * through /internal/exams/flashcards. Notes and GetFlashed send people to /connect to sign in here: a signed cookie holds the
+ * request while the person signs in, and approving it sends the browser back to the app with a one-time code (connect.mjs).
  *
  * No dependencies beyond Node 22.13+. The settings are environment variables, listed in config.mjs. The data is one
  * SQLite file, tidal.db, in TIDAL_DATA; tidal.json is read on the first start and never written, and auth.json is left
@@ -29,11 +30,11 @@ import fs from 'node:fs'
 import fsp from 'node:fs/promises'
 import path from 'node:path'
 import crypto from 'node:crypto'
-import { loadConfig } from './config.mjs'
+import { loadConfig, canSignIn } from './config.mjs'
 import { openDatabase, inTransaction, getSetting, setSetting } from './db.mjs'
 import { fail, HttpError } from './errors.mjs'
 import { serveStatic } from './static.mjs'
-import { send, readJson, cookieValue, setCookie, addressOf, SECURITY_HEADERS } from './http.mjs'
+import { send, readJson, cookieValue, setCookie, addressOf, crossSite, SECURITY_HEADERS } from './http.mjs'
 import { checkPassword, checkPasswordLength, hashPassword, verifyPassword, temporaryPassword as newTemporaryPassword, DUMMY_HASH } from './passwords.mjs'
 import {
   normaliseUsername, checkNewUser, createUser, findUser, findUserByUsername, passwordHashOf, listUsers, setStatus, deleteUser, setPasswordHash,
@@ -44,6 +45,7 @@ import { GoogleError, newPkce, startUrl, exchangeCode, verifyIdToken, signFlow, 
 import { SESSION_DAYS, startSession, sessionUser, signedInRecently, replaceToken, endSession, endAllSessions } from './login-sessions.mjs'
 import { createLockout, createRateLimit, lockoutMessage, addressKey } from './limits.mjs'
 import { notifySignup } from './notify.mjs'
+import { createCode } from './connect.mjs'
 import { dayKey, previewSummary } from './stats.mjs'
 import { islandTable, journeyOf } from './journey.mjs'
 import { createStore } from './store.mjs'
@@ -238,7 +240,8 @@ async function signup(req, res) {
   }
   // The admin's phone is told, but the reply doesn't wait for it. notifySignup never throws, and were it ever to, the catch
   // keeps that from ending the server.
-  notifySignup(config, { displayName: user.displayName, username: user.username, method: 'password' }).catch(() => {})
+  const connecting = connectRequest(req, now)
+  notifySignup(config, { displayName: user.displayName, username: user.username, method: 'password', from: connecting ? connecting.app.name : null }).catch(() => {})
   const token = startSession(db, user.id, now, 'password')
   send(res, 200, { status: user.status, user: findUser(db, user.id) }, { 'Set-Cookie': signInCookie(req, token) })
 }
@@ -374,12 +377,17 @@ function linkGoogle(req, linkId, { sub, email, emailVerified }, now) {
  * Google account to the account signed in here (to /?google=linked); any other signs in, as the account the Google
  * account is linked to or as a new waiting one (to /). The answer is always a redirect, and it clears the flow cookie.
  * Anything wrong goes to /?signin=failed, or to /?google=failed once the cookie has shown a link, with the reason logged.
+ * When an app's connect request is waiting (connectRequest) and the flow is a sign-in, success goes to /?connect=resume and
+ * the failures add &connect=1, so the page goes on with the request; a link is the same as ever.
  */
 async function googleCallback(req, res) {
   const address = addressOf(req)
   const params = new URL(req.url, 'http://tidal').searchParams
   const cookies = [setCookie(req, FLOW_COOKIE, '', 0, FLOW_PATH)]
+  // An app that sent the person here (see connectStart) is waiting for the sign-in; the page is told, to go on with it.
+  const connecting = connectRequest(req, Date.now())
   let linking = false
+  const back = (to) => (connecting && !linking ? `${to}&connect=1` : to)
   try {
     const value = cookieValue(req, FLOW_COOKIE)
     const flow = readFlow(cookieSecret, value, Date.now())
@@ -402,22 +410,22 @@ async function googleCallback(req, res) {
     const known = findUserByIdentity(db, 'google', googleAccount.sub)
     if (known?.status === 'declined') {
       console.log(`Google sign-in failed from ${address}: the account was declined`)
-      return redirect(res, '/?signin=declined', cookies)
+      return redirect(res, back('/?signin=declined'), cookies)
     }
     if (!known && signUpsClosed()) {
       console.log(`Google sign-in failed from ${address}: sign-ups are closed`)
-      return redirect(res, '/?signin=closed', cookies)
+      return redirect(res, back('/?signin=closed'), cookies)
     }
     const user = known ?? newGoogleAccount(googleAccount, now)
     // Only a new account is announced, and, as with a password sign-up, nothing waits for the admin's phone to be told.
-    if (!known) notifySignup(config, { displayName: user.displayName, username: user.username, method: 'google' }).catch(() => {})
-    redirect(res, '/', [...cookies, signInCookie(req, startSession(db, user.id, now, 'google'))])
+    if (!known) notifySignup(config, { displayName: user.displayName, username: user.username, method: 'google', from: connecting ? connecting.app.name : null }).catch(() => {})
+    redirect(res, connecting ? '/?connect=resume' : '/', [...cookies, signInCookie(req, startSession(db, user.id, now, 'google'))])
   } catch (err) {
     const what = linking ? 'Linking Google' : 'Google sign-in'
     // A refusal's words give the reason and nothing from the request or from Google; anything else is a fault in Tidal.
     if (err instanceof GoogleError || err instanceof HttpError) console.log(`${what} failed from ${address}: ${err.message}`)
     else console.error(`${what} failed from ${address}:`, err)
-    redirect(res, linking ? '/?google=failed' : '/?signin=failed', cookies)
+    redirect(res, linking ? '/?google=failed' : back('/?signin=failed'), cookies)
   }
 }
 
@@ -428,6 +436,80 @@ function googleRoutes(req, res, route) {
   if (route === '/start') return googleStart(req, res)
   if (route === '/callback') return googleCallback(req, res)
   send(res, 404, { error: 'Not found.' })
+}
+
+/* ---------- Signing in to Notes and GetFlashed ---------- */
+
+const CONNECT_COOKIE = 'tidal_connect'
+const CONNECT_SECS = 600
+// The state and the PKCE challenge are 32 random bytes in base64url.
+const CONNECT_SHAPE = /^[A-Za-z0-9_-]{43}$/
+const VIAS = ['password', 'google', 'signup']
+const NO_CONNECT = { error: 'No sign-in to continue.' }
+
+/**
+ * Where an app sends the browser to sign in (GET /connect?app&state&code_challenge&via). What is asked is kept in a signed
+ * cookie, not in the page's address, for as long as the person may take to sign in (CONNECT_SECS), and the browser goes on to
+ * the page, which asks /api/connect what it is for. Anything wrong, including an app that has no address or key set here, goes
+ * to /?connect=invalid with no cookie, so nothing is kept for a request that could never be answered.
+ */
+function connectStart(req, res) {
+  if (req.method !== 'GET') return send(res, 405, { error: 'Method not allowed.' }, { Allow: 'GET' })
+  const params = new URL(req.url, 'http://tidal').searchParams
+  // A parameter given twice is not guessed at.
+  const one = (name) => (params.getAll(name).length === 1 ? params.get(name) : null)
+  const app = one('app'), state = one('state'), challenge = one('code_challenge'), via = one('via')
+  const known = Object.hasOwn(config.apps, app) ? config.apps[app] : null
+  if (!known || !canSignIn(known) || !CONNECT_SHAPE.test(state) || !CONNECT_SHAPE.test(challenge) || !VIAS.includes(via)) {
+    return redirect(res, '/?connect=invalid')
+  }
+  const flow = signFlow(cookieSecret, { app, state, challenge, via, exp: Date.now() + CONNECT_SECS * 1000 })
+  redirect(res, '/?connect=1', [setCookie(req, CONNECT_COOKIE, flow, CONNECT_SECS)])
+}
+
+/**
+ * The sign-in an app asked for, from the request's connect cookie: the app's settings and the state, challenge and via it sent,
+ * or null when there is no cookie, it is not ours, it has run out, or the app can no longer sign in (its address or key was
+ * unset since). What is in the cookie is checked again, though only this server can sign one.
+ * @returns {{ app: import('./config.mjs').AppConfig, state: string, challenge: string, via: string } | null}
+ */
+function connectRequest(req, now) {
+  const flow = readFlow(cookieSecret, cookieValue(req, CONNECT_COOKIE), now)
+  if (!flow) return null
+  const app = Object.hasOwn(config.apps, flow.app) ? config.apps[flow.app] : null
+  const shaped = (value) => typeof value === 'string' && CONNECT_SHAPE.test(value)
+  if (!app || !canSignIn(app) || !shaped(flow.state) || !shaped(flow.challenge) || !VIAS.includes(flow.via)) return null
+  return { app, state: flow.state, challenge: flow.challenge, via: flow.via }
+}
+
+/** GET /api/connect: what the page is signing in to and how it was asked to, for anyone, signed in or not. */
+function readConnect(req, res) {
+  if (req.method !== 'GET') return send(res, 405, { error: 'Method not allowed.' }, { Allow: 'GET' })
+  const connecting = connectRequest(req, Date.now())
+  if (!connecting) return send(res, 404, NO_CONNECT)
+  send(res, 200, { app: { id: connecting.app.id, name: connecting.app.name }, via: connecting.via })
+}
+
+/**
+ * POST /api/connect/approve: the signed-in person lets the app have them. A code for this account, the app and its
+ * challenge is made, the connect cookie is cleared (the request is answered), and the page is told where to send the browser.
+ * A declined account gets nothing; a waiting one gets a code, and the app is told it is waiting when it swaps it.
+ */
+function approveConnect(req, res, user) {
+  refuseDeclined(user)
+  const now = Date.now()
+  const connecting = connectRequest(req, now)
+  if (!connecting) return send(res, 404, NO_CONNECT)
+  const code = createCode(db, { app: connecting.app.id, userId: user.id, challenge: connecting.challenge, now })
+  const query = new URLSearchParams({ code, state: connecting.state })
+  send(res, 200, { redirect: `${connecting.app.url}/auth/callback?${query}` }, { 'Set-Cookie': setCookie(req, CONNECT_COOKIE, '', 0) })
+}
+
+/** POST /api/connect/cancel: the person turns the app down, signed in or not. The cookie is cleared and the browser goes back. */
+function cancelConnect(req, res) {
+  const connecting = connectRequest(req, Date.now())
+  if (!connecting) return send(res, 404, NO_CONNECT)
+  send(res, 200, { redirect: `${connecting.app.url}/?signin=cancelled` }, { 'Set-Cookie': setCookie(req, CONNECT_COOKIE, '', 0) })
 }
 
 /* ---------- The app's API ---------- */
@@ -478,6 +560,8 @@ function authOptions(req, res) {
 
 async function api(req, res, route) {
   const method = req.method
+  // A browser sends Origin with every change; one from another site is refused before anything is read.
+  if (method !== 'GET' && crossSite(req, config.publicUrl)) return send(res, 403, { error: 'Cross-site request refused.' })
   if (method !== 'GET' && !String(req.headers['content-type'] ?? '').startsWith('application/json')) {
     return send(res, 415, { error: 'Send JSON.' })
   }
@@ -485,6 +569,8 @@ async function api(req, res, route) {
   if (route === '/login' && method === 'POST') return login(req, res)
   if (route === '/preview') return preview(req, res)
   if (route === '/auth-options') return authOptions(req, res)
+  if (route === '/connect') return readConnect(req, res)
+  if (route === '/connect/cancel' && method === 'POST') return cancelConnect(req, res)
 
   // Who is signed in is read from the database on every request, so a change of status counts at once.
   const token = cookieValue(req, COOKIE)
@@ -498,6 +584,7 @@ async function api(req, res, route) {
   if (route === '/me' && method === 'PATCH') return changeOwnAccount(req, res, token, user)
   if (route === '/me' && method === 'DELETE') return deleteOwnAccount(req, res, token, user)
   if (route === '/me/google' && method === 'DELETE') return unlinkGoogle(req, res, token, user)
+  if (route === '/connect/approve' && method === 'POST') return approveConnect(req, res, user)
   if (route === '/logout' && method === 'POST') {
     endSession(db, token)
     return send(res, 200, { ok: true }, { 'Set-Cookie': setCookie(req, COOKIE, '', 0) })
@@ -878,6 +965,7 @@ async function handle(req, res) {
   if (pathname.startsWith('/api/')) return api(req, res, pathname.slice(4))
   if (pathname.startsWith('/internal/')) return internal(req, res, pathname.slice(9))
   if (pathname.startsWith('/auth/google/')) return googleRoutes(req, res, pathname.slice(12))
+  if (pathname === '/connect') return connectStart(req, res)
   return serveApp(req, res)
 }
 

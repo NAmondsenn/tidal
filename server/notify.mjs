@@ -16,10 +16,11 @@ const HOW = { password: 'a password', google: 'Google' }
  * token, if ntfy asks for one, goes as a bearer token. Any failure is logged as `Could not send the sign-up notification:
  * <reason>`.
  * @param {import('./config.mjs').Config} config
- * @param {{ displayName: string, username: string, method: 'password' | 'google' }} signup  `method` is how they signed up
+ * @param {{ displayName: string, username: string, method: 'password' | 'google', from?: string | null }} signup
+ *   `method` is how they signed up; `from` is the name of the app they were signing in to (Notes or GetFlashed), if any
  * @returns {Promise<void>}
  */
-export async function notifySignup(config, { displayName, username, method }) {
+export async function notifySignup(config, { displayName, username, method, from = null }) {
   if (!config.ntfy) return
   const { url, token } = config.ntfy
   const headers = { Title: 'New Tidal sign-up', Tags: 'wave' }
@@ -31,7 +32,7 @@ export async function notifySignup(config, { displayName, username, method }) {
     const res = await fetch(url, {
       method: 'POST',
       headers,
-      body: `${displayName} (${username}) signed up with ${HOW[method]} and is waiting for approval.`,
+      body: `${displayName} (${username}) signed up with ${HOW[method]}${from ? ` from ${from}` : ''} and is waiting for approval.`,
       redirect: 'manual',
       signal: AbortSignal.timeout(TIMEOUT_MS),
     })

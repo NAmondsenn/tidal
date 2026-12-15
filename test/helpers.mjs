@@ -6,7 +6,9 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import crypto from 'node:crypto'
 import { DatabaseSync } from 'node:sqlite'
+import { newPkce } from '../server/google.mjs'
 
 const SERVER = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../server/server.mjs')
 export const PASSWORD = 'Test-password-1'
@@ -163,7 +165,20 @@ export async function startServer({ seed, env } = {}) {
     return { id, cookie: signedUp.cookie }
   }
 
-  return { base, dir, cookie, post, signup, approved, api, apiAs, internal, exams, readState, readStateText, restart, halt, stop, logs }
+  /**
+   * What an app's browser sends Tidal to start a sign-in: GET /connect with a PKCE pair (made here unless `challenge` is given)
+   * and a random `state`, not followed. `query` replaces the whole query string, for bad input. Returns the status, the
+   * Location, the `tidal_connect=...` cookie it sets (null for none), and the state, verifier and challenge it used.
+   */
+  async function startConnect({ app = 'notes', via = 'password', state = crypto.randomBytes(32).toString('base64url'), challenge, query, headers } = {}) {
+    const pair = challenge === undefined ? newPkce() : { verifier: undefined, challenge }
+    const search = query ?? new URLSearchParams({ app, state, code_challenge: pair.challenge, via }).toString()
+    const res = await fetch(`${base}/connect?${search}`, { redirect: 'manual', headers })
+    const connectCookie = res.headers.getSetCookie().map((c) => c.split(';')[0]).find((c) => c.startsWith('tidal_connect=')) ?? null
+    return { status: res.status, location: res.headers.get('location'), connectCookie, state, verifier: pair.verifier, challenge: pair.challenge }
+  }
+
+  return { base, dir, cookie, post, signup, approved, api, apiAs, internal, exams, readState, readStateText, restart, halt, stop, logs, startConnect }
 }
 
 /* ---------- A stand-in for ntfy ---------- */

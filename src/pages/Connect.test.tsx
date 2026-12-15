@@ -121,6 +121,21 @@ test('via=signup opens Create an account first', async () => {
   expect(host.querySelector('form')?.getAttribute('aria-label')).toBe('Sign in')
 })
 
+test('via=signup: the card is headed "Create a Tidal account to continue to Notes" while the sign-up form shows, and follows the switch', async () => {
+  serve(null, { ...NOTES, via: 'signup' })
+  await mount()
+  const title = () => host.querySelector('#signin-title')?.textContent
+  expect(host.querySelector('form')?.getAttribute('aria-label')).toBe('Create an account')
+  expect(title()).toBe('Create a Tidal account to continue to Notes')
+  expect(text()).toContain('Notes uses your Tidal account.')
+  await click(button('Sign in'))
+  expect(host.querySelector('form')?.getAttribute('aria-label')).toBe('Sign in')
+  expect(title()).toBe('Sign in to continue to Notes')
+  await click(button('Create an account'))
+  expect(host.querySelector('form')?.getAttribute('aria-label')).toBe('Create an account')
+  expect(title()).toBe('Create a Tidal account to continue to Notes')
+})
+
 test('via=google goes straight to Google when Google is offered, and shows the card when it is not', async () => {
   serve(null, { ...NOTES, via: 'google' })
   routes['GET /auth-options'] = ok({ google: true })

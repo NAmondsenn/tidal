@@ -181,15 +181,16 @@ export function ConnectPage({ mark, onDone }: { mark: ConnectMark; onDone: () =>
   )
 
   if (phase === 'signedOut') {
+    const mode = modeChoice ?? (request.via === 'signup' ? 'create' : 'signin')
     return (
       <Frame>
         <AppRow app={request.app} />
         <SignInCard
-          mode={modeChoice ?? (request.via === 'signup' ? 'create' : 'signin')}
+          mode={mode}
           onMode={setModeChoice}
           messages={messages}
           focusRequest={0}
-          title={`Sign in to continue to ${name}`}
+          title={mode === 'create' ? `Create a Tidal account to continue to ${name}` : `Sign in to continue to ${name}`}
           intro={`${name} uses your Tidal account.`}
         />
         <div className="connect-foot">

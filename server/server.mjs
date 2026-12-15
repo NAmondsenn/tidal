@@ -238,12 +238,12 @@ async function signup(req, res) {
     signupLimit.giveBack(from, takenAt)
     throw err
   }
+  const connecting = connectRequest(req, now)
+  const token = startSession(db, user.id, now, 'password')
   // The admin's phone is told, but the reply doesn't wait for it. notifySignup never throws, and were it ever to, the catch
   // keeps that from ending the server.
-  const connecting = connectRequest(req, now)
   notifySignup(config, { displayName: user.displayName, username: user.username, method: 'password', from: connecting ? connecting.app.name : null }).catch(() => {})
-  const token = startSession(db, user.id, now, 'password')
-  send(res, 200, { status: user.status, user: findUser(db, user.id) }, { 'Set-Cookie': signInCookie(req, token) })
+  send(res, 200, { status: user.status, user: findUser(db, user.id) }, { 'Set-Cookie': [signInCookie(req, token), ...connectCookieAfterSignIn(req, connecting, token, now)] })
 }
 
 /**
@@ -281,8 +281,10 @@ async function login(req, res) {
   }
   addressLockout.forgiveOne(from, now)
   usernameLockout.clear(key)
-  const token = startSession(db, user.id, Date.now(), 'password')
-  send(res, 200, { status: user.status, user: findUser(db, user.id) }, { 'Set-Cookie': signInCookie(req, token) })
+  const signedInAt = Date.now()
+  const token = startSession(db, user.id, signedInAt, 'password')
+  const cookies = [signInCookie(req, token), ...connectCookieAfterSignIn(req, connectRequest(req, signedInAt), token, signedInAt)]
+  send(res, 200, { status: user.status, user: findUser(db, user.id) }, { 'Set-Cookie': cookies })
 }
 
 /* ---------- Signing in with Google ---------- */
@@ -340,7 +342,7 @@ function googleStart(req, res) {
   if (link && !signedInRecently(db, token, now)) return redirect(res, '/?google=stale')
   const { verifier, challenge } = newPkce()
   const state = crypto.randomBytes(32).toString('base64url'), nonce = crypto.randomBytes(32).toString('base64url')
-  const flow = signFlow(cookieSecret, { state, verifier, nonce, link, exp: now + flowMs })
+  const flow = signFlow(cookieSecret, { kind: 'google', state, verifier, nonce, link, exp: now + flowMs })
   redirect(res, startUrl(config.google, { redirectUri, state, challenge, nonce }), [setCookie(req, FLOW_COOKIE, flow, Math.ceil(flowMs / 1000), FLOW_PATH)])
 }
 
@@ -392,6 +394,8 @@ async function googleCallback(req, res) {
     const value = cookieValue(req, FLOW_COOKIE)
     const flow = readFlow(cookieSecret, value, Date.now())
     if (!flow) throw new GoogleError(value ? 'the flow cookie is not ours or has expired' : 'there is no flow cookie')
+    // Both flow cookies are signed with one secret, so which one this is must be said in it: a connect request is not a flow.
+    if (flow.kind !== 'google') throw new GoogleError('the flow cookie is not a Google flow')
     linking = Boolean(flow.link)
     if (params.get('state') !== flow.state) throw new GoogleError("the state is not the flow cookie's")
     // Used up before Google is asked anything, so that a copy sent meanwhile is refused too.
@@ -419,7 +423,9 @@ async function googleCallback(req, res) {
     const user = known ?? newGoogleAccount(googleAccount, now)
     // Only a new account is announced, and, as with a password sign-up, nothing waits for the admin's phone to be told.
     if (!known) notifySignup(config, { displayName: user.displayName, username: user.username, method: 'google', from: connecting ? connecting.app.name : null }).catch(() => {})
-    redirect(res, connecting ? '/?connect=resume' : '/', [...cookies, signInCookie(req, startSession(db, user.id, now, 'google'))])
+    // '/?connect=resume' is only a hint to the page: the hand-over without a tap is allowed by the connect cookie (see connectRequest).
+    const token = startSession(db, user.id, now, 'google')
+    redirect(res, connecting ? '/?connect=resume' : '/', [...cookies, signInCookie(req, token), ...connectCookieAfterSignIn(req, connecting, token, now)])
   } catch (err) {
     const what = linking ? 'Linking Google' : 'Google sign-in'
     // A refusal's words give the reason and nothing from the request or from Google; anything else is a fault in Tidal.
@@ -446,6 +452,9 @@ const CONNECT_SECS = 600
 const CONNECT_SHAPE = /^[A-Za-z0-9_-]{43}$/
 const VIAS = ['password', 'google', 'signup']
 const NO_CONNECT = { error: 'No sign-in to continue.' }
+// How long after a sign-in made for a connect request the page may hand over without a tap.
+const AUTO_MS = 120_000
+const sha256hex = (text) => crypto.createHash('sha256').update(text).digest('hex')
 
 /**
  * Where an app sends the browser to sign in (GET /connect?app&state&code_challenge&via). What is asked is kept in a signed
@@ -463,7 +472,7 @@ function connectStart(req, res) {
   if (!known || !canSignIn(known) || !CONNECT_SHAPE.test(state) || !CONNECT_SHAPE.test(challenge) || !VIAS.includes(via)) {
     return redirect(res, '/?connect=invalid')
   }
-  const flow = signFlow(cookieSecret, { app, state, challenge, via, exp: Date.now() + CONNECT_SECS * 1000 })
+  const flow = signFlow(cookieSecret, { kind: 'connect', app, state, challenge, via, exp: Date.now() + CONNECT_SECS * 1000 })
   redirect(res, '/?connect=1', [setCookie(req, CONNECT_COOKIE, flow, CONNECT_SECS)])
 }
 
@@ -471,23 +480,51 @@ function connectStart(req, res) {
  * The sign-in an app asked for, from the request's connect cookie: the app's settings and the state, challenge and via it sent,
  * or null when there is no cookie, it is not ours, it has run out, or the app can no longer sign in (its address or key was
  * unset since). What is in the cookie is checked again, though only this server can sign one.
- * @returns {{ app: import('./config.mjs').AppConfig, state: string, challenge: string, via: string } | null}
+ * It is a connect cookie only if its payload says `kind: 'connect'`, so the Google flow cookie, signed with the same secret,
+ * can never be taken for one. `auto` and `autoUntil` are in it only after a sign-in made while it was held (connectCookieAfterSignIn).
+ * @returns {{ app: import('./config.mjs').AppConfig, state: string, challenge: string, via: string, exp: number, auto: string | null, autoUntil: number }
+ *   | null}
  */
 function connectRequest(req, now) {
   const flow = readFlow(cookieSecret, cookieValue(req, CONNECT_COOKIE), now)
-  if (!flow) return null
+  if (!flow || flow.kind !== 'connect') return null
   const app = Object.hasOwn(config.apps, flow.app) ? config.apps[flow.app] : null
   const shaped = (value) => typeof value === 'string' && CONNECT_SHAPE.test(value)
   if (!app || !canSignIn(app) || !shaped(flow.state) || !shaped(flow.challenge) || !VIAS.includes(flow.via)) return null
-  return { app, state: flow.state, challenge: flow.challenge, via: flow.via }
+  return {
+    app, state: flow.state, challenge: flow.challenge, via: flow.via, exp: flow.exp,
+    auto: typeof flow.auto === 'string' ? flow.auto : null, autoUntil: Number.isFinite(flow.autoUntil) ? flow.autoUntil : 0,
+  }
 }
 
-/** GET /api/connect: what the page is signing in to and how it was asked to, for anyone, signed in or not. */
+/**
+ * The connect cookie to send back with a sign-in that has just started the session `token`, when `connecting` (from
+ * connectRequest) was waiting: the same request and expiry, marked with that session (a hash of its token) for AUTO_MS, which is
+ * what lets the page hand over without a tap (readConnect). Only a sign-in made here can set the mark, since only this server
+ * signs the cookie; a page that merely sends the browser to /?connect=resume cannot. Nothing when none was waiting.
+ * @returns {string[]}  Set-Cookie values
+ */
+function connectCookieAfterSignIn(req, connecting, token, now) {
+  if (!connecting) return []
+  const { app, state, challenge, via, exp } = connecting
+  const flow = signFlow(cookieSecret, { kind: 'connect', app: app.id, state, challenge, via, exp, auto: sha256hex(token), autoUntil: now + AUTO_MS })
+  return [setCookie(req, CONNECT_COOKIE, flow, Math.max(1, Math.ceil((exp - now) / 1000)))]
+}
+
+/**
+ * GET /api/connect: what the page is signing in to and how it was asked to, for anyone, signed in or not, and `auto`: whether
+ * the page may hand over without a tap. That is so only for the session that signed in while this request was held, and only for
+ * AUTO_MS after (connectCookieAfterSignIn); a connect request made by /connect, or a session that was already there, never has it.
+ */
 function readConnect(req, res) {
   if (req.method !== 'GET') return send(res, 405, { error: 'Method not allowed.' }, { Allow: 'GET' })
-  const connecting = connectRequest(req, Date.now())
+  const now = Date.now()
+  const connecting = connectRequest(req, now)
   if (!connecting) return send(res, 404, NO_CONNECT)
-  send(res, 200, { app: { id: connecting.app.id, name: connecting.app.name }, via: connecting.via })
+  const token = cookieValue(req, COOKIE)
+  const auto = connecting.auto !== null && now < connecting.autoUntil && token !== '' && sessionUser(db, token, now) !== null &&
+    sameSecret(sha256hex(token), connecting.auto)
+  send(res, 200, { app: { id: connecting.app.id, name: connecting.app.name }, via: connecting.via, auto })
 }
 
 /**

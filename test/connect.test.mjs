@@ -5,7 +5,7 @@ import assert from 'node:assert/strict'
 import crypto from 'node:crypto'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
-import { startServer, startFakeNtfy, NOTES_URL, FLASHCARDS_URL } from './helpers.mjs'
+import { startServer, startFakeNtfy, NOTES_URL, FLASHCARDS_URL, PASSWORD } from './helpers.mjs'
 import { signFlow } from '../server/google.mjs'
 
 const sha256hex = (text) => crypto.createHash('sha256').update(text).digest('hex')
@@ -91,10 +91,10 @@ describe('the hand-over', () => {
 
   test('GET /api/connect gives the app and via, signed in or not, and 404 without a cookie or with a changed one', async () => {
     const sent = await t.startConnect({ app: 'notes', via: 'signup' })
-    assert.deepEqual((await call(t, 'GET', '/connect', { cookies: [sent.connectCookie] })).body, { app: { id: 'notes', name: 'Notes' }, via: 'signup' })
-    assert.deepEqual((await call(t, 'GET', '/connect', { cookies: [sent.connectCookie, t.cookie] })).body, { app: { id: 'notes', name: 'Notes' }, via: 'signup' })
+    assert.deepEqual((await call(t, 'GET', '/connect', { cookies: [sent.connectCookie] })).body, { app: { id: 'notes', name: 'Notes' }, via: 'signup', auto: false })
+    assert.deepEqual((await call(t, 'GET', '/connect', { cookies: [sent.connectCookie, t.cookie] })).body, { app: { id: 'notes', name: 'Notes' }, via: 'signup', auto: false })
     const other = await t.startConnect({ app: 'flashcards', via: 'google' })
-    assert.deepEqual((await call(t, 'GET', '/connect', { cookies: [other.connectCookie] })).body, { app: { id: 'flashcards', name: 'GetFlashed' }, via: 'google' })
+    assert.deepEqual((await call(t, 'GET', '/connect', { cookies: [other.connectCookie] })).body, { app: { id: 'flashcards', name: 'GetFlashed' }, via: 'google', auto: false })
 
     assert.deepEqual(await call(t, 'GET', '/connect').then(({ status, body }) => ({ status, body })), { status: 404, body: NO_SIGN_IN })
     // One character changed, in the payload and in the signature.
@@ -108,7 +108,7 @@ describe('the hand-over', () => {
 
   test('an expired connect cookie is not honoured', async () => {
     const sent = await t.startConnect()
-    const forged = (exp) => `tidal_connect=${signFlow(cookieSecret(t), { app: 'notes', state: sent.state, challenge: sent.challenge, via: 'password', exp })}`
+    const forged = (exp) => `tidal_connect=${signFlow(cookieSecret(t), { kind: 'connect', app: 'notes', state: sent.state, challenge: sent.challenge, via: 'password', exp })}`
     assert.equal((await call(t, 'GET', '/connect', { cookies: [forged(Date.now() + 60_000)] })).status, 200, 'the forgery is good while it has time')
     const expired = await call(t, 'GET', '/connect', { cookies: [forged(Date.now() - 1)] })
     assert.equal(expired.status, 404); assert.deepEqual(expired.body, NO_SIGN_IN)
@@ -118,13 +118,76 @@ describe('the hand-over', () => {
 
   test('a signed cookie holding something wrong is not honoured either', async () => {
     const sign = (payload) => `tidal_connect=${signFlow(cookieSecret(t), { exp: Date.now() + 60_000, ...payload })}`
-    const ok = { app: 'notes', state: 'a'.repeat(43), challenge: 'b'.repeat(43), via: 'password' }
+    const ok = { kind: 'connect', app: 'notes', state: 'a'.repeat(43), challenge: 'b'.repeat(43), via: 'password' }
+    assert.equal((await call(t, 'GET', '/connect', { cookies: [sign(ok)] })).status, 200, 'the forgery is good as it stands')
     for (const [what, change] of Object.entries({
-      'another app': { app: 'tidal' }, 'an inherited name for an app': { app: 'constructor' }, 'no app': { app: undefined },
+      'no kind': { kind: undefined }, 'a Google flow': { kind: 'google' }, 'another app': { app: 'tidal' }, 'an inherited name for an app': { app: 'constructor' }, 'no app': { app: undefined },
       'a short state': { state: 'a' }, 'a state that is a list': { state: ['a'.repeat(43)] }, 'a bad challenge': { challenge: 'b'.repeat(44) }, 'another via': { via: 'magic' },
     })) {
       assert.equal((await call(t, 'GET', '/connect', { cookies: [sign({ ...ok, ...change })] })).status, 404, what)
     }
+  })
+
+  test('only a sign-in made while the request is held lets the page hand over without a tap', async () => {
+    const payloadOf = (cookie) => JSON.parse(Buffer.from(cookie.split('=')[1].split('.')[0], 'base64url').toString('utf8'))
+    const sent = await t.startConnect()
+    const original = payloadOf(sent.connectCookie)
+    assert.equal(original.kind, 'connect'); assert.equal(original.auto, undefined, 'a cookie from GET /connect carries no mark'); assert.equal(original.autoUntil, undefined)
+    // Signed in already, which is what a page sent to /?connect=resume by another site finds: no tap-free hand-over.
+    const already = await call(t, 'GET', '/connect', { cookies: [t.cookie, sent.connectCookie] })
+    assert.equal(already.body.auto, false); assert.deepEqual(Object.keys(already.body), ['app', 'via', 'auto'])
+    assert.equal((await call(t, 'GET', '/connect', { cookies: [sent.connectCookie] })).body.auto, false, 'signed out')
+
+    // A password sign-in made with the request held re-signs the cookie for that session.
+    const login = await call(t, 'POST', '/login', { cookies: [sent.connectCookie], body: { username: 'nathaniel', password: PASSWORD } })
+    assert.equal(login.status, 200)
+    const session = login.setCookie.map((c) => c.split(';')[0]).find((c) => c.startsWith('tidal='))
+    const resigned = login.setCookie.find((c) => c.startsWith('tidal_connect='))
+    assert.match(resigned, /^tidal_connect=[\w-]+\.[\w-]+; Path=\/; HttpOnly; SameSite=Lax; Max-Age=\d+$/)
+    const marked = payloadOf(resigned)
+    assert.equal(marked.exp, original.exp, 'the expiry is the original one'); assert.equal(marked.state, original.state); assert.equal(marked.challenge, original.challenge)
+    assert.equal(marked.auto, sha256hex(session.slice('tidal='.length)))
+    assert.ok(marked.autoUntil > Date.now() + 110_000 && marked.autoUntil <= Date.now() + 120_000, 'two minutes')
+    assert.ok(Number(resigned.match(/Max-Age=(\d+)/)[1]) <= 600)
+    const resignedCookie = resigned.split(';')[0]
+    assert.equal((await call(t, 'GET', '/connect', { cookies: [session, resignedCookie] })).body.auto, true, 'that session')
+    assert.equal((await call(t, 'GET', '/connect', { cookies: [t.cookie, resignedCookie] })).body.auto, false, 'another session of the same account')
+    assert.equal((await call(t, 'GET', '/connect', { cookies: [session, sent.connectCookie] })).body.auto, false, 'the cookie from /connect')
+    assert.equal((await call(t, 'GET', '/connect', { cookies: [resignedCookie] })).body.auto, false, 'no session')
+    assert.equal((await call(t, 'POST', '/connect/approve', { cookies: [session, resignedCookie], body: {} })).status, 200, 'and it can then be approved')
+
+    // Without a request held, or with a bad one, a sign-in sets no connect cookie.
+    for (const cookies of [[], [`${sent.connectCookie.slice(0, -2)}xx`]]) {
+      const plain = await call(t, 'POST', '/login', { cookies, body: { username: 'nathaniel', password: PASSWORD } })
+      assert.deepEqual(plain.setCookie.filter((c) => c.startsWith('tidal_connect=')), [])
+    }
+    const wrong = await call(t, 'POST', '/login', { cookies: [sent.connectCookie], body: { username: 'nathaniel', password: 'Wrong-password-1' } })
+    assert.equal(wrong.status, 401); assert.deepEqual(wrong.setCookie, [])
+  })
+
+  test('the mark is good for two minutes, and for the session it names', async () => {
+    const sent = await t.startConnect()
+    const original = JSON.parse(Buffer.from(sent.connectCookie.split('=')[1].split('.')[0], 'base64url').toString('utf8'))
+    const token = t.cookie.slice('tidal='.length)
+    // The server has no clock to move, so cookies are made with the times they would hold at the edges.
+    const marked = (auto, autoUntil) => `tidal_connect=${signFlow(cookieSecret(t), { ...original, auto, autoUntil })}`
+    const autoOf = async (cookie) => (await call(t, 'GET', '/connect', { cookies: [t.cookie, cookie] })).body.auto
+    assert.equal(await autoOf(marked(sha256hex(token), Date.now() + 60_000)), true, 'while it has time')
+    assert.equal(await autoOf(marked(sha256hex(token), Date.now() - 1)), false, 'after the two minutes')
+    assert.equal(await autoOf(marked(sha256hex(token), undefined)), false, 'no time')
+    assert.equal(await autoOf(marked(sha256hex('another'), Date.now() + 60_000)), false, 'another session')
+    assert.equal(await autoOf(marked(token, Date.now() + 60_000)), false, 'the token itself is not the mark')
+    assert.equal(await autoOf(marked(5, Date.now() + 60_000)), false, 'a mark that is not text')
+  })
+
+  test('a sign-up made while the request is held is marked too', async () => {
+    const sent = await t.startConnect({ via: 'signup' })
+    const res = await call(t, 'POST', '/signup', { cookies: [sent.connectCookie], body: { username: 'pat', password: 'Pat-password-1' } })
+    assert.equal(res.status, 200)
+    const session = res.setCookie.map((c) => c.split(';')[0]).find((c) => c.startsWith('tidal='))
+    const resigned = res.setCookie.map((c) => c.split(';')[0]).find((c) => c.startsWith('tidal_connect='))
+    assert.equal((await call(t, 'GET', '/connect', { cookies: [session, resigned] })).body.auto, true)
+    assert.equal((await call(t, 'GET', '/connect', { cookies: [session, sent.connectCookie] })).body.auto, false)
   })
 
   test('approve gives the signed-in account a code for the app, bound to it, and clears the cookie', async () => {

@@ -277,7 +277,7 @@ describe('signing in with Google', () => {
     const res = await fetch(`${tidal.base}/auth/google/callback?${query}`, { redirect: 'manual', headers: cookie ? { Cookie: cookie } : {} })
     assert.equal(res.status, 302)
     assert.equal(res.headers.getSetCookie().find((c) => c.startsWith('tidal_g=')), 'tidal_g=; Path=/auth/google/; HttpOnly; SameSite=Lax; Max-Age=0', 'the flow cookie is cleared')
-    return { location: res.headers.get('location'), cookie: cookieNamed(res, 'tidal') }
+    return { location: res.headers.get('location'), cookie: cookieNamed(res, 'tidal'), connectCookie: cookieNamed(res, 'tidal_connect') }
   }
 
   // A whole sign-in with Google, `claims` and `token` as for beginFlow. `tamper` spoils it: 'wrong-state', 'no-cookie',
@@ -354,6 +354,34 @@ describe('signing in with Google', () => {
     const plain = await googleFlow({ sub: 'g-c2', email: 'lee@example.com', name: 'Lee' })
     assert.equal(plain.location, '/')
     assert.match((await ntfy.next()).body, /^Lee \(lee\) signed up with Google and is waiting/)
+  })
+
+  test('a Google sign-in made during a connect request marks it for that session, and no other', async () => {
+    const connectApi = async (...cookies) => (await fetch(`${t.base}/api/connect`, { headers: { Cookie: cookies.join('; ') } })).json()
+    const done = await connectFlow({ sub: 'g-m1', email: 'mo@example.com', name: 'Mo' })
+    assert.equal(done.location, '/?connect=resume'); assert.ok(done.connectCookie, 'the connect cookie is sent back')
+    assert.equal((await connectApi(done.cookie, done.connectCookie)).auto, true)
+    assert.equal((await connectApi(t.cookie, done.connectCookie)).auto, false, 'another session')
+    assert.equal((await connectApi(done.cookie, done.sent.connectCookie)).auto, false, 'the cookie from /connect')
+    // A sign-in made with none held sets no connect cookie.
+    assert.equal((await googleFlow({ sub: 'g-m1' })).connectCookie, null)
+    // Failures leave the request as it was.
+    assert.equal((await connectFlow({ sub: 'g-m2' }, { tamper: 'wrong-state' })).connectCookie, null)
+  })
+
+  test('a connect cookie, or a flow with no kind, is not a Google flow', async () => {
+    const flow = await beginFlow(t, { sub: 'g-k1' })
+    const real = readFlow(cookieSecret(t), flow.cookie.slice('tidal_g='.length), Date.now())
+    assert.equal(real.kind, 'google')
+    for (const [what, kind] of [['a connect payload', 'connect'], ['no kind', undefined]]) {
+      const second = await beginFlow(t, { sub: 'g-k1' })
+      const forged = `tidal_g=${signFlow(cookieSecret(t), { ...readFlow(cookieSecret(t), second.cookie.slice('tidal_g='.length), Date.now()), kind })}`
+      const done = await callback(t, { code: second.code, state: second.state, cookie: forged })
+      assert.equal(done.location, '/?signin=failed', what); assert.equal(done.cookie, null, what)
+    }
+    // And the reverse: a Google flow cookie in the connect cookie's place is no request.
+    const asConnect = `tidal_connect=${flow.cookie.slice('tidal_g='.length)}`
+    assert.equal((await fetch(`${t.base}/api/connect`, { headers: { Cookie: asConnect } })).status, 404)
   })
 
   test('a Google sign-in that fails during a connect request comes back to /?signin=failed&connect=1', async () => {

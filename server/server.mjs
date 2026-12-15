@@ -21,8 +21,11 @@
  * through /internal/exams/flashcards. Notes and GetFlashed send people to /connect to sign in here: a signed cookie holds the
  * request while the person signs in, and approving it sends the browser back to the app with a one-time code (connect.mjs).
  * The app swaps the code at /internal/connect/token, with its own key, for the account and a grant; its later /internal calls
- * send the key and the grant (X-Tidal-Grant) and act for that grant's account only. The old shared TIDAL_SYNC_KEY, while set,
- * still acts on the admin's account with no grant. Nothing under /internal is open to a request that came through the tunnel.
+ * send the key and the grant (X-Tidal-Grant) and act for that grant's account only. A grant ends, and the app is told at its
+ * next check, when the account's password is changed or reset, when the person signs out everywhere, and when the account is
+ * declined or deleted (a deleted one is also listed at /internal/deleted-accounts, for the apps to tidy their own copies).
+ * The old shared TIDAL_SYNC_KEY, while set, still acts on the admin's account with no grant. Nothing under /internal is open to
+ * a request that came through the tunnel.
  *
  * No dependencies beyond Node 22.13+. The settings are environment variables, listed in config.mjs. The data is one
  * SQLite file, tidal.db, in TIDAL_DATA; tidal.json is read on the first start and never written, and auth.json is left
@@ -48,7 +51,9 @@ import { GoogleError, newPkce, startUrl, exchangeCode, verifyIdToken, signFlow, 
 import { SESSION_DAYS, startSession, sessionUser, signedInRecently, replaceToken, endSession, endAllSessions } from './login-sessions.mjs'
 import { createLockout, createRateLimit, lockoutMessage, addressKey } from './limits.mjs'
 import { notifySignup } from './notify.mjs'
-import { createCode, takeCode, issueGrant, checkGrant, accountOf } from './connect.mjs'
+import {
+  createCode, takeCode, issueGrant, checkGrant, accountOf, revokeGrants, recordDeletion, deletedAccounts, appsSignedIn, pruneConnect,
+} from './connect.mjs'
 import { dayKey, previewSummary } from './stats.mjs'
 import { islandTable, journeyOf } from './journey.mjs'
 import { createStore } from './store.mjs'
@@ -177,6 +182,18 @@ setInterval(() => {
     }).catch((err) => console.error(err))
   })
 }, 20_000).unref()
+
+// Codes that have run out, grants that ended 90 days ago and old deletion records are dropped once at the start and then hourly.
+// It runs outside any request, so a failure is logged and the next hour tries again.
+function pruneNow() {
+  try {
+    pruneConnect(db, Date.now())
+  } catch (err) {
+    console.error(err)
+  }
+}
+pruneNow()
+setInterval(pruneNow, HOUR).unref()
 
 /**
  * Activity changes nothing on disk unless it ends an idle pause or moves the running timer's checked point by a minute or more
@@ -625,6 +642,7 @@ async function api(req, res, route) {
   if (route === '/me' && method === 'DELETE') return deleteOwnAccount(req, res, token, user)
   if (route === '/me/google' && method === 'DELETE') return unlinkGoogle(req, res, token, user)
   if (route === '/connect/approve' && method === 'POST') return approveConnect(req, res, user)
+  if (route === '/me/sign-out-everywhere' && method === 'POST') return signOutEverywhere(req, res, user)
   if (route === '/logout' && method === 'POST') {
     endSession(db, token)
     return send(res, 200, { ok: true }, { 'Set-Cookie': setCookie(req, COOKIE, '', 0) })
@@ -749,8 +767,8 @@ async function proveCurrentPassword(req, user, hash, currentPassword) {
  * A request that is refused changes nothing. What can be checked without a password's hash is checked first, so a refusal
  * costs no hashing and counts no guess. Then come the awaits (the current password checked, the new one hashed), and once
  * the last is over the hash is read again and everything is saved in one step. A new password ends the account's other
- * sign-ins. The device that asked stays signed in, its sign-in given a new cookie in place of `token` in that same step, so
- * that a copy of the old one, taken before, is no use.
+ * sign-ins, and its sign-ins to the apps. The device that asked stays signed in, its sign-in given a new cookie in place of
+ * `token` in that same step, so that a copy of the old one, taken before, is no use.
  */
 async function changeOwnAccount(req, res, token, user) {
   refuseDeclined(user)
@@ -783,6 +801,8 @@ async function changeOwnAccount(req, res, token, user) {
     if (hash) {
       setPasswordHash(db, user.id, hash)
       endAllSessions(db, user.id, token)
+      // A new password also ends the account's sign-ins to Notes and GetFlashed, which learn of it at their next check.
+      revokeGrants(db, user.id, 'revoked', Date.now())
       fresh = replaceToken(db, token)
     }
   })
@@ -817,6 +837,18 @@ async function deleteOwnAccount(req, res, token, user) {
 }
 
 /**
+ * Ends every sign-in of the signed-in account: each Tidal session, this device's too, and each grant the apps hold, which they
+ * learn at their next check. It is open to an account of any status, as it only takes access away.
+ */
+function signOutEverywhere(req, res, user) {
+  inTransaction(db, () => {
+    endAllSessions(db, user.id)
+    revokeGrants(db, user.id, 'revoked', Date.now())
+  })
+  send(res, 200, { ok: true }, { 'Set-Cookie': setCookie(req, COOKIE, '', 0) })
+}
+
+/**
  * Takes Google sign-in off the signed-in account. It needs the current password (see proveCurrentPassword), so that a stolen
  * sign-in can't cut the owner off from signing in with Google, and the account has to have a password first, or the person
  * could no longer sign in. The account's other devices are signed out, as by a new password, since one of them may have come
@@ -847,7 +879,7 @@ const STATUS_OF = { approve: 'approved', decline: 'declined' }
 // Whether the admin's hand-added sessions count (text, 'true' unless saved as 'false'); Part 3's island progress reads it.
 const MANUAL_COUNTS = 'admin_manual_counts'
 
-/** Every account, the admin first, each with the seconds it has studied in all, and the account limit. */
+/** Every account, the admin first, each with the seconds it has studied in all and the apps it is signed in to, and the account limit. */
 function listAccounts() {
   // Added up from what is saved, so that listing accounts does not bring a declined account's data back into memory.
   const totals = new Map(db.prepare(`
@@ -855,7 +887,11 @@ function listAccounts() {
     FROM user_state, json_each(user_state.json, '$.sessions') AS session
     GROUP BY user_state.user_id
   `).all().map((row) => [row.id, row.secs]))
-  return { accounts: listUsers(db).map((user) => ({ ...user, totalSecs: totals.get(user.id) ?? 0 })), accountLimit: accountLimit(db) }
+  const apps = appsSignedIn(db)
+  return {
+    accounts: listUsers(db).map((user) => ({ ...user, totalSecs: totals.get(user.id) ?? 0, apps: apps.get(user.id) ?? [] })),
+    accountLimit: accountLimit(db),
+  }
 }
 
 /** Refuses a change to the admin's own account. His password is changed on his own page, not through these routes. */
@@ -865,13 +901,15 @@ function refuseAdmin(id) {
 
 /**
  * Approves or declines an account, never the admin's own. Approving gives an account that has no study data its empty
- * state, together with the new status. Declining lets go of the account's data in memory; it stays saved.
+ * state, together with the new status. Declining lets go of the account's data in memory (it stays saved) and ends its grants.
  */
 function changeStatus(id, status) {
   refuseAdmin(id)
   const now = Date.now()
   inTransaction(db, () => {
     setStatus(db, id, status, now)
+    // A declined account's sign-ins to the apps end for good: approving it again does not bring them back, only a new sign-in does.
+    if (status === 'declined') revokeGrants(db, id, 'declined', now)
     if (status === 'approved' && !store.get(id)) store.create(id, emptyState(now))
   })
   if (status === 'declined') store.forget(id)
@@ -880,7 +918,7 @@ function changeStatus(id, status) {
 
 /**
  * Gives an account, never the admin's own, a temporary password, which only this reply shows, and signs the account out
- * everywhere. Wrong guesses no longer hold its username up, so the person can sign in with it straight away.
+ * everywhere, the apps included. Wrong guesses no longer hold its username up, so the person can sign in with it straight away.
  */
 async function resetPassword(id) {
   refuseAdmin(id)
@@ -889,14 +927,25 @@ async function resetPassword(id) {
   inTransaction(db, () => {
     setPasswordHash(db, id, passwordHash)
     endAllSessions(db, id)
+    // Whoever held the old password may hold a grant too, so the apps' sign-ins end with it.
+    revokeGrants(db, id, 'revoked', Date.now())
   })
   usernameLockout.clear(normaliseUsername(findUser(db, id).username).key)
   return temporaryPassword
 }
 
-/** Deletes an account (never the admin's); its data and sign-ins go with it. */
+/**
+ * Deletes an account (never the admin's); its data and sign-ins go with it. Its grants end as 'deleted' and the deletion is
+ * recorded in the same step, so the apps are told at their next check and can tidy up their own copies (/internal/deleted-accounts).
+ * An id that is no account, or the admin's, fails in deleteUser and records nothing.
+ */
 function removeAccount(id) {
-  deleteUser(db, id)
+  const now = Date.now()
+  inTransaction(db, () => {
+    deleteUser(db, id)
+    revokeGrants(db, id, 'deleted', now)
+    recordDeletion(db, id, now)
+  })
   store.forget(id)
 }
 
@@ -999,6 +1048,9 @@ async function internal(req, res, route) {
     if (!checked.user) return send(res, checked.status, checked.body)
     return send(res, 200, { account: accountOf(checked.user) })
   }
+
+  // The list of deleted accounts is for the apps' own tidying, so it needs a key and no grant.
+  if (route === '/deleted-accounts' && req.method === 'GET') return send(res, 200, { accounts: deletedAccounts(db, Date.now()) })
 
   // The app a per-account route is for: the timer's is named in the request, the others belong to one app. It is checked before
   // the grant, so one app's key can never be used to look at another app's grants.

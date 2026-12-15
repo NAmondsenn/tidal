@@ -171,3 +171,53 @@ CT 105's main disk (7.8 GB, 5.1 GB free) is the real limit for GetFlashed's pict
 - Exact route names beyond those fixed here, file layouts for Notes' sessions and grants, table shapes.
 - The preview charts' drawing, the cards' exact wording beyond what is quoted here.
 - Test layout: `node:test` for the servers, Vitest for Notes' and Tidal's pages, the bench's Playwright for the browsers.
+
+## 13. The contract between the apps (fixed before planning)
+
+All three plans build against exactly this. Names here are final; anything not named is the builder's.
+
+### 13.1 Settings (environment)
+
+| App | Variable | Meaning |
+|---|---|---|
+| Tidal | `TIDAL_NOTES_URL`, `TIDAL_FLASHCARDS_URL` | each app's public address, no trailing slash; codes go only to `<it>/auth/callback`. Unset: that app can't sign in |
+| Tidal | `TIDAL_NOTES_KEY`, `TIDAL_FLASHCARDS_KEY` | each app's key, 32+ characters, different from each other and from `TIDAL_SYNC_KEY` (checked at start) |
+| Tidal | `TIDAL_SYNC_KEY` | optional now: the old contract (acts on the admin, no grant) while set |
+| Notes, GetFlashed | `TIDAL_URL` | Tidal over 127.0.0.1, for server-to-server calls (as today) |
+| Notes, GetFlashed | `TIDAL_PUBLIC_URL` | Tidal's public address, where the browser is sent to sign in |
+| Notes, GetFlashed | `TIDAL_APP_KEY` | that app's key (Tidal's `TIDAL_NOTES_KEY` or `TIDAL_FLASHCARDS_KEY`) |
+| Notes, GetFlashed | `TIDAL_ADMIN_ACCOUNT_ID` | the admin's Tidal account id (a UUID) |
+| Notes, GetFlashed | `SUMMARY_KEY` | 32+ characters, shared by these two only, for `/internal/ai/summary` |
+| Notes | removed: `NOTES_PASSWORD`, `TIDAL_SYNC_KEY` | |
+| GetFlashed | removed: `ALLOW_SIGNUP`, `TIDAL_SYNC_USER`, `TIDAL_SYNC_KEY` | |
+
+### 13.2 Browser hand-over
+
+1. App: `GET /auth/start?via=password|google|signup` sets the app's flow cookie (`notes_flow` / `gf_flow`: HMAC-signed `{state, verifier, exp}`, `HttpOnly`, `SameSite=Lax`, `Path=/auth`, `Secure` over HTTPS, 600 s) and answers 302 to `TIDAL_PUBLIC_URL/connect?app=<notes|flashcards>&state=<s>&code_challenge=<c>&via=<v>`. `state` and the verifier are 32 random bytes, base64url; `c` = base64url(SHA-256(verifier)). Limited per address (30 starts in 15 minutes).
+2. Tidal: `GET /connect?…` (server route) checks `app` is configured, `state` and `code_challenge` are 43 base64url characters, `via` is one of the three; sets `tidal_connect` (HMAC-signed `{app, state, challenge, via, exp}`, `HttpOnly`, `SameSite=Lax`, `Path=/`, 600 s) and answers 302 to `/?connect=1`. Anything wrong: 302 to `/?connect=invalid`.
+3. Tidal page, `?connect=1`: `GET /api/connect` → `{ app: { id, name }, via }` from the cookie, or 404 when there is none. Signed out: sign-in card headed "Sign in to continue to <name>" (`via=google` starts Google at once, `via=signup` opens Create an account). Signed in and not declined: "Continue to <name> as <displayName>" and "Use another account". Declined: "This account was not approved."
+4. `POST /api/connect/approve` (signed in, same-origin, not declined; waiting accounts are allowed) → `{ redirect: "<app URL>/auth/callback?code=<code>&state=<state>" }` and clears `tidal_connect`. `POST /api/connect/cancel` clears it and answers `{ redirect: "<app URL>/?signin=cancelled" }`. The code: 32 random bytes base64url, stored as SHA-256, single use, 60 s, bound to app, account and challenge.
+5. The sign-up push names the app when `tidal_connect` is present: "… signed up with a password from Notes and is waiting for approval."
+6. App: `GET /auth/callback?code&state` checks the flow cookie and `state`, clears the cookie, calls 13.3's token route, starts its session, 302 to `/`. Any failure: 302 to `/?signin=failed` (reason logged). `?signin=cancelled` shows nothing special.
+
+### 13.3 Server to server (all over `TIDAL_URL`)
+
+Every route: `Authorization: Bearer <app key>`. Refused with 403 when the request carries `cf-connecting-ip` (it came through the tunnel). JSON in and out.
+
+- `POST /internal/connect/token` body `{ code, codeVerifier }` → 200 `{ account, grant }` or 400 `{ error: "invalid_code" }` (unknown, used, expired, other app, verifier mismatch: one answer for all). The code is used up even when the verifier is wrong.
+- `account` everywhere is `{ id, username, displayName, status: "pending"|"approved"|"declined", role: "admin"|"user" }`.
+- `grant`: 32 random bytes base64url. Stored as SHA-256 with app, account id, created and last-used times, revoked time and reason. Not tied to the users table by a cascade, so a deleted account's grants still answer "deleted". 50 newest kept per (account, app). Revoked rows kept 90 days.
+- Per-account routes also send `X-Tidal-Grant: <grant>`. Tidal checks: the grant exists, belongs to the key's app, isn't revoked, and its account exists and is approved (pending is refused on everything but `/internal/account`). Refusals: 401 `{ error: "unknown_grant" }`; 403 `{ error: "grant_ended", reason: "revoked"|"declined"|"deleted"|"pending" }`. Apps end sessions only on 403 with reason `revoked`, `declined` or `deleted`.
+- `GET /internal/account` → 200 `{ account }` (pending included).
+- `GET /internal/timer?app=<notes|flashcards>`, `POST /internal/timer`, `POST /internal/reconcile/notes` (Notes' key only), `POST /internal/reconcile/flashcards` and `POST /internal/exams/flashcards` (GetFlashed's key only): same bodies and answers as today, on the grant's account.
+- `GET /internal/deleted-accounts` (key only, no grant) → `{ accounts: [{ id, deletedAt }] }`, the last 90 days.
+- Old contract: `Authorization: Bearer <TIDAL_SYNC_KEY>` with no `X-Tidal-Grant` acts on the admin exactly as today, only while `TIDAL_SYNC_KEY` is set.
+- Grants are revoked (reason `revoked`) by: a password change, Sign out everywhere (`POST /api/me/sign-out-everywhere`, which also ends every Tidal session of the account, the current one included), an admin password reset. Reason `declined` by a decline, `deleted` by account deletion (own or admin).
+- Notes to GetFlashed: `POST /internal/ai/summary` with `Authorization: Bearer <SUMMARY_KEY>`, same body as today, acts for the GetFlashed user whose `tidal_account_id` is `TIDAL_ADMIN_ACCOUNT_ID`.
+
+### 13.4 What each app's page asks its own server
+
+- `GET /api/me` → `{ account: { id, username, displayName, status, role } | null, tidalUrl }` (Notes adds `unsent`-related nothing; the page knows that). Never cached.
+- `GET /api/preview` → the numbers in section 7, no sign-in, `Cache-Control: public, max-age=60`.
+- `POST /api/logout` ends this device's session.
+- Session cookies: Notes `notes_session`, GetFlashed keeps `gf.sid`; Tidal keeps `tidal`.

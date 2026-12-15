@@ -253,10 +253,10 @@ To go back only as far as the Tidal with accounts but without sign-in for Notes 
 
 ```bash
 systemctl stop tidal
-sudo -u tidal TIDAL_DATA=/var/lib/tidal /opt/node24/bin/node /opt/tidal/deploy/accounts-down.mjs
+runuser -u tidal -- env TIDAL_DATA=/var/lib/tidal /opt/node24/bin/node /opt/tidal/deploy/accounts-down.mjs
 ```
 
-It takes `tidal.db` from version 2 to version 1: it drops the grants Notes and GetFlashed hold (their sign-ins end), the one-time sign-in codes and the list of deleted accounts, and keeps all else. Run it only while Tidal is stopped, as the user that owns `tidal.db`. It changes a version-2 file and nothing else: a file already at version 1 is left alone, and a newer or missing one is refused. Then put that Tidal's code back and `systemctl start tidal`. This Tidal brings a version-1 file forward to version 2 again by itself at its next start. The preview (`tidal-next`) rehearses this first: stop it, run the script with `TIDAL_DATA=/var/lib/tidal-next`, and start it again, before doing it on `/var/lib/tidal`.
+It takes `tidal.db` from version 2 to version 1: it drops the grants Notes and GetFlashed hold (their sign-ins end), the one-time sign-in codes and the list of deleted accounts, and keeps all else. Run it only while Tidal is stopped, as the user that owns `tidal.db`. It changes a version-2 file and nothing else: a file already at version 1 is left alone, and a newer or missing one is refused. Then put that Tidal's code back and `systemctl start tidal`. This Tidal brings a version-1 file forward to version 2 again by itself at its next start. The preview (`tidal-next`) rehearses this first: stop it (`systemctl stop tidal-next`), run `runuser -u tidal -- env TIDAL_DATA=/var/lib/tidal-next /opt/node24/bin/node /opt/tidal-next/deploy/accounts-down.mjs`, and start it again, before doing it on `/var/lib/tidal`.
 
 An export that is not followed by a switch back leaves a `tidal.json` newer than the import, so every start then warns `tidal.json changed after it was imported`. Move `tidal.json` out of `/var/lib/tidal` to stop it.
 

@@ -129,6 +129,19 @@ test('via=google goes straight to Google when Google is offered, and shows the c
   expect(leave.to).toHaveBeenCalledWith('/auth/google/start')
 })
 
+test('via=google, signed in already: Use another account shows the sign-in card and does not go to Google', async () => {
+  serve(sam, { ...NOTES, via: 'google' })
+  routes['GET /auth-options'] = ok({ google: true })
+  await mount()
+  expect(text()).toContain('Continue to Notes as Sam Kerr')
+  let signedIn = true
+  routes['POST /logout'] = () => { signedIn = false; return ok({ ok: true }) }
+  routes['GET /me'] = () => (signedIn ? ok({ user: sam }) : SIGNED_OUT)
+  await click(button('Use another account'))
+  expect(host.querySelector('#signin-title')?.textContent).toBe('Sign in to continue to Notes')
+  expect(leave.to).not.toHaveBeenCalled()
+})
+
 test('via=google with Google not offered shows the card and does not leave', async () => {
   serve(null, { ...NOTES, via: 'google' })
   await mount()

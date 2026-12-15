@@ -113,6 +113,8 @@ export function ConnectPage({ mark, onDone }: { mark: ConnectMark; onDone: () =>
 
   // An app that asked for Google goes straight there, unless the person has just come back from a Google failure or a signed-out notice.
   useEffect(() => {
+    // Once this page has shown a signed-in card, signing out (Use another account) is a choice: it shows the sign-in card, not Google.
+    if (phase !== 'signedOut' && phase !== 'loading') startedGoogle.current = true
     if (startedGoogle.current || phase !== 'signedOut' || mark !== 'pending' || request?.via !== 'google' || !google || messages.length > 0) return
     startedGoogle.current = true
     leave.to('/auth/google/start')

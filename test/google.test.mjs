@@ -454,6 +454,11 @@ describe('signing in with Google', () => {
     assert.equal(refused.status, 302); assert.equal(refused.headers.get('location'), '/?signin=failed')
     assert.deepEqual(refused.headers.getSetCookie(), [], 'no flow cookie')
     assert.match(t.logs(), /^Too many Google sign-in starts from 2001:db8:5:6:abcd::1$/m)
+    // With an app's sign-in waiting in the browser the person stays in it; a link never counts as one.
+    const sent = await t.startConnect()
+    const withRequest = (path) => fetch(`${t.base}${path}`, { redirect: 'manual', headers: { 'CF-Connecting-IP': '2001:db8:5:6:abcd::1', Cookie: sent.connectCookie } })
+    assert.equal((await withRequest('/auth/google/start')).headers.get('location'), '/?signin=failed&connect=1')
+    assert.equal((await withRequest('/auth/google/start?link=1')).headers.get('location'), '/?signin=failed')
     assert.ok(toGoogle(await startFrom('2001:db8:5:7::1')), 'another /64 still starts')
   })
 

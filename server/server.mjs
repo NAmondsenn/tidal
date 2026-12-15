@@ -347,16 +347,17 @@ const displayNameFrom = (name) => name?.trim().slice(0, 60).replace(/[\uD800-\uD
  * as the flow may: the state, the PKCE verifier, the nonce, and with ?link=1 the account signed in on this browser
  * (?link=1 without a sign-in is a plain sign-in). A link is for someone who has only just signed in, by either method, and
  * not for whoever finds a sign-in left behind: from one that began over ten minutes ago the browser goes straight back, to
- * /?google=stale, without going to Google. Past 30 starts in 15 minutes from one address, it goes to /?signin=failed instead.
+ * /?google=stale, without going to Google. Past 30 starts in 15 minutes from one address, it goes to /?signin=failed instead (with &connect=1 when an app's sign-in is waiting).
  */
 function googleStart(req, res) {
   const now = Date.now(), { flowMs } = config.google
   const address = addressOf(req)
+  const linking = new URL(req.url, 'http://tidal').searchParams.get('link') === '1'
   if (!googleStartLimit.take(addressKey(address), now)) {
     console.log(`Too many Google sign-in starts from ${address}`)
-    return redirect(res, '/?signin=failed')
+    // An app's sign-in waiting in this browser stays in progress (as with a failure on the way back); a link never is one.
+    return redirect(res, !linking && connectRequest(req, now) ? '/?signin=failed&connect=1' : '/?signin=failed')
   }
-  const linking = new URL(req.url, 'http://tidal').searchParams.get('link') === '1'
   const token = cookieValue(req, COOKIE)
   const link = linking ? sessionUser(db, token, now)?.id ?? null : null
   if (link && !signedInRecently(db, token, now)) return redirect(res, '/?google=stale')

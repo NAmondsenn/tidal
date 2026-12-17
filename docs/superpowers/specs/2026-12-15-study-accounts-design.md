@@ -221,3 +221,12 @@ Every route: `Authorization: Bearer <app key>`. Refused with 403 when the reques
 - `GET /api/preview` → the numbers in section 7, no sign-in, `Cache-Control: public, max-age=60`.
 - `POST /api/logout` ends this device's session.
 - Session cookies: Notes `notes_session`, GetFlashed keeps `gf.sid`; Tidal keeps `tidal`.
+
+## 14. Change after his first look (17 Dec): demos instead of numbers in Notes and GetFlashed
+
+His words, after trying the preview: the Notes numbers page "doesn't actually show anything from the website"; signed out, Notes should look like the live app does today for someone not signed in (the full editor with the "Welcome to Notes" note, editable), "add the Tidal login section, maybe in the left sidebar", editable "but it doesn't actually save anything", "a bit nicer and clean", because it "shows you what it does and it doesn't reveal anything". GetFlashed "kind of the same". Tidal keeps its island preview (section 7 stands for Tidal).
+
+So, replacing section 7 for Notes and GetFlashed:
+- **Notes, signed out (and waiting):** the real app in demo mode, seeded with the welcome note and its folder (as a new local user saw before). Everything works in the page (typing, toolbar, Draw, pictures, key facts, pages view) but nothing is saved: a throwaway browser database per page load, deleted on the next load and when the page closes; no server data calls. The sidebar's bottom, where "Sign in to sync" is today, holds the Tidal section: "Sign in with Tidal", "Continue with Google" (only when Tidal offers it), "Create a Tidal account", "Notes uses your Tidal account.", and a small "Preview: nothing here is saved." A waiting account sees the waiting card there. None of his data is shown. **(Claude's calls: the exact seed, the wording of the preview line, and where the sign-in message goes.)**
+- **GetFlashed, signed out (and waiting):** the real app in demo mode with sample decks (the app's existing sample deck content) that can be browsed and studied (flip, grade, see the next interval), nothing saved (an in-page stand-in for the API, reset on reload); features that need an account (AI generation, import, settings, reminders, exams) say "Sign in to use this". Sign-in in the header and a card on home with the same three choices and line. **(Claude's calls: which sample decks, which features stay usable in the demo.)**
+- The numbers-only `/api/preview` routes in Notes and GetFlashed go (nothing uses them, and they showed his numbers to anyone). Tidal's stays.

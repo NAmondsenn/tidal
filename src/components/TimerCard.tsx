@@ -6,7 +6,7 @@ import { Card } from './Card'
 import { usePhone } from './usePhone'
 
 /** Where a timer started elsewhere runs, as the note says it ("Studying · in Notes"). Tidal's own timer adds nothing. */
-const SOURCES: Record<string, string> = { notes: 'in Notes', flashcards: 'in GetFlashed' }
+const SOURCES: Record<string, string> = { notes: 'in Notes', flashcards: 'in GetFlashed', blank: 'in Blank' }
 
 /**
  * The timer: what it is doing ("Counts towards" the island named `island` while idle or counting), the time, the subject

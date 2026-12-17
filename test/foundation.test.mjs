@@ -5,7 +5,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { DatabaseSync } from 'node:sqlite'
-import { loadConfig, canSignIn } from '../server/config.mjs'
+import { loadConfig, canSignIn, APP_NAMES } from '../server/config.mjs'
 import { openDatabase, getSetting, setSetting } from '../server/db.mjs'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
@@ -130,6 +130,53 @@ test('loadConfig refuses an app address that is not http or https, or carries a 
   }
 })
 
+test('loadConfig reads Blank as the third app: its address without trailing slashes, its own key, and the apps in the order Notes, GetFlashed, Blank', () => {
+  const c = loadConfig({ TIDAL_BLANK_URL: 'https://blank.example//', TIDAL_BLANK_KEY: 'b'.repeat(40) })
+  assert.deepEqual(c.apps.blank, { id: 'blank', name: 'Blank', url: 'https://blank.example', key: 'b'.repeat(40) })
+  assert.equal(canSignIn(c.apps.blank), true)
+  assert.deepEqual(Object.keys(c.apps), ['notes', 'flashcards', 'blank'])
+  assert.deepEqual(Object.values(c.apps).map((app) => app.name), ['Notes', 'GetFlashed', 'Blank'])
+  assert.deepEqual(Object.keys(APP_NAMES), ['notes', 'flashcards', 'blank'])
+})
+
+test('Blank with no address or no key cannot sign in, and nothing set means it cannot either', () => {
+  assert.equal(canSignIn(loadConfig({ TIDAL_BLANK_KEY: 'b'.repeat(40) }).apps.blank), false)
+  assert.equal(canSignIn(loadConfig({ TIDAL_BLANK_URL: 'https://blank.example' }).apps.blank), false)
+  assert.deepEqual(loadConfig({}).apps.blank, { id: 'blank', name: 'Blank', url: '', key: '' })
+})
+
+test('loadConfig refuses a Blank key shorter than 32 characters', () => {
+  assert.throws(() => loadConfig({ TIDAL_BLANK_KEY: 'short' }), { message: 'TIDAL_BLANK_KEY must be at least 32 characters.' })
+  assert.throws(() => loadConfig({ TIDAL_BLANK_KEY: 'b'.repeat(31) }), /TIDAL_BLANK_KEY must be at least 32 characters/)
+  assert.equal(loadConfig({ TIDAL_BLANK_KEY: 'b'.repeat(32) }).apps.blank.key, 'b'.repeat(32))
+})
+
+test("loadConfig refuses a Blank key that is Notes' key", () => {
+  assert.throws(() => loadConfig({ TIDAL_NOTES_KEY: 'x'.repeat(40), TIDAL_BLANK_KEY: 'x'.repeat(40) }), { message: 'TIDAL_NOTES_KEY and TIDAL_BLANK_KEY must be different.' })
+})
+
+test("loadConfig refuses a Blank key that is GetFlashed's key", () => {
+  assert.throws(() => loadConfig({ TIDAL_FLASHCARDS_KEY: 'x'.repeat(40), TIDAL_BLANK_KEY: 'x'.repeat(40) }), { message: 'TIDAL_FLASHCARDS_KEY and TIDAL_BLANK_KEY must be different.' })
+})
+
+test('loadConfig refuses a Blank key that is the sync key', () => {
+  assert.throws(() => loadConfig({ TIDAL_BLANK_KEY: 'x'.repeat(40), TIDAL_SYNC_KEY: 'x'.repeat(40) }), { message: 'TIDAL_BLANK_KEY must be different from TIDAL_SYNC_KEY.' })
+})
+
+test('three different keys, and a key left unset beside another that is set, are fine', () => {
+  const c = loadConfig({ TIDAL_NOTES_KEY: 'n'.repeat(40), TIDAL_FLASHCARDS_KEY: 'f'.repeat(40), TIDAL_BLANK_KEY: 'b'.repeat(40), TIDAL_SYNC_KEY: 'k'.repeat(40) })
+  assert.deepEqual(Object.values(c.apps).map((app) => app.key), ['n'.repeat(40), 'f'.repeat(40), 'b'.repeat(40)])
+  // An unset key is never "the same" as another unset key.
+  assert.equal(loadConfig({ TIDAL_BLANK_KEY: 'b'.repeat(40) }).apps.notes.key, '')
+  assert.equal(loadConfig({ TIDAL_SYNC_KEY: 'k'.repeat(40) }).apps.blank.key, '')
+})
+
+test('loadConfig refuses a Blank address that is not http or https, or carries a query, a fragment or a sign-in', () => {
+  for (const TIDAL_BLANK_URL of ['blank.example', 'ftp://blank.example', 'https://blank.example/?a=1', 'https://blank.example/#x', 'https://', 'https://blank.example?', 'https://blank.example/#', 'https://user@blank.example', 'https://user:pass@blank.example']) {
+    assert.throws(() => loadConfig({ TIDAL_BLANK_URL }), /TIDAL_BLANK_URL must be an http or https address with no query, fragment or sign-in/, TIDAL_BLANK_URL)
+  }
+})
+
 // This must be the first test in the file to load ./helpers.mjs: the module is cached, so an earlier import would read the
 // environment before the shell values below are set, and this test would no longer exercise the filter.
 test("a server under test takes none of Tidal's settings from the shell the tests run in", async () => {
@@ -155,6 +202,28 @@ test("a server under test takes none of Tidal's settings from the shell the test
 test('a server whose app keys are wrong does not start, and says why', async () => {
   const { startServer } = await import('./helpers.mjs')
   await assert.rejects(startServer({ env: { TIDAL_FLASHCARDS_KEY: 'n'.repeat(40) } }), /TIDAL_NOTES_KEY and TIDAL_FLASHCARDS_KEY must be different/)
+})
+
+test("a server whose Blank key is short, or is another app's key or the sync key, does not start, and says which setting", async () => {
+  const { startServer, NOTES_KEY, FLASHCARDS_KEY, SYNC_KEY } = await import('./helpers.mjs')
+  const cases = [
+    ['too short', 'short', 'TIDAL_BLANK_KEY must be at least 32 characters.'],
+    ["Notes' key", NOTES_KEY, 'TIDAL_NOTES_KEY and TIDAL_BLANK_KEY must be different.'],
+    ["GetFlashed's key", FLASHCARDS_KEY, 'TIDAL_FLASHCARDS_KEY and TIDAL_BLANK_KEY must be different.'],
+    ['the sync key', SYNC_KEY, 'TIDAL_BLANK_KEY must be different from TIDAL_SYNC_KEY.'],
+  ]
+  for (const [what, TIDAL_BLANK_KEY, line] of cases) {
+    // A server that does start is stopped again, so that a failure here leaves nothing running.
+    let refusal = null
+    try {
+      await (await startServer({ env: { TIDAL_BLANK_KEY } })).stop()
+    } catch (err) {
+      refusal = err.message
+    }
+    assert.notEqual(refusal, null, `${what}: the server started`)
+    // The server prints the one line and stops; the line is the last thing it printed.
+    assert.ok(refusal.startsWith('server exited early (1)') && refusal.endsWith(`${line}\n`), `${what}: ${refusal}`)
+  }
 })
 
 /* ---------- Database ---------- */

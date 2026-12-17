@@ -1,5 +1,5 @@
 /**
- * Signing in to Notes and GetFlashed through Tidal: the one-time codes, the grants and the record of deleted accounts.
+ * Signing in to Notes, GetFlashed and Blank through Tidal: the one-time codes, the grants and the record of deleted accounts.
  *
  * After someone approves an app, Tidal makes a code (createCode) bound to that app, that account and the app's PKCE
  * challenge. The app swaps it once, within CODE_MS, by proving it holds the verifier (takeCode), and Tidal then gives it a
@@ -146,14 +146,14 @@ export function deletedAccounts(db, now) {
 }
 
 /**
- * For each account, the apps it has a live grant for, 'notes' before 'flashcards'; an account with none is not in the map.
- * @returns {Map<string, ('notes' | 'flashcards')[]>}
+ * For each account, the apps it has a live grant for, in the order 'notes', 'flashcards', 'blank'; an account with none is not in the map.
+ * @returns {Map<string, ('notes' | 'flashcards' | 'blank')[]>}
  */
 export function appsSignedIn(db) {
   const apps = new Map()
   const rows = db.prepare(`
     SELECT DISTINCT user_id, app FROM grants WHERE revoked_at IS NULL
-    ORDER BY user_id, CASE app WHEN 'notes' THEN 0 ELSE 1 END
+    ORDER BY user_id, CASE app WHEN 'notes' THEN 0 WHEN 'flashcards' THEN 1 ELSE 2 END
   `).all()
   for (const { user_id: id, app } of rows) {
     if (apps.has(id)) apps.get(id).push(app)

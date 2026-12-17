@@ -1,7 +1,10 @@
-/** Signing in to Notes or GetFlashed through Tidal: what the page asks the server about the request in progress, and where it sends the browser. */
+/** Signing in to Notes, GetFlashed or Blank through Tidal: what the page asks the server about the request in progress, and where it sends the browser. */
 import { ApiError, SOMETHING_WRONG, api } from './api'
 
-export type ConnectAppId = 'notes' | 'flashcards'
+/** The apps that sign in through Tidal, in the order they are listed. */
+const CONNECT_APPS = ['notes', 'flashcards', 'blank'] as const
+export type ConnectAppId = (typeof CONNECT_APPS)[number]
+const isApp = (id: unknown): id is ConnectAppId => CONNECT_APPS.some((app) => app === id)
 
 export interface ConnectRequest {
   app: { id: ConnectAppId; name: string }
@@ -35,7 +38,7 @@ export const leave = { to: (url: string): void => window.location.assign(url) }
 export async function readConnect(): Promise<ConnectRequest | null> {
   try {
     const reply = await api<Partial<ConnectRequest>>('GET', '/connect')
-    if (!reply.app || (reply.app.id !== 'notes' && reply.app.id !== 'flashcards') || typeof reply.app.name !== 'string') return null
+    if (!reply.app || !isApp(reply.app.id) || typeof reply.app.name !== 'string') return null
     return { app: { id: reply.app.id, name: reply.app.name }, via: reply.via ?? 'password', auto: reply.auto === true }
   } catch (err) {
     if (err instanceof ApiError && err.status === 404) return null

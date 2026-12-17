@@ -7,7 +7,7 @@ import crypto from 'node:crypto'
 import path from 'node:path'
 import http from 'node:http'
 import { DatabaseSync } from 'node:sqlite'
-import { startServer, NOTES_KEY, FLASHCARDS_KEY, SYNC_KEY } from './helpers.mjs'
+import { startServer, NOTES_KEY, FLASHCARDS_KEY, BLANK_KEY, SYNC_KEY } from './helpers.mjs'
 
 const B64 = /^[A-Za-z0-9_-]{43}$/
 const INVALID = { error: 'invalid_code' }
@@ -41,7 +41,7 @@ describe('who may call', () => {
     const headers = { 'cf-connecting-ip': '203.0.113.9' }
     const routes = [['POST', '/connect/token'], ['GET', '/account'], ['GET', '/timer?app=notes'], ['POST', '/reconcile/notes'], ['GET', '/deleted-accounts'], ['GET', '/nothing']]
     for (const [method, route] of routes) {
-      for (const [name, key] of [['the app key', NOTES_KEY], ['the sync key', SYNC_KEY], ['a wrong key', 'x'.repeat(40)], ['no key', null]]) {
+      for (const [name, key] of [['the app key', NOTES_KEY], ["Blank's key", BLANK_KEY], ['the sync key', SYNC_KEY], ['a wrong key', 'x'.repeat(40)], ['no key', null]]) {
         for (const withGrant of [false, true]) {
           const res = await t.internalCall(method, route, { key, grant: withGrant ? grant : undefined, headers, body: method === 'POST' ? {} : undefined })
           assert.equal(res.status, 403, `${method} ${route} with ${name}${withGrant ? ' and a grant' : ''}`)
@@ -69,6 +69,10 @@ describe('who may call', () => {
     assert.equal((await t.internalCall('GET', '/connect/token', { grant })).status, 404)
     assert.equal((await t.internalCall('POST', '/account', { grant, body: {} })).status, 404)
     assert.equal((await t.internalCall('GET', '/reconcile/notes', { grant })).status, 404)
+    // Blank has no reconcile or exams route: it is not sent actions, it reads.
+    for (const route of ['/reconcile/blank', '/exams/blank']) {
+      assert.equal((await t.internalCall('POST', route, { key: BLANK_KEY, grant, body: {} })).status, 404, route)
+    }
   })
 })
 
@@ -117,6 +121,26 @@ describe('swapping a code', () => {
     assert.deepEqual((await t.internalCall('POST', '/connect/token', { body: {} })).body, INVALID)
   })
 
+  test("Blank swaps its own code with its own key for the account and a grant, and no other app's key can", async () => {
+    const mine = await t.codeFor(sam.cookie, 'blank')
+    const res = await swap(t, mine.code, mine.verifier, BLANK_KEY)
+    assert.equal(res.status, 200)
+    assert.deepEqual(res.body.account, { id: sam.id, username: 'sam', displayName: 'sam', status: 'approved', role: 'user' })
+    assert.match(res.body.grant, B64)
+    assert.deepEqual(Object.keys(res.body).sort(), ['account', 'grant'])
+    assert.deepEqual((await swap(t, mine.code, mine.verifier, BLANK_KEY)).body, INVALID, 'it works once')
+
+    // Notes' and GetFlashed's keys get invalid_code for a Blank code, and the code is used up; and Blank's key gets it for theirs.
+    for (const [name, key, app] of [["Notes' key on Blank's code", NOTES_KEY, 'blank'], ["GetFlashed's key on Blank's code", FLASHCARDS_KEY, 'blank'],
+      ["Blank's key on Notes' code", BLANK_KEY, 'notes'], ["Blank's key on GetFlashed's code", BLANK_KEY, 'flashcards']]) {
+      const c = await t.codeFor(sam.cookie, app)
+      const wrong = await swap(t, c.code, c.verifier, key)
+      assert.equal(wrong.status, 400, name); assert.deepEqual(wrong.body, INVALID, name)
+      const right = await swap(t, c.code, c.verifier, app === 'blank' ? BLANK_KEY : app === 'notes' ? NOTES_KEY : FLASHCARDS_KEY)
+      assert.equal(right.status, 400, `${name}: the right key afterwards finds the code used up`)
+    }
+  })
+
   test('two swaps of one code at once: exactly one gets a grant', async () => {
         for (let round = 0; round < 3; round++) {
       const { code, verifier } = await t.codeFor(sam.cookie)
@@ -152,13 +176,14 @@ describe('swapping a code', () => {
 })
 
 describe('what a grant lets an app do', () => {
-  let t, sam, samGrant, samFlash, waitingGrant
+  let t, sam, samGrant, samFlash, samBlank, waitingGrant
   before(async () => {
     t = await startServer()
     sam = await t.approved('sam')
     waitingGrant = (await t.signInApp((await t.signup('wendy', 'Wendy-password-1')).cookie)).grant
     samGrant = (await t.signInApp(sam.cookie)).grant
     samFlash = (await t.signInApp(sam.cookie, 'flashcards')).grant
+    samBlank = (await t.signInApp(sam.cookie, 'blank')).grant
   })
   after(() => t.stop())
 
@@ -170,8 +195,36 @@ describe('what a grant lets an app do', () => {
     assert.equal(pending.status, 200); assert.equal(pending.body.account.status, 'pending')
   })
 
+  test("/internal/account answers Blank's key and grant with the account, a waiting one too", async () => {
+    const res = await t.internalCall('GET', '/account', { key: BLANK_KEY, grant: samBlank })
+    assert.equal(res.status, 200)
+    assert.deepEqual(res.body, { account: { id: sam.id, username: 'sam', displayName: 'sam', status: 'approved', role: 'user' } })
+    const waiting = await t.signup('wanda', 'Wanda-password-1')
+    const grant = (await t.signInApp(waiting.cookie, 'blank')).grant
+    const pending = await t.internalCall('GET', '/account', { key: BLANK_KEY, grant })
+    assert.equal(pending.status, 200); assert.equal(pending.body.account.status, 'pending')
+    // A waiting account's Blank grant is refused everywhere but /account, as the others' are.
+    const refused = await t.internalCall('GET', '/timer?app=blank', { key: BLANK_KEY, grant })
+    assert.equal(refused.status, 403); assert.deepEqual(refused.body, { error: 'grant_ended', reason: 'pending' })
+  })
+
+  test("Blank's grant is no good to Notes' or GetFlashed's key, nor theirs to Blank's: 401 unknown_grant", async () => {
+    const pairs = [
+      ['Notes key with a Blank grant', NOTES_KEY, samBlank], ['GetFlashed key with a Blank grant', FLASHCARDS_KEY, samBlank],
+      ['Blank key with a Notes grant', BLANK_KEY, samGrant], ['Blank key with a GetFlashed grant', BLANK_KEY, samFlash],
+    ]
+    for (const [name, key, grant] of pairs) {
+      const res = await t.internalCall('GET', '/account', { key, grant })
+      assert.equal(res.status, 401, name); assert.deepEqual(res.body, UNKNOWN, name)
+    }
+    for (const grant of [undefined, '', 'made-up', 'g'.repeat(43)]) {
+      const res = await t.internalCall('GET', '/account', { key: BLANK_KEY, grant })
+      assert.equal(res.status, 401, String(grant)); assert.deepEqual(res.body, UNKNOWN)
+    }
+  })
+
   test("a missing, made-up or other app's grant is 401 unknown_grant", async () => {
-    for (const grant of [undefined, '', 'made-up', 'g'.repeat(43), samFlash]) {
+    for (const grant of [undefined, '', 'made-up', 'g'.repeat(43), samFlash, samBlank]) {
       for (const [method, route, body] of [['GET', '/account'], ['GET', '/timer?app=notes'], ['POST', '/timer', { app: 'notes', action: 'activity' }], ['POST', '/reconcile/notes', { items: [], deleted: [] }]]) {
         const res = await t.internalCall(method, route, { grant, body })
         assert.equal(res.status, 401, `${route} with ${String(grant)}`); assert.deepEqual(res.body, UNKNOWN)
@@ -214,8 +267,11 @@ describe('what a grant lets an app do', () => {
   test("reconcile/notes takes only Notes' key; reconcile/flashcards and exams/flashcards only GetFlashed's", async () => {
     const cases = [
       ['/reconcile/notes', NOTES_KEY, samGrant, FLASHCARDS_KEY, samFlash],
+      ['/reconcile/notes', NOTES_KEY, samGrant, BLANK_KEY, samBlank],
       ['/reconcile/flashcards', FLASHCARDS_KEY, samFlash, NOTES_KEY, samGrant],
+      ['/reconcile/flashcards', FLASHCARDS_KEY, samFlash, BLANK_KEY, samBlank],
       ['/exams/flashcards', FLASHCARDS_KEY, samFlash, NOTES_KEY, samGrant],
+      ['/exams/flashcards', FLASHCARDS_KEY, samFlash, BLANK_KEY, samBlank],
     ]
     for (const [route, rightKey, rightGrant, wrongKey, itsOwnGrant] of cases) {
       const body = { items: [], deleted: [] }
@@ -239,6 +295,29 @@ describe('what a grant lets an app do', () => {
     assert.equal((await t.internalCall('GET', '/timer', { grant: samGrant })).status, 400)
     const own = await t.internalCall('GET', '/timer?app=flashcards', { key: FLASHCARDS_KEY, grant: samFlash })
     assert.equal(own.status, 200)
+  })
+
+  test("a Notes or GetFlashed key naming Blank's timer, or Blank's key naming theirs, is refused before the grant is looked at", async () => {
+    for (const key of [NOTES_KEY, FLASHCARDS_KEY]) {
+      const own = key === NOTES_KEY ? samGrant : samFlash
+      for (const grant of [own, undefined]) {
+        const query = await t.internalCall('GET', '/timer?app=blank', { key, grant })
+        assert.equal(query.status, 403); assert.deepEqual(query.body, WRONG_APP)
+        const body = await t.internalCall('POST', '/timer', { key, grant, body: { app: 'blank', action: 'activity' } })
+        assert.equal(body.status, 403); assert.deepEqual(body.body, WRONG_APP)
+      }
+    }
+    for (const app of ['notes', 'flashcards']) {
+      const query = await t.internalCall('GET', `/timer?app=${app}`, { key: BLANK_KEY, grant: samBlank })
+      assert.equal(query.status, 403, app); assert.deepEqual(query.body, WRONG_APP)
+      const body = await t.internalCall('POST', '/timer', { key: BLANK_KEY, grant: samBlank, body: { app, action: 'activity' } })
+      assert.equal(body.status, 403, app); assert.deepEqual(body.body, WRONG_APP)
+    }
+    // Blank's key still needs its own grant for its own app.
+    const noGrant = await t.internalCall('GET', '/timer?app=blank', { key: BLANK_KEY })
+    assert.equal(noGrant.status, 401); assert.deepEqual(noGrant.body, UNKNOWN)
+    const other = await t.internalCall('GET', '/timer?app=blank', { key: BLANK_KEY, grant: samGrant })
+    assert.equal(other.status, 401); assert.deepEqual(other.body, UNKNOWN)
   })
 
   test("a waiting account's grant is refused everywhere but /internal/account with reason pending", async () => {
@@ -368,12 +447,22 @@ describe('the settings', () => {
     assert.equal((await t.internalCall('GET', '/timer?app=notes', { key: null })).status, 401)
     assert.equal((await t.internalCall('GET', '/account', { key: '' })).status, 401, 'an empty key matches no unset key')
 
-    await t.restart({ TIDAL_SYNC_KEY: '', TIDAL_NOTES_KEY: '', TIDAL_FLASHCARDS_KEY: '' })
-    for (const key of [SYNC_KEY, NOTES_KEY, null, '']) {
+    await t.restart({ TIDAL_SYNC_KEY: '', TIDAL_NOTES_KEY: '', TIDAL_FLASHCARDS_KEY: '', TIDAL_BLANK_KEY: '' })
+    for (const key of [SYNC_KEY, NOTES_KEY, BLANK_KEY, null, '']) {
       const res = await t.internalCall('GET', '/account', { key })
       assert.equal(res.status, 503, String(key)); assert.deepEqual(res.body, { error: 'Syncing is not set up on this server.' })
     }
     assert.equal((await t.internalCall('GET', '/account', { key: NOTES_KEY, headers: { 'cf-connecting-ip': '203.0.113.9' } })).status, 403, 'the tunnel refusal comes first')
+  })
+
+  test("Blank's key alone is enough for /internal to be set up", async () => {
+    await t.restart({ TIDAL_SYNC_KEY: '', TIDAL_NOTES_KEY: '', TIDAL_FLASHCARDS_KEY: '' })
+    const known = await t.internalCall('GET', '/account', { key: BLANK_KEY })
+    assert.equal(known.status, 401); assert.deepEqual(known.body, UNKNOWN, 'the key is known, and there is no grant')
+    const others = await t.internalCall('GET', '/account', { key: NOTES_KEY })
+    assert.equal(others.status, 401); assert.deepEqual(others.body, { error: 'Wrong key.' })
+    const bea = await t.approved('bea')
+    assert.equal((await t.signInApp(bea.cookie, 'blank')).account.username, 'bea')
   })
 
   test("an app whose key is unset can't swap codes, and the other still can", async () => {
@@ -382,5 +471,17 @@ describe('the settings', () => {
     const sam = await t.approved('sam')
     const { code, verifier } = await t.codeFor(sam.cookie, 'flashcards')
     assert.equal((await swap(t, code, verifier, FLASHCARDS_KEY)).status, 200)
+    const blank = await t.codeFor(sam.cookie, 'blank')
+    assert.equal((await swap(t, blank.code, blank.verifier, BLANK_KEY)).status, 200)
+  })
+
+  test("Blank whose key is unset can't swap codes, and the others still can", async () => {
+    const cal = await t.approved('cal')
+    const before = await t.codeFor(cal.cookie, 'blank')
+    assert.equal((await swap(t, before.code, before.verifier, BLANK_KEY)).status, 200, 'with its key set it can')
+    await t.restart({ TIDAL_BLANK_KEY: '' })
+    assert.equal((await t.internalCall('POST', '/connect/token', { key: BLANK_KEY, body: {} })).status, 401)
+    const { code, verifier } = await t.codeFor(cal.cookie, 'notes')
+    assert.equal((await swap(t, code, verifier, NOTES_KEY)).status, 200)
   })
 })

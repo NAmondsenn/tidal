@@ -270,7 +270,7 @@ test("today's detail shows the day, its total, the time on each subject and its 
   expect(rows.map((r) => r.querySelector('.session-length')?.textContent)).toEqual(['45m', '15m', '10m'])
 })
 
-test('a session says where it came from: by hand, Notes with its detail, GetFlashed, or Tidal', async () => {
+test('a session says where it came from: by hand, Notes with its detail, GetFlashed, Blank, or Tidal', async () => {
   await open()
   await click(prev())
   await click(cell('Tuesday 24 November'))
@@ -287,6 +287,11 @@ test('a session says where it came from: by hand, Notes with its detail, GetFlas
   await act(async () => { server = { ...server, rev: 2, sessions: [...server.sessions, bare] }; await vi.advanceTimersByTimeAsync(6000) })
   await click(cell('Thursday 26 November'))
   expect(text('.session-source')).toBe('Tidal')
+  // A session timed from Blank is Blank's, with what it says.
+  const fromBlank: Session = session('y', 's1', nov(27, 10), 600, 'blank', 'Week 2')
+  await act(async () => { server = { ...server, rev: 3, sessions: [...server.sessions, fromBlank] }; await vi.advanceTimersByTimeAsync(6000) })
+  await click(cell('Friday 27 November'))
+  expect(text('.session-source')).toBe('Blank · Week 2')
 })
 
 test('a day with no study says "Nothing logged this day." and has no session list', async () => {

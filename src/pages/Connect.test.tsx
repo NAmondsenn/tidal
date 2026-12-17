@@ -373,3 +373,41 @@ test('GetFlashed is named as GetFlashed', async () => {
   await mount()
   expect(host.querySelector('h3')?.textContent).toBe('Continue to GetFlashed as Sam Kerr')
 })
+
+test('Blank is named as Blank, with its own icon', async () => {
+  serve(sam, { app: { id: 'blank', name: 'Blank' }, via: 'password', auto: false })
+  await mount()
+  expect(host.querySelector('h3')?.textContent).toBe('Continue to Blank as Sam Kerr')
+  expect(host.querySelector('.connect-app-name')?.textContent).toBe('Blank')
+  expect(host.querySelector('.connect-app-icon svg')?.classList.contains('lucide-sparkles')).toBe(true)
+  await click(button('Continue'))
+  expect(leave.to).toHaveBeenCalledWith(APP_CODE)
+})
+
+test('each app has its own icon: Notes, GetFlashed and Blank', async () => {
+  const icons: [string, string, string][] = [['notes', 'Notes', 'lucide-notebook-pen'], ['flashcards', 'GetFlashed', 'lucide-layers'], ['blank', 'Blank', 'lucide-sparkles']]
+  for (const [id, name, icon] of icons) {
+    serve(sam, { app: { id, name }, via: 'password', auto: false })
+    await mount()
+    expect(host.querySelector('.connect-app-icon svg')?.classList.contains(icon), `${name}: ${icon}`).toBe(true)
+    expect(host.querySelectorAll('.connect-app-icon svg'), name).toHaveLength(1)
+    await act(async () => root.unmount())
+    resetStoreForTests()
+    root = createRoot(host)
+  }
+})
+
+test('signed out, Blank gets the sign-in card headed "Sign in to continue to Blank"', async () => {
+  serve(null, { app: { id: 'blank', name: 'Blank' }, via: 'password', auto: false })
+  await mount()
+  expect(host.querySelector('#signin-title')?.textContent).toBe('Sign in to continue to Blank')
+  expect(text()).toContain('Blank uses your Tidal account.')
+  expect(host.querySelector('.connect-app-icon svg')?.classList.contains('lucide-sparkles')).toBe(true)
+})
+
+test('an app Tidal does not know is no sign-in: the link-expired card', async () => {
+  serve(sam, { app: { id: 'tidal', name: 'Tidal' }, via: 'password', auto: false })
+  await mount()
+  expect(text()).toContain('This sign-in link has expired')
+  expect(host.querySelector('.connect-app')).toBeNull()
+})

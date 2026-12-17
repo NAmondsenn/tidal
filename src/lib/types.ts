@@ -35,7 +35,7 @@ export interface Session {
   endTime: number
   /** Seconds studied. */
   duration: number
-  /** 'manual' for one added by hand, 'notes' or 'flashcards' from those apps, anything else (null, or missing in an old file) from Tidal's own timer. */
+  /** 'manual' for one added by hand, 'notes', 'flashcards' or 'blank' from those apps, anything else (null, or missing in an old file) from Tidal's own timer. */
   source?: string | null
   detail?: string | null
   /** Seconds. Set once a timed session's times are changed: islands count at most this much of it. Never set on one added by hand. */
@@ -184,7 +184,7 @@ export interface PreviewReply {
   generatedAt: number
 }
 
-export type AdminAccount = User & { totalSecs: number; apps: ('notes' | 'flashcards')[] }
+export type AdminAccount = User & { totalSecs: number; apps: ('notes' | 'flashcards' | 'blank')[] }
 
 /** GET /api/admin/accounts. */
 export interface AdminAccountsReply {

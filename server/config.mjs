@@ -7,9 +7,9 @@
  *   TIDAL_ADMIN_USERNAME    the admin's username (default: nathaniel)
  *   TIDAL_PASSWORD          the admin's password, used only on the first start, when there is no admin yet (8 to 200 characters; the rule for new passwords is not applied to it)
  *   TIDAL_SYNC_KEY          optional: the old contract with Notes and GetFlashed (32+ characters), acting on the admin with no grant, while set
- *   TIDAL_NOTES_URL, TIDAL_FLASHCARDS_URL
- *                           the public addresses of Notes and GetFlashed, where their sign-in codes are sent (optional)
- *   TIDAL_NOTES_KEY, TIDAL_FLASHCARDS_KEY
+ *   TIDAL_NOTES_URL, TIDAL_FLASHCARDS_URL, TIDAL_BLANK_URL
+ *                           the public addresses of Notes, GetFlashed and Blank, where their sign-in codes are sent (optional)
+ *   TIDAL_NOTES_KEY, TIDAL_FLASHCARDS_KEY, TIDAL_BLANK_KEY
  *                           each app's own key to Tidal (32+ characters; different from each other and from TIDAL_SYNC_KEY, optional);
  *                           an app can sign in through Tidal only with both its address and its key set
  *   TIDAL_PUBLIC_URL        Tidal's public address: "Open Tidal" links, Google's redirect and the sign-up push (optional)
@@ -37,8 +37,8 @@ const GOOGLE_AUTH_URL = 'https://accounts.google.com/o/oauth2/v2/auth'
 const GOOGLE_TOKEN_URL = 'https://oauth2.googleapis.com/token'
 const GOOGLE_CERTS_URL = 'https://www.googleapis.com/oauth2/v3/certs'
 
-/** The apps that sign in through Tidal, by id, with the name people see. */
-export const APP_NAMES = { notes: 'Notes', flashcards: 'GetFlashed' }
+/** The apps that sign in through Tidal, by id, with the name people see. Wherever apps are listed it is in this order. */
+export const APP_NAMES = { notes: 'Notes', flashcards: 'GetFlashed', blank: 'Blank' }
 
 // A time zone is valid when Intl accepts its name.
 function isTimeZone(name) {
@@ -51,7 +51,7 @@ function isTimeZone(name) {
 }
 
 /**
- * @typedef {{ id: 'notes' | 'flashcards', name: string, url: string, key: string }} AppConfig
+ * @typedef {{ id: 'notes' | 'flashcards' | 'blank', name: string, url: string, key: string }} AppConfig
  *   `url` and `key` are '' when not set
  */
 
@@ -72,7 +72,7 @@ export function canSignIn(app) {
  * @property {string} adminUsername
  * @property {string} bootstrapPassword  the admin's password for the first start; '' when not set
  * @property {string} syncKey            '' when the old sync contract is off
- * @property {{ notes: AppConfig, flashcards: AppConfig }} apps  both always present; see canSignIn
+ * @property {{ notes: AppConfig, flashcards: AppConfig, blank: AppConfig }} apps  all always present; see canSignIn
  * @property {string} publicUrl          '' when not set
  * @property {string} flashcardsUrl      '' when not set
  * @property {string} distDir            absolute path of the folder that holds the built page (index.html)
@@ -132,11 +132,15 @@ export function loadConfig(env) {
   const apps = {
     notes: { id: 'notes', name: APP_NAMES.notes, url: appUrl('TIDAL_NOTES_URL'), key: appKey('TIDAL_NOTES_KEY') },
     flashcards: { id: 'flashcards', name: APP_NAMES.flashcards, url: appUrl('TIDAL_FLASHCARDS_URL'), key: appKey('TIDAL_FLASHCARDS_KEY') },
+    blank: { id: 'blank', name: APP_NAMES.blank, url: appUrl('TIDAL_BLANK_URL'), key: appKey('TIDAL_BLANK_KEY') },
   }
   // Each key names one caller, so two callers sharing one would be indistinguishable.
   if (apps.notes.key && apps.notes.key === apps.flashcards.key) throw new Error('TIDAL_NOTES_KEY and TIDAL_FLASHCARDS_KEY must be different.')
+  if (apps.notes.key && apps.notes.key === apps.blank.key) throw new Error('TIDAL_NOTES_KEY and TIDAL_BLANK_KEY must be different.')
+  if (apps.flashcards.key && apps.flashcards.key === apps.blank.key) throw new Error('TIDAL_FLASHCARDS_KEY and TIDAL_BLANK_KEY must be different.')
   if (syncKey && apps.notes.key === syncKey) throw new Error('TIDAL_NOTES_KEY must be different from TIDAL_SYNC_KEY.')
   if (syncKey && apps.flashcards.key === syncKey) throw new Error('TIDAL_FLASHCARDS_KEY must be different from TIDAL_SYNC_KEY.')
+  if (syncKey && apps.blank.key === syncKey) throw new Error('TIDAL_BLANK_KEY must be different from TIDAL_SYNC_KEY.')
 
   const timeZone = text('TIDAL_TIME_ZONE') || 'Europe/London'
   if (!isTimeZone(timeZone)) {

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
-import { Layers, NotebookPen } from 'lucide-react'
+import { Layers, NotebookPen, Sparkles, type LucideIcon } from 'lucide-react'
 import { ApiError } from '../lib/api'
-import { approveConnect, cancelConnect, leave, readConnect, type ConnectMark, type ConnectRequest } from '../lib/connect'
+import { approveConnect, cancelConnect, leave, readConnect, type ConnectAppId, type ConnectMark, type ConnectRequest } from '../lib/connect'
 import { sessionEnded, signOut, useApp, type Phase } from '../lib/store'
 import { Brand } from '../components/Brand'
 import { useAfterMount } from '../components/useAfterMount'
@@ -15,8 +15,11 @@ const FAILED = "That didn't work. Try again."
 /** What GET /api/connect answered while the page was in `phase`: the answer is only good for that phase (a sign-in changes what `auto` means). */
 type Read = { phase: Phase; request: ConnectRequest | null } | { phase: Phase; failed: true }
 
+/** Each app's own icon, so that the card shows which app is asking. */
+const APP_ICONS: Record<ConnectAppId, LucideIcon> = { notes: NotebookPen, flashcards: Layers, blank: Sparkles }
+
 function AppRow({ app }: { app: ConnectRequest['app'] }) {
-  const Icon = app.id === 'flashcards' ? Layers : NotebookPen
+  const Icon = APP_ICONS[app.id]
   return (
     <div className="connect-app">
       <span className="connect-app-icon">
@@ -52,7 +55,7 @@ function Frame({ children }: { children?: React.ReactNode }) {
 }
 
 /**
- * What the browser shows while an app (Notes, GetFlashed) is signing in through Tidal: a card for what the person needs next,
+ * What the browser shows while an app (Notes, GetFlashed, Blank) is signing in through Tidal: a card for what the person needs next,
  * in the front page's place. The server decides when the code goes to the app without a tap (`auto`); the page only follows it.
  */
 export function ConnectPage({ mark, onDone }: { mark: ConnectMark; onDone: () => void }) {

@@ -11,8 +11,8 @@
  *
  * The database is tidal.db in TIDAL_DATA, which has to be the folder Tidal uses (default: data/ beside the code). One that
  * isn't there is never made. A password Tidal would refuse, or a username that has no account, is refused with nothing
- * changed. Otherwise the account has the new password, and is signed out on every device, and the grants Notes and GetFlashed
- * hold for it are ended.
+ * changed. Otherwise the account has the new password, and is signed out on every device, and the grants Notes, GetFlashed and
+ * Blank hold for it are ended.
  */
 import fs from 'node:fs'
 import path from 'node:path'
@@ -62,10 +62,10 @@ async function main() {
     inTransaction(db, () => {
       setPasswordHash(db, account.id, hash)
       endAllSessions(db, account.id)
-      // Notes and GetFlashed hold a grant for this account, and a new password ends those too (as changing it in Tidal does).
+      // Notes, GetFlashed and Blank hold a grant for this account, and a new password ends those too (as changing it in Tidal does).
       revokeGrants(db, account.id, 'revoked', Date.now())
     })
-    console.log(`Changed the password for ${account.username}. Every device signed in as that account is signed out, and the sign-ins to Notes and GetFlashed are ended.`)
+    console.log(`Changed the password for ${account.username}. Every device signed in as that account is signed out, and the sign-ins to Notes, GetFlashed and Blank are ended.`)
   } finally {
     db.close()
   }

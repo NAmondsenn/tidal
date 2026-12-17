@@ -407,7 +407,7 @@ function Account({ user }: { user: User }) {
       {asking && (
         <Alert
           title="Sign out everywhere?"
-          message="This signs you out of Tidal, Notes and GetFlashed on every device, this one too."
+          message="This signs you out of Tidal, Notes, GetFlashed and Blank on every device, this one too."
           confirmLabel="Sign out everywhere"
           danger
           onCancel={() => setAsking(false)}

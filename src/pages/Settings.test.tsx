@@ -636,7 +636,7 @@ test('Sign out everywhere asks first, then posts and shows the front page with t
   await open()
   await click(button('Sign out everywhere', section('Account')!)!)
   expect(text('[role="alertdialog"] h2')).toBe('Sign out everywhere?')
-  expect(text('[role="alertdialog"] p')).toBe('This signs you out of Tidal, Notes and GetFlashed on every device, this one too.')
+  expect(text('[role="alertdialog"] p')).toBe('This signs you out of Tidal, Notes, GetFlashed and Blank on every device, this one too.')
   expect(sent('/me/sign-out-everywhere')).toHaveLength(0)
   await click(button('Sign out everywhere', alertDialog()!)!)
   await settle()

@@ -15,8 +15,12 @@ export const PASSWORD = 'Test-password-1'
 export const SYNC_KEY = 'k'.repeat(40)
 export const NOTES_KEY = 'n'.repeat(40)
 export const FLASHCARDS_KEY = 'f'.repeat(40)
+export const BLANK_KEY = 'b'.repeat(40)
 export const NOTES_URL = 'https://notes.example'
 export const FLASHCARDS_URL = 'https://flashcards.example'
+export const BLANK_URL = 'https://blank.example'
+/** Each app's own key, by the app's id. */
+export const APP_KEYS = { notes: NOTES_KEY, flashcards: FLASHCARDS_KEY, blank: BLANK_KEY }
 
 // This machine's own environment, without any of Tidal's settings (every TIDAL_* and FLASHCARDS_* one): a server under test that
 // inherited them would use them, such as a real ntfy address, which would send a phone notification for every sign-up, or another
@@ -54,7 +58,8 @@ export async function startServer({ seed, env } = {}) {
     output = ''
     child = spawn(process.execPath, [SERVER], {
       env: { ...INHERITED_ENV, TIDAL_DATA: dir, TIDAL_PASSWORD: PASSWORD, TIDAL_SYNC_KEY: SYNC_KEY,
-        TIDAL_NOTES_URL: NOTES_URL, TIDAL_NOTES_KEY: NOTES_KEY, TIDAL_FLASHCARDS_URL: FLASHCARDS_URL, TIDAL_FLASHCARDS_KEY: FLASHCARDS_KEY, PORT: String(port), HOST: '127.0.0.1', ...settings },
+        TIDAL_NOTES_URL: NOTES_URL, TIDAL_NOTES_KEY: NOTES_KEY, TIDAL_FLASHCARDS_URL: FLASHCARDS_URL, TIDAL_FLASHCARDS_KEY: FLASHCARDS_KEY,
+        TIDAL_BLANK_URL: BLANK_URL, TIDAL_BLANK_KEY: BLANK_KEY, PORT: String(port), HOST: '127.0.0.1', ...settings },
       stdio: ['ignore', 'pipe', 'pipe'],
     })
     child.stderr.on('data', (d) => (output += d))
@@ -207,7 +212,7 @@ export async function startServer({ seed, env } = {}) {
   /** A whole sign-in to `app` for the person at `cookie`: returns { account, grant }, and throws unless Tidal says 200. */
   async function signInApp(cookie, app = 'notes') {
     const { code, verifier } = await codeFor(cookie, app)
-    const swapped = await internalCall('POST', '/connect/token', { key: app === 'notes' ? NOTES_KEY : FLASHCARDS_KEY, body: { code, codeVerifier: verifier } })
+    const swapped = await internalCall('POST', '/connect/token', { key: APP_KEYS[app], body: { code, codeVerifier: verifier } })
     if (swapped.status !== 200) throw new Error(`swapping the code failed: ${swapped.status} ${JSON.stringify(swapped.body)}`)
     return swapped.body
   }

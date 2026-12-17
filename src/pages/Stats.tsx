@@ -12,13 +12,13 @@ import { WeekSheet } from '../sheets/WeekSheet'
 
 const DAY_NAMES = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
 const LETTERS = ['M', 'T', 'W', 'T', 'F', 'S', 'S']
-const SOURCE_WORDS: Record<string, string> = { notes: 'Notes', flashcards: 'GetFlashed' }
+const SOURCE_WORDS: Record<string, string> = { notes: 'Notes', flashcards: 'GetFlashed', blank: 'Blank' }
 
 const pad = (n: number) => String(n).padStart(2, '0')
 const days = (n: number) => (n === 1 ? '1 day' : `${n} days`)
 const clock = (ms: number) => `${pad(new Date(ms).getHours())}:${pad(new Date(ms).getMinutes())}`
 
-/** Where a session came from, in words: by hand, Notes or GetFlashed (with what it says), else Tidal's own timer. */
+/** Where a session came from, in words: by hand, Notes, GetFlashed or Blank (with what it says), else Tidal's own timer. */
 function sourceWords(s: Session): string {
   if (s.source === 'manual') return 'Added by hand'
   const word = (s.source && SOURCE_WORDS[s.source]) || 'Tidal'

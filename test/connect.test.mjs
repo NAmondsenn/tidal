@@ -5,7 +5,7 @@ import assert from 'node:assert/strict'
 import crypto from 'node:crypto'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
-import { startServer, startFakeNtfy, NOTES_URL, FLASHCARDS_URL, PASSWORD } from './helpers.mjs'
+import { startServer, startFakeNtfy, NOTES_URL, FLASHCARDS_URL, BLANK_URL, PASSWORD } from './helpers.mjs'
 import { signFlow } from '../server/google.mjs'
 
 const sha256hex = (text) => crypto.createHash('sha256').update(text).digest('hex')
@@ -79,6 +79,36 @@ describe('the hand-over', () => {
         const sent = await bare.startConnect({ app })
         assert.equal(sent.location, '/?connect=invalid', app); assert.equal(sent.connectCookie, null, app)
       }
+    } finally {
+      await bare.stop()
+    }
+  })
+
+  test('GET /connect for Blank sets tidal_connect for ten minutes and sends the page to /?connect=1, for every via', async () => {
+    for (const via of ['password', 'google', 'signup']) {
+      const res = await fetch(`${t.base}/connect?${new URLSearchParams({ app: 'blank', state: 'a'.repeat(43), code_challenge: 'b'.repeat(43), via })}`, { redirect: 'manual' })
+      assert.equal(res.status, 302, via); assert.equal(res.headers.get('location'), '/?connect=1', via)
+      const [line, ...more] = res.headers.getSetCookie()
+      assert.deepEqual(more, [], via)
+      assert.match(line, /^tidal_connect=[\w-]+\.[\w-]+; Path=\/; HttpOnly; SameSite=Lax; Max-Age=600$/, via)
+    }
+    const sent = await t.startConnect({ app: 'blank', via: 'signup' })
+    assert.deepEqual((await call(t, 'GET', '/connect', { cookies: [sent.connectCookie] })).body, { app: { id: 'blank', name: 'Blank' }, via: 'signup', auto: false })
+  })
+
+  test('Blank without an address or without a key cannot sign in: /?connect=invalid and no cookie', async () => {
+    const bare = await startServer()
+    try {
+      assert.equal((await bare.startConnect({ app: 'blank' })).location, '/?connect=1', 'with both set it can')
+      await bare.restart({ TIDAL_BLANK_URL: '' })
+      const noAddress = await bare.startConnect({ app: 'blank' })
+      assert.equal(noAddress.location, '/?connect=invalid'); assert.equal(noAddress.connectCookie, null)
+      // The others are not touched by it.
+      assert.equal((await bare.startConnect({ app: 'notes' })).location, '/?connect=1')
+      await bare.restart({ TIDAL_BLANK_KEY: '' })
+      const noKey = await bare.startConnect({ app: 'blank' })
+      assert.equal(noKey.location, '/?connect=invalid'); assert.equal(noKey.connectCookie, null)
+      assert.equal((await bare.startConnect({ app: 'flashcards' })).location, '/?connect=1')
     } finally {
       await bare.stop()
     }
@@ -209,6 +239,28 @@ describe('the hand-over', () => {
     assert.match(second.body.redirect, new RegExp(`^${FLASHCARDS_URL.replace('.', '\\.')}/auth/callback\\?code=[A-Za-z0-9_-]{43}&state=${other.state}$`))
   })
 
+  test("approve gives Blank a code bound to it, sent to <Blank's address>/auth/callback, and cancel goes back to Blank", async () => {
+    const sent = await t.startConnect({ app: 'blank' })
+    const res = await call(t, 'POST', '/connect/approve', { cookies: [t.cookie, sent.connectCookie], body: {} })
+    assert.equal(res.status, 200)
+    assert.match(res.body.redirect, new RegExp(`^${BLANK_URL.replace('.', '\\.')}/auth/callback\\?code=[A-Za-z0-9_-]{43}&state=${sent.state}$`))
+    assert.deepEqual(Object.keys(res.body), ['redirect'])
+    assert.ok(res.setCookie.some((c) => c.startsWith('tidal_connect=;') && c.includes('Max-Age=0')), 'the connect cookie is cleared')
+    const code = new URL(res.body.redirect).searchParams.get('code')
+    const adminId = (await t.api('GET', '/me')).body.user.id
+    const [row, ...rest] = codeRows(t).filter((r) => r.code_hash === sha256hex(code))
+    assert.deepEqual(rest, [])
+    assert.equal(row.app, 'blank'); assert.equal(row.user_id, adminId); assert.equal(row.challenge, sent.challenge)
+    assert.equal(row.expires_at - row.created_at, 60000)
+
+    const cancelled = await t.startConnect({ app: 'blank' })
+    for (const cookies of [[cancelled.connectCookie], [t.cookie, cancelled.connectCookie]]) {
+      const back = await call(t, 'POST', '/connect/cancel', { cookies, body: {} })
+      assert.equal(back.status, 200); assert.deepEqual(back.body, { redirect: `${BLANK_URL}/?signin=cancelled` })
+      assert.ok(back.setCookie.some((c) => c.startsWith('tidal_connect=;') && c.includes('Max-Age=0')))
+    }
+  })
+
   test('a waiting account gets a code; a declined one gets 403 "This account was not approved." and none', async () => {
     const waiting = await t.signup('wendy', 'Wendy-password-1')
     const sent = await t.startConnect()
@@ -327,6 +379,9 @@ test('a sign-up made with a connect cookie names the app in the push', async () 
     const flash = await t.startConnect({ app: 'flashcards', via: 'signup' })
     await call(t, 'POST', '/signup', { cookies: [flash.connectCookie], body: { username: 'lee', password: 'Lee-password-1', displayName: 'Lee' } })
     assert.equal((await ntfy.next()).body, 'Lee (lee) signed up with a password from GetFlashed and is waiting for approval.')
+    const blank = await t.startConnect({ app: 'blank', via: 'signup' })
+    await call(t, 'POST', '/signup', { cookies: [blank.connectCookie], body: { username: 'bob', password: 'Bob-password-1', displayName: 'Bob' } })
+    assert.equal((await ntfy.next()).body, 'Bob (bob) signed up with a password from Blank and is waiting for approval.')
     // A changed cookie is no request, and a sign-up with none says nothing of an app.
     const changed = `${sent.connectCookie.slice(0, -2)}xx`
     await call(t, 'POST', '/signup', { cookies: [changed], body: { username: 'kim', password: 'Kim-password-1', displayName: 'Kim' } })

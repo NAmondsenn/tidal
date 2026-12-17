@@ -58,7 +58,8 @@ const MIGRATIONS = [
     value TEXT NOT NULL
   );
   `,
-  // Version 2: signing in to Notes and GetFlashed through Tidal.
+  // Version 2: signing in to Notes, GetFlashed and Blank through Tidal. The two CHECKs below name the apps; Blank was added to them here
+  // before this version ever ran on a live file, so an app added after that needs a version of its own.
   //   connect_codes   a one-time code handed to an app after approval; code_hash is a hash of the code, never the code itself,
   //                   and challenge is the app's PKCE challenge. The code goes with the account (cascade).
   //   grants          what an app holds to say "this account": grant_hash is a hash of it, never the grant itself.
@@ -68,7 +69,7 @@ const MIGRATIONS = [
   `
   CREATE TABLE connect_codes (
     code_hash TEXT PRIMARY KEY,
-    app TEXT NOT NULL CHECK (app IN ('notes','flashcards')),
+    app TEXT NOT NULL CHECK (app IN ('notes','flashcards','blank')),
     user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     challenge TEXT NOT NULL,
     created_at INTEGER NOT NULL,
@@ -76,7 +77,7 @@ const MIGRATIONS = [
   );
   CREATE TABLE grants (
     grant_hash TEXT PRIMARY KEY,
-    app TEXT NOT NULL CHECK (app IN ('notes','flashcards')),
+    app TEXT NOT NULL CHECK (app IN ('notes','flashcards','blank')),
     user_id TEXT NOT NULL,
     created_at INTEGER NOT NULL,
     last_used_at INTEGER NOT NULL,

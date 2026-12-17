@@ -297,3 +297,96 @@ sprite('lavarock', (c, x, y) => {
   rock(c, x, y, 1.2, '#3d3539')
   c.path(`M${f1(x - 4)} ${f1(y - 3)} l3 -2 l2 1.5 l3 -2`, { stroke: '#ff7a1f', sw: 0.9 })
 })
+
+// Basalt columns: a cluster of six-sided stone pillars of different heights.
+sprite('basalt', (c, x, y) => {
+  c.shadow(x + 3, y + 1, 10, 2.8)
+  for (const [dx, dy, h] of [[1, -2.5, 18], [-5, -1.5, 12], [6, -1, 10], [-1.5, 1, 7], [4, 1.5, 5]] as const) {
+    const bx = x + dx
+    const by = y + dy
+    const w = 2.7
+    c.rect(bx - w, by - h, w, h, '#4a4246')
+    c.rect(bx, by - h, w, h, '#2f2a2d')
+    c.line(bx, by - h, bx, by, '#5a5155', 0.4)
+    const top = by - h
+    const hex: [number, number][] = [[-w, 0], [-w / 2, -1.5], [w / 2, -1.5], [w, 0], [w / 2, 1.5], [-w / 2, 1.5]]
+    c.poly(hex.map(([a, b]) => [bx + a, top + b]), '#6e6569')
+  }
+})
+
+// A steam vent: a low crusted mound, yellow with sulphur round its mouth, breathing white steam.
+sprite('vent', (c, x, y) => {
+  c.shadow(x + 2, y + 1, 8, 2.4)
+  c.dome(x, y, 7.5, 5, '#5a5155', false)
+  c.ell(x, y - 4.6, 4, 1.6, '#e8c93a')
+  c.ell(x, y - 4.6, 2.2, 0.9, '#1f1a1d')
+  for (const [dx, dy] of [[-5, -1.6], [4.6, -2.2], [-2.6, -3.4]] as const) c.circ(x + dx, y + dy, 0.9, '#f2dc5a')
+  ;([[0, -8, 2.6], [1.6, -12.5, 3.4], [-0.6, -17.5, 4], [1.8, -23, 4.4]] as const).forEach(([dx, dy, r], k) => {
+    c.circ(x + dx, y + dy, r, '#ffffff', ` opacity="${(0.7 - k * 0.14).toFixed(2)}"`)
+  })
+})
+
+// A pile of embers: dark coals glowing orange between them, a few sparks above.
+sprite('embers', (c, x, y) => {
+  c.ell(x, y - 2, 10, 5, '#ff6a1a', ' opacity="0.22"')
+  for (const [dx, dy, r] of [[-2, -2.8, 2.4], [2.2, -3, 2.5], [0, -5.2, 2.2], [-4.2, 0, 2.6], [0, 0.4, 2.8], [4.2, 0, 2.4]] as const) {
+    c.circ(x + dx, y + dy + 0.5, r, '#ff7a1f')
+    c.circ(x + dx - 0.3, y + dy - 0.3, r * 0.85, '#2a2226')
+    c.circ(x + dx - r * 0.35, y + dy - r * 0.4, r * 0.25, '#4a3f44')
+  }
+  for (const [dx, dy] of [[-1.5, -9], [2.5, -12], [-3, -14.5]] as const) c.circ(x + dx, y + dy, 0.8, '#ffb347')
+})
+
+// A small pool of magma in a ring of dark rocks, glowing at its heart.
+sprite('magmapool', (c, x, y) => {
+  c.ell(x, y - 3, 11, 5, '#ff6a1a', ' opacity="0.16"')
+  c.ell(x, y, 9, 4.2, '#2a2427')
+  c.ell(x, y - 0.4, 7, 3, '#e05310')
+  c.ell(x, y - 0.6, 5.4, 2.2, '#ff7a1f')
+  c.ell(x - 0.8, y - 0.9, 2.6, 1, '#ffd36b')
+  for (let k = 0; k < 9; k++) {
+    const a = (k * 2 * Math.PI) / 9 + 0.3
+    const sx = x + Math.cos(a) * 8.2
+    const sy = y + Math.sin(a) * 3.7
+    c.circ(sx, sy, 1.7, '#4a4246')
+    c.circ(sx - 0.4, sy - 0.5, 0.7, '#6e6569')
+  }
+})
+
+// A cinder cone: a small black volcano of its own, glowing in its crater, a wisp of smoke over it.
+sprite('cindercone', (c, x, y) => {
+  c.shadow(x + 4, y + 1, 13, 3.4)
+  c.poly([[x - 12, y], [x - 3.5, y - 13], [x + 3.5, y - 13], [x + 12, y]], '#3a3337')
+  c.poly([[x + 1, y], [x + 3.5, y - 13], [x + 12, y]], '#2a2427')
+  c.ell(x, y, 12, 2.4, '#2a2427')
+  c.ell(x, y - 13, 3.6, 1.3, '#ff7a1f')
+  c.ell(x, y - 13.2, 2, 0.6, '#ffd36b')
+  c.ell(x, y - 14, 6, 3, '#ff6a1a', ' opacity="0.25"')
+  c.path(`M${f1(x - 1.5)} ${f1(y - 12.6)} l-2.4 5 l1.4 3`, { stroke: '#ff7a1f', sw: 0.9 })
+  for (const [dx, dy, r, op] of [[1, -18, 2.6, 0.55], [3, -23, 3.4, 0.4], [1.5, -29, 4, 0.28]] as const) {
+    c.circ(x + dx, y + dy, r, '#8a8489', ` opacity="${op}"`)
+  }
+})
+
+// A hardy tree on the ash: a crooked dark trunk with tufts of dusty grey-green leaves.
+sprite('ashtree', (c, x, y) => {
+  c.shadow(x + 3, y + 1, 7, 2.2)
+  c.path(`M${f1(x)} ${f1(y)} Q${f1(x + 2)} ${f1(y - 8)} ${f1(x - 1)} ${f1(y - 15)}`, { stroke: '#2a2226', sw: 2.4 })
+  c.path(`M${f1(x + 0.6)} ${f1(y - 9)} q3 -2 5 -6 M${f1(x - 0.5)} ${f1(y - 12)} q-3 -1 -5 -4`, { stroke: '#2a2226', sw: 1.3 })
+  for (const [dx, dy, r, col] of [
+    [-5.5, -16, 3.6, '#6f7564'], [5.5, -15.5, 3.4, '#6f7564'], [-1, -19, 4.4, '#7f8573'], [3, -20.5, 3.2, '#8f9582'], [-4, -20, 2.8, '#8f9582'],
+  ] as const) c.circ(x + dx, y + dy, r, col)
+  for (const [dx, dy] of [[-2.5, -21.5], [2, -17.5], [-6, -17.5]] as const) c.circ(x + dx, y + dy, 0.8, '#b9b6ad', ' opacity="0.8"')
+})
+
+// Sulphur: a pale yellow crust on the rock with stubby bright crystals growing out of it.
+sprite('sulphur', (c, x, y) => {
+  c.ell(x, y, 8.5, 3.2, '#b9a24a', ' opacity="0.6"')
+  c.ell(x - 1, y - 0.3, 6.5, 2.3, '#e8d36a', ' opacity="0.75"')
+  for (const [dx, h, w] of [[0, 11, 2.4], [3.6, 8, 2], [-4.4, 6, 1.8], [-1.8, 4.5, 1.5], [5.8, 4, 1.4]] as const) {
+    const bx = x + dx
+    c.poly([[bx - w, y], [bx - w, y - h + w], [bx, y - h], [bx + w, y - h + w], [bx + w, y]], '#ffe14a')
+    c.poly([[bx, y], [bx, y - h], [bx + w, y - h + w], [bx + w, y]], '#d9b322')
+    c.line(bx - w * 0.5, y - 1, bx - w * 0.5, y - h + w + 0.5, '#fff7b8', 0.6)
+  }
+})

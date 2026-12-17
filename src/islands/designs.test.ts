@@ -86,9 +86,9 @@ function everyUpgradeShows(d: IslandDesign) {
 const LIST_FEATURES = ['lollipops', 'mushrooms', 'floatingIslands', 'lanterns', 'villas']
 /**
  * The pieces that belong on the water and may stand on a water tile: mist, a rubber ring, stepping stones, a lily pad, a boat on
- * the Nile, marshmallows in the chocolate river.
+ * the Nile, marshmallows in the chocolate river, the smoke over the volcano's lava.
  */
-const ON_WATER = new Set(['steam', 'ring', 'stones', 'lilypad', 'felucca', 'marshmallows'])
+const ON_WATER = new Set(['steam', 'ring', 'stones', 'lilypad', 'felucca', 'marshmallows', 'smoke'])
 
 /**
  * The rules a filled island keeps: its build list is exactly its upgrades long and skips none (each land piece's step lands on
@@ -201,6 +201,11 @@ describe('every upgrade shows', () => {
   })
   it('Candy Isle has a step for each of its 40 upgrades, and each draws something new', () => {
     const d = DESIGNS.find((x) => x.id === 'candy')!
+    keepsTheRules(d)
+    everyUpgradeShows(d)
+  })
+  it('Volcano Isle has a step for each of its 50 upgrades, and each draws something new', () => {
+    const d = DESIGNS.find((x) => x.id === 'volcano')!
     keepsTheRules(d)
     everyUpgradeShows(d)
   })

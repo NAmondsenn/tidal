@@ -51,7 +51,8 @@ button {
 }
 
 .brand-mark {
-  color: var(--accent);
+  display: block;
+  flex: none;
 }
 
 .top-actions {

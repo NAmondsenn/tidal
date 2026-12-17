@@ -30,7 +30,8 @@ export interface Step {
  * The sprites that take more than one stage, by name (any other sprite is one stage). `height` is how tall a `build` sprite is
  * above its ground point, in px, for its scaffold and its reveal; measured from the drawing, the top of its tallest solid part
  * (a chimney's smoke or a faint glow is left out), rounded up.
- * `half` is how far either side of a building its scaffold poles stand, in px, where 14 would cut across its walls.
+ * `half` is how far either side of a building its scaffold poles stand, in px, where 14 would cut across its walls or stand
+ * well clear of them.
  * An object's own `stages` option overrides the stage count for that one piece. That option is for this list only: it must
  * not go to the sprite as a drawing option (drawing strips it, as it does z, dx and dy).
  */
@@ -44,9 +45,9 @@ const build3: Record<string, number> = {
 for (const [name, height] of Object.entries(build3)) GROWTH[name] = { stages: 3, how: 'build', height }
 const build2: Record<string, number> = { jetty: 2, gate: 25, tent: 18, obelisk: 35, fountain: 23, goldarch: 33, cupcake_big: 46 }
 for (const [name, height] of Object.entries(build2)) GROWTH[name] = { stages: 2, how: 'build', height }
-// The wider buildings' poles, just outside their walls (from their drawings).
-const wide: Record<string, number> = { castle: 20, candycastle: 20, palace: 25, pyramid: 31, pyramid_s: 16, mushhouse: 17 }
-for (const [name, half] of Object.entries(wide)) GROWTH[name].half = half
+// The buildings much wider or narrower than 28 px: their poles just outside their walls (from their drawings).
+const halves: Record<string, number> = { castle: 20, candycastle: 20, palace: 25, pyramid: 31, pyramid_s: 16, mushhouse: 17, sandcastle: 11 }
+for (const [name, half] of Object.entries(halves)) GROWTH[name].half = half
 
 /**
  * By island id, the design sprites the island's living feature stands in for. They are not steps: they always show once their

@@ -156,6 +156,72 @@ sprite('shells', (c, x, y) => {
   c.ell(x + 1, y - 2, 1.1, 0.7, '#f7e0c8')
 })
 
+// A beach towel laid flat on the sand, with white stripes; `c` is its colour.
+sprite('towel', (c, x, y, o) => {
+  const col = o.c ?? '#ff6b8a'
+  c.rect(x - 7, y - 3, 14, 6, col, ' rx="1"')
+  for (const dx of [-3.5, 0, 3.5]) c.rect(x + dx - 0.6, y - 3, 1.2, 6, '#ffffff', ' opacity="0.85"')
+  c.rect(x - 7, y + 2.4, 14, 0.8, shade(col, -0.2))
+})
+
+// A deckchair facing the front: a wooden frame and a striped canvas back; `c` is the canvas colour.
+sprite('deckchair', (c, x, y, o) => {
+  const col = o.c ?? '#4fa3e0'
+  c.shadow(x + 2, y + 1, 7, 2.4)
+  for (const k of [-1, 1]) c.line(x + 5 * k, y + 1, x + 3.4 * k, y - 11, '#8c6538', 1.2)
+  c.poly([[x - 3.6, y - 11], [x + 3.6, y - 11], [x + 4.8, y - 3.5], [x - 4.8, y - 3.5]], col)
+  c.poly([[x - 1, y - 11], [x + 1, y - 11], [x + 1.3, y - 3.5], [x - 1.3, y - 3.5]], '#ffffff')
+  c.rect(x - 4, y - 11.8, 8, 1.2, '#a67a45')
+  c.rect(x - 5.6, y - 4, 11.2, 1.3, '#a67a45')
+  for (const k of [-1, 1]) c.line(x + 5.4 * k, y - 3, x + 5.8 * k, y + 1.5, '#8c6538', 1.2)
+})
+
+// A bucket and spade: a small bucket with its handle up, and a spade stuck in the sand beside it; `c` is the bucket's colour.
+sprite('bucket', (c, x, y, o) => {
+  const col = o.c ?? '#2f9fe0'
+  c.shadow(x + 1, y + 1, 6, 2)
+  c.path(`M${f1(x - 4.3)} ${f1(y - 6)} Q${f1(x - 1.5)} ${f1(y - 10.5)} ${f1(x + 1.3)} ${f1(y - 6)}`, { stroke: shade(col, -0.3), sw: 0.7 })
+  c.poly([[x - 4.5, y - 6], [x + 1.5, y - 6], [x + 0.8, y], [x - 3.8, y]], col)
+  c.ell(x - 1.5, y - 6, 3, 1, shade(col, -0.3))
+  c.rect(x - 4.3, y - 4, 5.6, 0.8, '#ffffff', ' opacity="0.7"')
+  c.line(x + 4.5, y - 10, x + 4.5, y - 2, '#8c6538', 0.9)
+  c.rect(x + 3.4, y - 10.6, 2.2, 1.1, '#e5483e')
+  c.poly([[x + 3, y - 2.6], [x + 6, y - 2.6], [x + 4.5, y + 1]], '#ffd84f')
+})
+
+// A beach ball on the sand: red, white and blue panels, a yellow cap and a shine.
+sprite('beachball', (c, x, y) => {
+  const r = 3.8
+  const cy = y - r
+  c.shadow(x + 1.5, y + 0.6, 4, 1.4)
+  c.circ(x, cy, r, '#ffffff')
+  c.path(`M${f1(x)} ${f1(cy - r)} A${r} ${r} 0 0 0 ${f1(x)} ${f1(cy + r)} Q${f1(x - r * 0.55)} ${f1(cy)} ${f1(x)} ${f1(cy - r)} Z`, '#e5483e')
+  c.path(`M${f1(x)} ${f1(cy - r)} A${r} ${r} 0 0 1 ${f1(x)} ${f1(cy + r)} Q${f1(x + r * 0.55)} ${f1(cy)} ${f1(x)} ${f1(cy - r)} Z`, '#2f6fd6')
+  c.ell(x, cy - r * 0.8, 1.3, 0.7, '#ffd84f')
+  c.ell(x - 1.6, cy - 1.4, 0.9, 0.6, '#ffffff', ' opacity="0.6"')
+})
+
+// A rubber ring floating on the water, pink with white patches; `c` is its colour.
+sprite('ring', (c, x, y, o) => {
+  const col = o.c ?? '#ff6b8a'
+  c.ell(x, y + 0.8, 8, 2.4, '#ffffff', ' opacity="0.3"')
+  c.ell(x, y - 1, 5.6, 3.2, col)
+  for (const k of [-1, 1]) c.ell(x + 3.9 * k, y - 1, 1.3, 2.3, '#ffffff')
+  c.ell(x, y - 1.3, 2.4, 1.2, '#4fc3ec')
+  c.ell(x - 1.8, y - 3.2, 1.6, 0.5, '#ffffff', ' opacity="0.55"')
+})
+
+// A red and white marker buoy bobbing on the sea, a little lamp on its mast.
+sprite('buoy', (c, x, y) => {
+  c.ell(x, y + 2, 7.5, 2, '#ffffff', ' opacity="0.25"')
+  c.path(`M${f1(x - 4.5)} ${f1(y + 1)} Q${f1(x)} ${f1(y + 4)} ${f1(x + 4.5)} ${f1(y + 1)} L${f1(x + 3)} ${f1(y - 6)} L${f1(x - 3)} ${f1(y - 6)} Z`, '#e5483e')
+  c.poly([[x - 3.9, y - 1.8], [x + 3.9, y - 1.8], [x + 3.5, y - 3.8], [x - 3.5, y - 3.8]], '#ffffff')
+  c.rect(x + 1.2, y - 6, 1.6, 7, '#000000', ' opacity="0.12"')
+  c.ell(x, y - 6, 3, 0.9, '#c2362c')
+  c.line(x, y - 6, x, y - 11, '#3a3a40', 1)
+  c.circ(x, y - 11.6, 1.4, '#ffd84f')
+})
+
 sprite('gulls', (c, x, y) => {
   for (const [dx, dy, s] of [[-8, -34, 1], [4, -40, 0.8], [12, -30, 0.7]]) {
     c.path(`M${f1(x + dx - 4 * s)} ${f1(y + dy)} q${f1(2 * s)} ${f1(-2.5 * s)} ${f1(4 * s)} 0 q${f1(2 * s)} ${f1(-2.5 * s)} ${f1(4 * s)} 0`, {

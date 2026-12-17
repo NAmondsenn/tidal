@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import table from '../../shared/islands.json'
-import { buildList, piecesOf, stepsTotal } from './build'
-import { featureLayer } from './features'
+import { UPGRADES_BY_ISLAND, buildList, piecesOf, stepsTotal } from './build'
+import { FEATURE_CAPS, featureLayer } from './features'
 import { Canvas, hasSprite } from './svg'
 import { KINDS, WATER, builtAt, drawIsland, type IslandDesign, type ObjectSpec } from './terrain'
 import { DESIGNS } from './designs'
@@ -82,6 +82,50 @@ function everyUpgradeShows(d: IslandDesign) {
   }
 }
 
+/** The features that are a list of sprites, one a level; the others are one sprite that grows. */
+const LIST_FEATURES = ['lollipops', 'mushrooms', 'floatingIslands', 'lanterns', 'villas']
+/** The pieces that belong on the water and may stand on a water tile: mist, a rubber ring, stepping stones, a lily pad. */
+const ON_WATER = new Set(['steam', 'ring', 'stones', 'lilypad'])
+
+/**
+ * The rules a filled island keeps: its build list is exactly its upgrades long and skips none (each land piece's step lands on
+ * a tile built by that upgrade), no two land pieces or feature sprites (the feature at its cap) share a tile, the tiles where the
+ * bridges meet (the middle of the front and back rows) stay clear, a land piece stands on land unless it belongs on the water,
+ * and the feature at its cap still has all its sprites.
+ */
+function keepsTheRules(d: IslandDesign) {
+  const upgrades = UPGRADES_BY_ISLAND[d.id]
+  const n = d.kinds.length
+  const list = buildList(d)
+  expect(stepsTotal(d), d.id).toBe(upgrades)
+  expect(list, d.id).toHaveLength(upgrades)
+  const pieces = piecesOf(d)
+  list.forEach((s, k) => {
+    const [name, i, j] = pieces[s.piece].spec
+    if (pieces[s.piece].layer !== 'land') return
+    const { start, size } = builtAt(n, (k + 1) / upgrades)
+    const inside = i >= start && i < start + size && j >= start && j < start + size
+    expect(inside, `${d.id}: step ${k + 1}, ${name} at ${i},${j}, comes before its tile`).toBe(true)
+  })
+  const feature = table.islands.find((x) => x.id === d.id)!.feature.id
+  const layer = featureLayer(feature, FEATURE_CAPS[feature], d)
+  expect(layer.length, d.id).toBe(LIST_FEATURES.includes(feature) ? FEATURE_CAPS[feature] : 1)
+  const standing = [...pieces.filter((p) => p.layer === 'land').map((p) => p.spec), ...layer.filter((o) => !o[3]?.air)]
+  const seen = new Map<string, string>()
+  for (const [name, i, j] of standing) {
+    const at = `${i},${j}`
+    expect(seen.get(at), `${d.id}: ${name} and ${seen.get(at)} both at ${at}`).toBeUndefined()
+    seen.set(at, name)
+    const bridge = (j === 0 || j === n - 1) && Math.abs(i - (n - 1) / 2) <= 1
+    expect(bridge, `${d.id}: ${name} at ${at} is where a bridge meets the island`).toBe(false)
+  }
+  for (const p of pieces.filter((x) => x.layer === 'land')) {
+    const [name, i, j] = p.spec
+    const water = d.kinds[j]?.[i] in WATER
+    expect(water && !ON_WATER.has(name), `${d.id}: ${name} at ${i},${j} stands in the water`).toBe(false)
+  }
+}
+
 describe('every upgrade shows', () => {
   // A 12 by 12 sand island with real sprites: a rock in the middle, a hut that rises in three stages, a palm that grows in two,
   // a rock in the far corner, a boat and the gulls.
@@ -131,7 +175,11 @@ describe('every upgrade shows', () => {
     expect(isles.every((o) => o[3]?.air)).toBe(true)
     expect(drawn(DESIGNS[7], { progress: 0.02, extras: [isles] }).length).toBeGreaterThan(drawn(DESIGNS[7], { progress: 0.02 }).length)
   })
-  // Tasks 3 and 4 fill these two islands' build lists; Task 7 turns the check on for all ten.
-  it.todo('Sandbar draws something new at every one of its upgrades')
+  // Tasks 3 to 7 fill the islands' build lists, one test each; Task 7 turns the check on for all ten.
+  it('Sandbar has a step for each of its 60 upgrades, and each draws something new', () => {
+    const d = DESIGNS.find((x) => x.id === 'sandbar')!
+    keepsTheRules(d)
+    everyUpgradeShows(d)
+  })
   it.todo('Frost Isle draws something new at every one of its upgrades')
 })

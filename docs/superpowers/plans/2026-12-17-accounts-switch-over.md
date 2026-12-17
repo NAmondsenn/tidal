@@ -44,7 +44,7 @@ Merge `accounts` into `main` in tidal, notes, getflashed and study-bench and pus
 Do it when no Tidal timer is running and he isn't mid-note. About 30 minutes. The live apps keep running until their own step.
 
 - **B0. Backups.** PBS backup of CT 105 (wait for "OK"). Then copies: `/var/lib/tidal`, `/var/lib/getflashed/data.db` (sqlite backup), `/var/lib/notes` (tar, without `lost+found`) to `/root/backups/before-accounts-<stamp>/`.
-- **B1. Keys.** Run `accounts-keys.sh`. Check: names reported set; the three services still answer (nothing restarted yet).
+- **B1. Keys.** The script is not on CT 105 yet (B2's deploy is what ships `deploy/` there), so feed it over ssh from CT 109, from the tidal checkout (`~/work/accounts/tidal`, or `~/work/tidal` once merged): `ssh websites 'bash -s' < deploy/accounts-keys.sh`. It never uses its own path (only `$0` in its usage message), reads nothing from stdin, and needs only bash, openssl, mktemp and `/opt/node24/bin/node`, all there (checked read-only; `bash -n -s` on CT 105 accepts the script). Check: names reported set; the three services still answer (nothing restarted yet). Step B7 is the same way with the flag: `ssh websites 'bash -s -- --finish' < deploy/accounts-keys.sh`.
 - **B2. Tidal.** `deploy.sh tidal`, restart. Check: `/api/preview` 200; schema v2; old Notes and GetFlashed still sync (old key kept); his sign-in works; journal clean.
 - **B3. Notes.** Stop `notes`. `deploy.sh notes` (removes `notes-set-password`), install the drop-in, `daemon-reload`, start. Check: log line "Copied the old notes into the admin's account: 45 records, 102 pictures"; `accounts/<his id>/` fingerprint equals the originals; front page shows the demo.
 - **B4. GetFlashed.** `deploy.sh getflashed` (runs `npm ci` if the lock file changed; removes the two old files), restart. Check: log "Upgrading the database"; schema v10; his row linked; deck, card, review and exam counts as before.
@@ -54,48 +54,65 @@ Do it when no Tidal timer is running and he isn't mid-note. About 30 minutes. Th
 - **B8. Tidy.** Stop and remove the preview units on CT 109; keep `/root/backups/before-accounts-*` for 30 days.
 
 ### B9. The way back (per app, any time)
-Each app goes back on its own, as root on CT 105. Nothing here touches the other two apps' data. First, name the backups once per shell (check each `echo`: the code backup must be the one from that app's own deploy step, the newest unless a later deploy came after):
+Each app goes back on its own, as root on CT 105, and nothing here touches the other two apps' data. Each block below is complete in itself: paste the whole block, heredoc included (from the raw file, take off the two spaces the list indents it by, so that the closing `EOF` starts its line). It runs under `bash -euo pipefail`, and before it stops or changes anything it finds its backups and checks they are real folders with the right contents. If one is missing or empty it stops with an error and has touched nothing. If a step after the service was stopped fails (for example a line missing from an env backup), the service stays stopped: read the error, fix it, and run the remaining lines by hand, then start the service.
 
-```bash
-ENVB=$(ls -d /root/backups/env-before-accounts-* | tail -1); echo "$ENVB"          # the three env files as they were before B1 (tidal.env, notes.env, getflashed.env)
-CODE_TIDAL=$(ls -d /root/backups/pre-tidal-[0-9]* | tail -1); echo "$CODE_TIDAL"            # made by deploy.sh in B2
-CODE_NOTES=$(ls -d /root/backups/pre-notes-[0-9]* | tail -1); echo "$CODE_NOTES"            # B3
-CODE_GF=$(ls -d /root/backups/pre-getflashed-[0-9]* | tail -1); echo "$CODE_GF"             # B4
-```
-
-A helper that puts an old line back in an env file only if it is missing, printing nothing (the value never reaches the screen):
-
-```bash
-putback() { grep -q "^$2=" "$1" || grep "^$2=" "$ENVB/$3" >> "$1" || true; }
-```
+Which backups it picks: the env files come from the **oldest** `/root/backups/env-before-accounts-*` (`sort | sed -n 1p`), because that is the true state before B1 (a first run that stopped half way, or a later run, would have made a newer one). The code comes from the **newest** `/root/backups/pre-<app>-YYYYMMDD-HHMMSS`, which is that app's own deploy step (B2, B3, B4) unless a later deploy of the same app came after: it prints both names, so check them (`ls -d /root/backups/pre-<app>-[0-9]*` lists them all) before the block goes on. Each block also prints, for every env line it puts back, "NAME restored", "NAME already there" or "NAME NOT in <backup file>" (names only, never a value; a missing one stops the block).
 
 - **Tidal:**
   ```bash
+  bash -euo pipefail <<'EOF'
+  ENVB=$(ls -d /root/backups/env-before-accounts-* | sort | sed -n 1p)
+  CODE=$(ls -d /root/backups/pre-tidal-[0-9]* | sort | tail -1)
+  need() { [ "$1" "$2" ] || { echo "Stopped, nothing changed: $2 is not there"; exit 1; }; }
+  need -f "${ENVB:?}/tidal.env"; need -d "${CODE:?}/server"
+  echo "env backup: ${ENVB:?}"; echo "code backup: ${CODE:?}"
+  putback() { if grep -q "^$2=" "$1"; then echo "$2 already there"; elif grep "^$2=" "${ENVB:?}/$3" >> "$1"; then echo "$2 restored"; else echo "$2 NOT in ${ENVB:?}/$3"; return 1; fi; }
   systemctl stop tidal
   runuser -u tidal -- env TIDAL_DATA=/var/lib/tidal /opt/node24/bin/node /opt/tidal/deploy/accounts-down.mjs
-  (cd "$CODE_TIDAL" && cp -a ./. /opt/tidal/)
-  putback /etc/tidal.env TIDAL_SYNC_KEY tidal.env       # a no-op unless B7 removed it
+  cp -a "${CODE:?}"/. /opt/tidal/
+  putback /etc/tidal.env TIDAL_SYNC_KEY tidal.env
   systemctl start tidal; sleep 3; systemctl is-active tidal; journalctl -u tidal -n 15 --no-pager
+  EOF
   ```
-  Keeps every account, session and setting made since. It drops only the grants, one-time codes and the deleted-accounts list. Notes and GetFlashed then sync only through `TIDAL_SYNC_KEY` (put back below for each).
+  Keeps every account, session and setting made since. It drops only the grants, one-time codes and the deleted-accounts list. Notes and GetFlashed then sync only through `TIDAL_SYNC_KEY`, so go back with them (or put it back for them) too.
 - **Notes:**
   ```bash
+  bash -euo pipefail <<'EOF'
+  ENVB=$(ls -d /root/backups/env-before-accounts-* | sort | sed -n 1p)
+  CODE=$(ls -d /root/backups/pre-notes-[0-9]* | sort | tail -1)
+  ID=$(grep '^TIDAL_ADMIN_ACCOUNT_ID=' /etc/notes.env | cut -d= -f2 || true)
+  need() { [ "$1" "$2" ] || { echo "Stopped, nothing changed: $2 is not there"; exit 1; }; }
+  need -f "${ENVB:?}/notes.env"; need -d "${CODE:?}/dist"; need -d "${CODE:?}/server"; need -d "${CODE:?}/deploy"
+  [[ "${ID:?}" =~ ^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$ ]] || { echo "Stopped, nothing changed: no admin id in /etc/notes.env"; exit 1; }
+  need -d "/var/lib/notes/accounts/${ID:?}/records"
+  echo "env backup: ${ENVB:?}"; echo "code backup: ${CODE:?}"; echo "admin folder found: accounts/${ID:0:8}..."
+  putback() { if grep -q "^$2=" "$1"; then echo "$2 already there"; elif grep "^$2=" "${ENVB:?}/$3" >> "$1"; then echo "$2 restored"; else echo "$2 NOT in ${ENVB:?}/$3"; return 1; fi; }
   systemctl stop notes
-  ID=$(grep '^TIDAL_ADMIN_ACCOUNT_ID=' /etc/notes.env | cut -d= -f2)
-  runuser -u notes -- sh -c 'cd /var/lib/notes/accounts/"$1" && for x in records assets summaries index.jsonl meta.json; do if [ -e "$x" ]; then cp -a "$x" /var/lib/notes/; fi; done' sh "$ID"
-  rm -f /etc/systemd/system/notes.service.d/accounts.conf; rmdir /etc/systemd/system/notes.service.d 2>/dev/null; systemctl daemon-reload
-  (cd "$CODE_NOTES" && rm -rf /opt/notes/dist && cp -a dist server deploy /opt/notes/)
+  runuser -u notes -- sh -ec 'cd /var/lib/notes/accounts/"$1" && for x in records assets summaries index.jsonl meta.json; do if [ -e "$x" ]; then cp -a "$x" /var/lib/notes/; fi; done' sh "${ID:?}"
+  rm -f /etc/systemd/system/notes.service.d/accounts.conf; rmdir /etc/systemd/system/notes.service.d 2>/dev/null || true; systemctl daemon-reload
+  rm -rf /opt/notes/dist
+  cp -a "${CODE:?}/dist" "${CODE:?}/server" "${CODE:?}/deploy" /opt/notes/
   putback /etc/notes.env NOTES_PASSWORD notes.env; putback /etc/notes.env TIDAL_SYNC_KEY notes.env
   systemctl start notes; sleep 3; systemctl is-active notes; journalctl -u notes -n 15 --no-pager
+  EOF
   ```
-  His edits since the switch are copied back over the originals first, so his devices carry on (same server id). Other accounts' notes stay in `/var/lib/notes/accounts/` untouched and unseen by the old version. Do the copy before the start, never after.
+  His edits since the switch are copied back over the originals first, so his devices carry on (same server id). `cp -a` merges and does not mirror: a note he deleted after the switch can reappear on the way back, because the old copy of its file is still in the originals. Other accounts' notes stay in `/var/lib/notes/accounts/` untouched and unseen by the old version. The copy has to come before the start, never after.
 - **GetFlashed:**
   ```bash
+  bash -euo pipefail <<'EOF'
+  ENVB=$(ls -d /root/backups/env-before-accounts-* | sort | sed -n 1p)
+  CODE=$(ls -d /root/backups/pre-getflashed-[0-9]* | sort | tail -1)
+  need() { [ "$1" "$2" ] || { echo "Stopped, nothing changed: $2 is not there"; exit 1; }; }
+  need -f "${ENVB:?}/getflashed.env"; need -f "${CODE:?}/server.js"; need -d "${CODE:?}/lib"
+  echo "env backup: ${ENVB:?}"; echo "code backup: ${CODE:?}"
+  putback() { if grep -q "^$2=" "$1"; then echo "$2 already there"; elif grep "^$2=" "${ENVB:?}/$3" >> "$1"; then echo "$2 restored"; else echo "$2 NOT in ${ENVB:?}/$3"; return 1; fi; }
   systemctl stop getflashed
   runuser -u getflashed -- /opt/node24/bin/node -e "const {DatabaseSync}=require('node:sqlite');const d=new DatabaseSync('/var/lib/getflashed/data.db');d.exec('DELETE FROM auth_sessions');d.close()"
-  (cd "$CODE_GF" && cp -a server.js lib public scripts package.json package-lock.json README.md .env.example /opt/getflashed/)
+  cd "${CODE:?}"
+  cp -a server.js lib public scripts package.json package-lock.json README.md .env.example /opt/getflashed/
   putback /opt/getflashed/.env TIDAL_SYNC_KEY getflashed.env
   systemctl start getflashed; sleep 3; systemctl is-active getflashed; journalctl -u getflashed -n 15 --no-pager
+  EOF
   ```
   Run `cd /opt/getflashed && PATH=/opt/node24/bin:$PATH npm ci --omit=dev` before the start only if B4's deploy printed that it ran it (it does not when `package-lock.json` is unchanged). That restore also puts back `lib/passwords.js` and `scripts/reset-password.js`. He signs in with the old password; his data is the same rows.
 - **After any of them:** check the old app answers and he can use it, and that the other two still work. If Tidal went back but the apps did not, they sync through grants Tidal no longer knows, so go back or finish all three.

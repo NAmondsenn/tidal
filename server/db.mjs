@@ -29,6 +29,10 @@ const GRANTS = `CREATE TABLE grants (
     revoked_reason TEXT CHECK (revoked_reason IN ('revoked','declined','deleted'))
   )`
 
+// How 239cb30's migration 2 wrote the CHECK in both of those tables. SQLite keeps a table's statement in sqlite_master as it was
+// written, with its spaces, newlines and single quotes, so a file made before Blank was added holds this, give or take the spacing.
+const TWO_APPS = /CHECK\s*\(\s*app\s+IN\s*\(\s*'notes'\s*,\s*'flashcards'\s*\)\s*\)/
+
 // MIGRATIONS[n] takes a database from version n to version n + 1, so the schema version is MIGRATIONS.length.
 const MIGRATIONS = [
   // Version 1.
@@ -129,16 +133,17 @@ function remake(db, table, create, columns, where = '') {
 /**
  * Makes connect_codes and grants name Blank in a version-2 file that was made before Blank was added to migration 2 (the accounts
  * preview's is one). Such a file is at the latest version, so no migration brings it up to date, and every sign-in to Blank
- * would fail at the database while Notes and GetFlashed went on working. The two tables are made again as migration 2 makes them,
- * in one transaction, with every row, index and trigger they had (a code only while its account is there, as the cascade has it);
- * the schema version stays 2. A file whose tables are right is not touched. It never throws: what cannot be done is left as it
- * was, with one line in the log, since Notes and GetFlashed must keep working whatever Blank's tables are.
+ * would fail at the database while Notes and GetFlashed went on working. A table is made again, as migration 2 makes it, only
+ * when its CHECK is the old two-app list (TWO_APPS) and nothing else: one that names Blank is right, and one that is neither is
+ * not this repair's to touch. The two are judged one at a time and made again in one transaction, with every row, index and
+ * trigger they had (a code only while its account is there, as the cascade has it); the schema version stays 2. It never throws:
+ * what cannot be done is left as it was, with one line in the log, since Notes and GetFlashed must keep working whatever Blank's
+ * tables are.
  */
 function allowBlank(db, file) {
   try {
-    // false when the table's CHECK lacks Blank; undefined (and so left alone) when there is no such table.
-    const allowsBlank = (table) => db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?").get(table)?.sql.includes("'blank'")
-    const stale = ['connect_codes', 'grants'].filter((table) => allowsBlank(table) === false)
+    const sqlOf = (table) => db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?").get(table)?.sql ?? ''
+    const stale = ['connect_codes', 'grants'].filter((table) => TWO_APPS.test(sqlOf(table)))
     if (stale.length === 0) return
     inTransaction(db, () => {
       if (stale.includes('connect_codes')) {
@@ -157,7 +162,7 @@ function allowBlank(db, file) {
 /**
  * Opens the database file, creating it (and the schema) when it is new.
  * Refuses a file made by a newer Tidal, so that older code never writes to a schema it does not know.
- * Never refuses over the apps' CHECKs: a version-2 file that lacks Blank is repaired, or left with one line saying why not.
+ * Never refuses over the apps' CHECKs: a version-2 file that has the old two-app lists is repaired, or left with one line saying why not.
  * @param {string} file  path of tidal.db
  * @returns {DatabaseSync}
  */
@@ -170,13 +175,15 @@ export function openDatabase(file) {
     if (found > MIGRATIONS.length) {
       throw new Error(`${file} was made by a newer Tidal (database version ${found}; this Tidal knows up to ${MIGRATIONS.length}). Update Tidal, or use an older copy of the file.`)
     }
+    // Only a file that arrives at version 2 can hold the old lists, and it is put right before any later migration sees it. A file at
+    // another version is not looked at, so what a later version did to these two tables is never undone.
+    if (found === 2) allowBlank(db, file)
     for (let version = found; version < MIGRATIONS.length; version++) {
       inTransaction(db, () => {
         db.exec(MIGRATIONS[version])
         db.exec(`PRAGMA user_version = ${version + 1}`)
       })
     }
-    allowBlank(db, file)
   } catch (err) {
     db.close()
     throw err

@@ -375,6 +375,16 @@ const snapshot = (file) => ({
   })),
 })
 
+/** A version-2 file whose two tables (and what hangs on them) are made from `tables`, with nothing in them. */
+function fileWith(tables) {
+  const file = tempFile()
+  openDatabase(file).close()
+  const made = new DatabaseSync(file)
+  made.exec(tables)
+  made.close()
+  return file
+}
+
 /**
  * A version-2 file the way 239cb30 made it, with Sam's Notes and GetFlashed grants and a Notes code for him, and Lee's Notes grant,
  * ended. Made with the real connect.mjs on a connection that never went through openDatabase, so nothing has repaired it.
@@ -518,9 +528,9 @@ test('a new database, and a version-1 one, still get their tables from migration
 
 test('a repair that cannot be done is one line in the log and never stops the start', (t) => {
   const file = tempFile()
-  // A version 2 that is nothing like one: there is no way to copy what this grants table holds.
+  // A version 2 with the old two-app CHECK in a grants table that is nothing like one: there is no way to copy what it holds.
   const odd = new DatabaseSync(file)
-  odd.exec('CREATE TABLE grants (x); PRAGMA user_version = 2')
+  odd.exec("CREATE TABLE grants (app TEXT CHECK (app IN ('notes','flashcards'))); PRAGMA user_version = 2")
   odd.close()
   const before = schemaOf(file)
   const log = t.mock.method(console, 'log', () => {})
@@ -531,6 +541,54 @@ test('a repair that cannot be done is one line in the log and never stops the st
   assert.ok(/Blank/.test(line) && /grants/.test(line) && !line.includes('\n'), line)
   db.close()
   assert.deepEqual(schemaOf(file), before, 'the file is as it was: all of the repair or none of it')
+})
+
+test("the old two-app list is found however it was spaced, as SQLite keeps a table's text as it was written", (t) => {
+  // The same old file, with each CHECK spread over lines and spaced out.
+  const spaced = OLD_APP_TABLES.replaceAll("CHECK (app IN ('notes','flashcards'))", "CHECK (\n      app   IN ( 'notes' ,\n\t'flashcards' )\n    )")
+  assert.notEqual(spaced, OLD_APP_TABLES)
+  const file = fileWith(spaced)
+  const before = schemaOf(file)
+  assert.ok(before.schema.find((row) => row.name === 'grants').sql.includes("'notes' ,\n\t'flashcards' )"), 'kept as it was written')
+  const log = t.mock.method(console, 'log', () => {})
+  const db = openDatabase(file)
+  assert.equal(log.mock.callCount(), 1)
+  assert.ok(hasBlank(db, 'connect_codes') && hasBlank(db, 'grants'))
+  db.close()
+})
+
+test('a table whose CHECK names neither the old two-app list nor Blank is left alone: no repair, nothing in the log', (t) => {
+  // Not what 239cb30 made, so not the repair's business: say, a later version that changed the list.
+  const log = t.mock.method(console, 'log', () => {})
+  const warn = t.mock.method(console, 'warn', () => {})
+  for (const list of ["'notes'", "'notes','mail'", "'notes','flashcards','mail'", "'flashcards','notes'", "'NOTES','FLASHCARDS'"]) {
+    const file = fileWith(OLD_APP_TABLES.replaceAll("('notes','flashcards')", `(${list})`))
+    const before = snapshot(file)
+    assert.ok(before.schema.every((row) => !row.sql?.includes("'blank'")), list)
+    openDatabase(file).close()
+    assert.deepEqual(snapshot(file), before, list)
+  }
+  // The same words about another column are not an app list either.
+  const other = fileWith(OLD_APP_TABLES.replaceAll('CHECK (app IN', 'CHECK (user_id IN'))
+  const before = snapshot(other)
+  openDatabase(other).close()
+  assert.deepEqual(snapshot(other), before)
+  assert.equal(log.mock.callCount(), 0); assert.equal(warn.mock.callCount(), 0)
+})
+
+test('each of the two tables is judged by itself', (t) => {
+  // connect_codes as 239cb30 made it, grants with a list of its own.
+  const parts = OLD_APP_TABLES.split("('notes','flashcards')")
+  assert.equal(parts.length, 3)
+  const file = fileWith(`${parts[0]}('notes','flashcards')${parts[1]}('notes','mail')${parts[2]}`)
+  const grants = schemaOf(file).schema.find((row) => row.name === 'grants')
+  const log = t.mock.method(console, 'log', () => {})
+  const db = openDatabase(file)
+  assert.equal(log.mock.callCount(), 1)
+  assert.match(log.mock.calls[0].arguments.join(' '), /^Rebuilt connect_codes in /)
+  assert.ok(hasBlank(db, 'connect_codes'))
+  assert.equal(sqlOf(db, 'grants'), grants.sql, 'grants is as it was')
+  db.close()
 })
 
 test('no table refers to connect_codes or grants, so rebuilding them takes no foreign-key care', () => {

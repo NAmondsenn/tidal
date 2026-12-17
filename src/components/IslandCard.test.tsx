@@ -4,6 +4,7 @@ import { act } from 'react'
 import { placeAt } from '../lib/journey'
 import { NEW_JOURNEY } from '../lib/journeyFixture'
 import { readSeen, writeSeen } from '../lib/seenPieces'
+import { setMomentOpen } from '../lib/store'
 import type { Journey } from '../lib/types'
 import * as scenes from '../islands/scenes'
 import { IslandCard } from './IslandCard'
@@ -16,11 +17,22 @@ vi.mock('../islands/scenes', async (importOriginal) => {
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
+// The page's visibility, as a test sets it: hiding the tab or locking the phone, and coming back.
+let visibility: DocumentVisibilityState = 'visible'
+Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => visibility })
+const setVisibility = (next: DocumentVisibilityState) => act(async () => {
+  visibility = next
+  document.dispatchEvent(new Event('visibilitychange'))
+})
+const setMoment = (open: boolean) => act(async () => setMomentOpen(open))
+
 let host: HTMLDivElement
 let root: Root
 beforeEach(() => {
   vi.useFakeTimers()
   localStorage.clear()
+  visibility = 'visible'
+  setMomentOpen(false)
   vi.mocked(scenes.islandCard).mockClear()
   host = document.createElement('div')
   document.body.append(host)
@@ -172,4 +184,70 @@ test('the Grand Isle past its 40 steps: nothing new to show, so no drop-in, the 
   writeSeen('u2', { island: 9, upgrades: 38 })
   await show(grand(45), 'u2')
   expect(tag()).toBe('+2 pieces')
+})
+
+test('a journey moment on screen (the celebration of the island just finished): the drop-in waits until it closes, then plays', async () => {
+  writeSeen('u1', { island: 2, upgrades: 40 })
+  // The session finishes Pharaoh's Sands and adds five pieces to Frost Isle; the celebration opens just after the card shows it.
+  await show(frost(5), 'u1')
+  await setMoment(true)
+  expect(tag()).toBe('')
+  expect(picture()).not.toMatch(/piece-(new|grown)/)
+  await wait(5000)
+  expect(readSeen('u1')).toEqual({ island: 2, upgrades: 40 })
+  await setMoment(false)
+  expect(tag()).toBe('+5 pieces')
+  expect(picture()).toMatch(/piece-(new|grown)/)
+  await wait(3400)
+  expect(readSeen('u1')).toEqual({ island: 2, upgrades: 40 })
+  await wait(100)
+  expect(tag()).toBe('')
+  expect(readSeen('u1')).toEqual({ island: 3, upgrades: 5 })
+})
+
+test('a moment already on screen when the card opens: nothing drops in until it closes', async () => {
+  writeSeen('u1', { island: 3, upgrades: 9 })
+  await setMoment(true)
+  await show(frost(12), 'u1')
+  expect(tag()).toBe('')
+  await wait(3500)
+  expect(readSeen('u1')).toEqual({ island: 3, upgrades: 9 })
+  await setMoment(false)
+  expect(tag()).toBe('+3 pieces')
+  await wait(3500)
+  expect(readSeen('u1')).toEqual({ island: 3, upgrades: 12 })
+})
+
+test('a hidden tab or locked phone: the drop-in waits until the page is seen, with every piece that landed meanwhile', async () => {
+  writeSeen('u1', { island: 3, upgrades: 9 })
+  await setVisibility('hidden')
+  await show(frost(12), 'u1')
+  expect(tag()).toBe('')
+  expect(picture()).not.toMatch(/piece-(new|grown)/)
+  await wait(5000)
+  expect(readSeen('u1')).toEqual({ island: 3, upgrades: 9 })
+  // Another upgrade lands while it is still hidden: none of the four has been seen, so all four drop in.
+  await show(frost(13), 'u1')
+  expect(tag()).toBe('')
+  await setVisibility('visible')
+  expect(tag()).toBe('+4 pieces')
+  expect(picture()).toMatch(/piece-(new|grown)/)
+  await wait(3500)
+  expect(tag()).toBe('')
+  expect(readSeen('u1')).toEqual({ island: 3, upgrades: 13 })
+})
+
+test('hidden part way through the drop-in: nothing is remembered, and it plays again from the start when seen', async () => {
+  writeSeen('u1', { island: 3, upgrades: 9 })
+  await show(frost(12), 'u1')
+  await wait(2000)
+  await setVisibility('hidden')
+  await wait(5000)
+  expect(readSeen('u1')).toEqual({ island: 3, upgrades: 9 })
+  await setVisibility('visible')
+  expect(tag()).toBe('+3 pieces')
+  await wait(3400)
+  expect(readSeen('u1')).toEqual({ island: 3, upgrades: 9 })
+  await wait(100)
+  expect(readSeen('u1')).toEqual({ island: 3, upgrades: 12 })
 })

@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { stepsTotal } from '../islands/build'
 import { DESIGNS } from '../islands/designs'
 import { cardKey, islandCard } from '../islands/scenes'
 import { ISLANDS, fmtNextIn, upgradesText } from '../lib/journey'
 import { readSeen, writeSeen } from '../lib/seenPieces'
+import { useApp } from '../lib/store'
 import type { FeatureFigures, Journey } from '../lib/types'
 import { IslandPicture } from './IslandPicture'
 
@@ -49,6 +50,13 @@ function workOut(userId: string, island: number, upgrades: number, before: Drop 
 const sameDrop = (d: Drop, userId: string, island: number, upgrades: number) =>
   d.userId === userId && d.island === island && d.upgrades === upgrades
 
+const onVisibility = (changed: () => void) => {
+  document.addEventListener('visibilitychange', changed)
+  return () => document.removeEventListener('visibilitychange', changed)
+}
+/** Whether the page is on screen (not a hidden tab or a locked phone), so the card redraws as soon as it comes back. */
+const usePageVisible = () => useSyncExternalStore(onVisibility, () => document.visibilityState === 'visible')
+
 interface Props {
   journey: Journey
   figures: FeatureFigures
@@ -71,17 +79,27 @@ interface Props {
  * shows more (after a session, on opening Tidal, or live as a running timer reaches an upgrade), the new steps' pieces drop in one
  * after another with a glow, and "+N pieces" shows on the picture; after DROP_MS it remembers the new count and draws the island
  * plainly again. The page's stylesheet does the movement (a fade with reduced motion).
+ *
+ * It waits while nobody can see it: while a journey moment (the celebration or the walkthrough) is over the page, or the tab is
+ * hidden or the phone locked. The picture is then drawn plainly, with no tag and nothing remembered, and the drop-in plays from
+ * the start once the page is seen again. Pieces that land while it waits join it, as none of them has been seen.
  */
 export function IslandCard({ journey, figures, onMap, onReplay, preview = false, className, userId = '' }: Props) {
   const island = ISLANDS[journey.island]
+  // Nobody can see the card: a journey moment is over the page, or the page is hidden.
+  const { momentOpen } = useApp()
+  const visible = usePageVisible()
+  const waiting = momentOpen || !visible
   // Worked out once per change of account, island or upgrades (in the render, so the first picture of a change already drops in).
   const [drop, setDrop] = useState<Drop>(() => workOut(userId, journey.island, journey.upgrades, null))
   let now = drop
   if (!sameDrop(drop, userId, journey.island, journey.upgrades)) {
-    now = workOut(userId, journey.island, journey.upgrades, drop)
+    // A drop-in still waiting has not been seen: what was shown before it is where the next one starts from.
+    now = workOut(userId, journey.island, journey.upgrades, waiting && drop.fresh !== undefined ? { ...drop, upgrades: drop.fresh } : drop)
     setDrop(now)
   }
   // With nothing dropping in, the count is remembered at once; while it plays, once it has played (which draws it plainly).
+  // While it waits there is no timer, so it is not remembered; one stopped part way by a moment or hiding starts again.
   useEffect(() => {
     if (!now.userId) return
     const seen = { island: now.island, upgrades: now.upgrades }
@@ -89,9 +107,13 @@ export function IslandCard({ journey, figures, onMap, onReplay, preview = false,
       writeSeen(now.userId, seen)
       return
     }
+    if (waiting) return
     const played = setTimeout(() => setDrop((d) => (d === now ? { ...d, fresh: undefined, gained: 0 } : d)), DROP_MS)
     return () => clearTimeout(played)
-  }, [now])
+  }, [now, waiting])
+  // What the picture and the tag show: the drop-in only while someone can see it.
+  const fresh = waiting ? undefined : now.fresh
+  const gained = waiting ? 0 : now.gained
   // The tag's pill comes one tick after the card mounts, so the live region is already on the page when it appears and a
   // screen reader says it (one opened with its words already in it is not read out).
   const [mounted, setMounted] = useState(false)
@@ -99,9 +121,9 @@ export function IslandCard({ journey, figures, onMap, onReplay, preview = false,
     const tick = setTimeout(() => setMounted(true), 0)
     return () => clearTimeout(tick)
   }, [])
-  const key = cardKey(journey, figures, now.fresh)
+  const key = cardKey(journey, figures, fresh)
   // The key holds everything the picture shows, so the journey and figures of the render that made it are as good as these.
-  const markup = useMemo(() => islandCard(journey, figures, now.fresh), [key]) // eslint-disable-line react-hooks/exhaustive-deps
+  const markup = useMemo(() => islandCard(journey, figures, fresh), [key]) // eslint-disable-line react-hooks/exhaustive-deps
   const total = journey.upgradesTotal
   const count = `${journey.island + 1} of ${ISLANDS.length}`
   const next = journey.nextInSecs === null ? null : fmtNextIn(journey.nextInSecs)
@@ -112,7 +134,7 @@ export function IslandCard({ journey, figures, onMap, onReplay, preview = false,
       {/* Always there with an account, so a screen reader hears what appears in it; each drop-in's pill is new, so its fade starts again. */}
       {userId && (
         <span className="pieces-tag" aria-live="polite">
-          {mounted && now.gained > 0 && <span key={`${now.island}|${now.upgrades}`}>{now.gained === 1 ? '+1 piece' : `+${now.gained} pieces`}</span>}
+          {mounted && gained > 0 && <span key={`${now.island}|${now.upgrades}`}>{gained === 1 ? '+1 piece' : `+${gained} pieces`}</span>}
         </span>
       )}
       <div className="island-info">

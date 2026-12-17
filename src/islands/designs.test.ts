@@ -84,8 +84,8 @@ function everyUpgradeShows(d: IslandDesign) {
 
 /** The features that are a list of sprites, one a level; the others are one sprite that grows. */
 const LIST_FEATURES = ['lollipops', 'mushrooms', 'floatingIslands', 'lanterns', 'villas']
-/** The pieces that belong on the water and may stand on a water tile: mist, a rubber ring, stepping stones, a lily pad. */
-const ON_WATER = new Set(['steam', 'ring', 'stones', 'lilypad'])
+/** The pieces that belong on the water and may stand on a water tile: mist, a rubber ring, stepping stones, a lily pad, a boat on the Nile. */
+const ON_WATER = new Set(['steam', 'ring', 'stones', 'lilypad', 'felucca'])
 
 /**
  * The rules a filled island keeps: its build list is exactly its upgrades long and skips none (each land piece's step lands on
@@ -183,6 +183,11 @@ describe('every upgrade shows', () => {
   })
   it('Jungle Falls has a step for each of its 40 upgrades, and each draws something new', () => {
     const d = DESIGNS.find((x) => x.id === 'jungle')!
+    keepsTheRules(d)
+    everyUpgradeShows(d)
+  })
+  it("Pharaoh's Sands has a step for each of its 30 upgrades, and each draws something new", () => {
+    const d = DESIGNS.find((x) => x.id === 'pharaoh')!
     keepsTheRules(d)
     everyUpgradeShows(d)
   })

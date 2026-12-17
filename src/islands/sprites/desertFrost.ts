@@ -114,6 +114,75 @@ sprite('gate', (c, x, y) => {
   }
 })
 
+// A felucca on the river: a wooden hull curving up at both ends and a tall slanted sail on its yard; `sail` is its colour.
+sprite('felucca', (c, x, y, o) => {
+  const sail: string = o.sail ?? '#fbf3df'
+  c.ell(x, y + 2.5, 12, 2.6, '#ffffff', ' opacity="0.25"')
+  c.path(`M${f1(x - 11)} ${f1(y - 4)} Q${f1(x)} ${f1(y + 5)} ${f1(x + 11)} ${f1(y - 4)} Q${f1(x)} ${f1(y)} ${f1(x - 11)} ${f1(y - 4)} Z`, '#8a5a33')
+  c.path(`M${f1(x - 9)} ${f1(y - 2.4)} Q${f1(x)} ${f1(y + 1.6)} ${f1(x + 9)} ${f1(y - 2.4)}`, { stroke: '#c49a62', sw: 0.9 })
+  c.line(x - 1, y - 1, x - 1, y - 17, '#6e4524', 1)
+  c.poly([[x - 7, y - 4], [x + 5, y - 25], [x + 6, y - 3]], sail)
+  c.poly([[x - 0.5, y - 14], [x + 5, y - 25], [x + 6, y - 3]], shade(sail, -0.1))
+  c.line(x - 8, y - 3, x + 5.5, y - 26, '#8a5a33', 0.9)
+})
+
+// A market stall: a wooden counter of fruit under a striped awning on two poles; `c` is the awning's colour.
+sprite('stall', (c, x, y, o) => {
+  const col: string = o.c ?? '#2f6fd6'
+  c.shadow(x + 4, y + 2, 12, 3.5)
+  for (const dx of [-9, 9]) c.line(x + dx, y + 1, x + dx, y - 19, '#8a5a33', 1.2)
+  c.box(x, y - 9, 9, 6, ['#c99a62', '#a8773f', '#8a5c36'], 3)
+  for (const [dx, col2] of [[-6, '#ff9a2a'], [-3.5, '#ff9a2a'], [-1, '#8fc04a'], [2, '#7a4e26'], [4.5, '#7a4e26'], [6.5, '#ff9a2a']] as const) {
+    c.circ(x + dx, y - 10.2, 1.5, col2)
+  }
+  c.poly([[x - 11, y - 20], [x + 11, y - 20], [x + 12.5, y - 15.5], [x - 12.5, y - 15.5]], col)
+  for (const dx of [-7.5, -2.5, 2.5, 7.5]) c.poly([[x + dx - 1.2, y - 20], [x + dx + 1.2, y - 20], [x + dx * 1.13 + 1.3, y - 15.5], [x + dx * 1.13 - 1.3, y - 15.5]], '#ffffff')
+  for (let k = 0; k < 5; k++) c.circ(x - 10 + k * 5, y - 15.5, 2.5, k % 2 ? '#ffffff' : col)
+})
+
+// Three clay pots of different sizes, terracotta with a dark painted band.
+sprite('pots', (c, x, y) => {
+  c.shadow(x + 2, y + 1.5, 9, 2.6)
+  for (const [dx, dy, s] of [[-5, -1, 0.8], [4, -1.5, 0.95], [-0.5, 1.5, 1.1]] as const) {
+    const px = x + dx
+    const py = y + dy
+    c.rect(px - 1.5 * s, py - 10 * s, 3 * s, 3 * s, '#b85a30')
+    c.ell(px, py - 4.2 * s, 3.6 * s, 4.2 * s, '#c8693a')
+    c.ell(px + 1.3 * s, py - 3.8 * s, 2 * s, 3.4 * s, '#a8532c')
+    c.rect(px - 3.4 * s, py - 5.6 * s, 6.8 * s, 1 * s, '#3a2a1a')
+    c.ell(px, py - 10 * s, 2.2 * s, 0.8 * s, '#5e2f18')
+    c.ell(px - 1.4 * s, py - 6 * s, 0.8 * s, 1.4 * s, '#ffffff', ' opacity="0.3"')
+  }
+})
+
+// A ruin of two sandstone columns with lotus tops and a painted stone beam across them.
+sprite('columns', (c, x, y) => {
+  c.shadow(x + 5, y + 1.5, 14, 3.5)
+  for (const dx of [-7, 7]) {
+    c.cylinder(x + dx, y, 2.8, 21, STONE, STONE_SIDE)
+    for (const by of [-6, -14]) c.rect(x + dx - 2.8, y + by, 5.6, 0.8, STONE_DARK)
+    c.poly([[x + dx - 2.6, y - 21], [x + dx + 2.6, y - 21], [x + dx + 4, y - 24.5], [x + dx - 4, y - 24.5]], '#e6c584')
+    c.line(x + dx - 3.4, y - 23, x + dx + 3.4, y - 23, '#2f6fd6', 0.7)
+  }
+  c.box(x, y - 29.5, 12, 3, [shade(STONE, 0.12), STONE_SIDE, STONE_DARK], 2)
+  for (let k = 0; k < 4; k++) c.rect(x - 9 + k * 5, y - 26.6, 3, 1, [GOLD, '#2f6fd6', '#c2362c', GOLD][k])
+})
+
+// A sacred scarab on a sandstone plinth: a lapis-blue beetle edged in gold, holding up a gold sun.
+sprite('scarab', (c, x, y) => {
+  c.shadow(x + 3, y + 1, 8, 2.6)
+  c.box(x, y - 6.5, 6, 4, [shade(STONE, 0.1), STONE_SIDE, STONE_DARK], 2.5)
+  const by = y - 8.5
+  for (const k of [-1, 1]) for (const dy of [-1, -3]) c.line(x + 2.4 * k, by + dy, x + 5 * k, by + dy + 1.2, '#173c86', 0.7)
+  c.ell(x, by - 3, 4.4, 3.2, GOLD_D)
+  c.ell(x, by - 3, 3.8, 2.7, '#1f4fae')
+  c.line(x, by - 5.6, x, by - 0.4, GOLD, 0.6)
+  c.ell(x, by - 6.4, 2, 1.3, '#173c86')
+  c.circ(x, by - 10, 2.6, GOLD)
+  c.circ(x - 0.8, by - 10.8, 0.8, '#ffffff', ' opacity="0.6"')
+  c.ell(x - 1.6, by - 4, 1, 0.6, '#ffffff', ' opacity="0.35"')
+})
+
 sprite('igloo', (c, x, y, o) => {
   const r: number = o.r ?? 11
   c.shadow(x + 4, y + 2, r + 3, 4)

@@ -505,9 +505,11 @@ export const DESIGNS: readonly IslandDesign[] = [
       ['mush_glow', 7, 2],
       ['mushhouse', 6, 8],
       ['mosslog', 4, 7],
+      ['glowsnail', 9, 11],
       ['puffballs', 9, 4],
       ['mush_big', 3, 3, { z: 1 }],
       ['fairyring', 3, 9],
+      ['glowfern', 1, 11],
       ['toadstools', 10, 1],
       ['mushhouse', 1, 6],
       ['glowsnail', 10, 7],
@@ -523,8 +525,6 @@ export const DESIGNS: readonly IslandDesign[] = [
       ['mush_glow', 11, 7],
       ['mosslog', 8, 1],
       ['mush_small', 2, 0],
-      ['glowfern', 1, 11],
-      ['glowsnail', 9, 11],
     ],
     sky: [
       ['spores', 3, 4],
@@ -567,8 +567,9 @@ export const DESIGNS: readonly IslandDesign[] = [
     // The objects in the order they arrive (build.ts): the rune circle in the middle with a standing stone either side and moon
     // blooms behind it first, then the portal rises in its scaffold between two star pillars (built in two steps each) while the
     // crystals grow about the island (two steps each), and the orbs, wisps, shards and blooms come in turn, front and back, out
-    // to the edges. The living feature's isles float and take no tile, but they float over the free ones: the blooms and the
-    // wisp at the left stand where the isles at their cap leave the portal mostly clear.
+    // to the edges. The living feature's isles float and take no tile, but they float over the free ones: the blooms, the
+    // wisp at the left and the shards in front of the near orb stand where the isles at their cap leave the portal and that
+    // orb clear.
     objects: [
       ['runes', 5, 6, { dx: 9 }],
       ['runestone', 4, 6],
@@ -591,7 +592,7 @@ export const DESIGNS: readonly IslandDesign[] = [
       ['crystals_c', 9, 1],
       ['wisp', 1, 7],
       ['crystals', 11, 3],
-      ['shards', 4, 10],
+      ['shards', 7, 11],
       ['moonbloom', 3, 5],
       ['crystals_c', 10, 10],
     ],

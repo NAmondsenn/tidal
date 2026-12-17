@@ -714,11 +714,13 @@ export const DESIGNS: readonly IslandDesign[] = [
       '2222222222222222',
     ],
     // The objects in the order they arrive (build.ts), each pair left and right together: the fountain in the middle and the
-    // statues either side of the path first, then the palace rises in its scaffold (three steps) with a tower either side (two
-    // steps each), and the loungers, the topiary, the beach umbrellas, the villas by the palace (two steps each), the palms,
-    // hedges, the gold arch and the villas at the front come in turn, back and front, out to the edges. Everything else takes
-    // one step, so the 40 upgrades of the fill come out exactly; after them the island stays whole while its villas, pools and
-    // boats keep coming. Those take the free lawn tiles (16 at their cap) and none stands right in front of a short piece.
+    // statues either side of the path first, then the palace rises in its scaffold (three steps), the loungers by the pools
+    // come, and a tower either side of the palace rises (two steps each). Then the topiary by the path, flower beds on the
+    // terrace, the beach umbrellas, the villas by the palace, palms on the beach, hedges, the gold arch, palms at the sides,
+    // the villas at the front, more topiary, palms at the back and the last palms on the beach. Everything but the palace and
+    // the towers takes one step, so the 40 upgrades of the fill come out exactly; after them the island stays whole while its
+    // villas, pools and boats keep coming. Those take the free lawn tiles (16 at their cap); checked by hand on 17 Dec that
+    // none of them stands right in front of a short piece.
     objects: [
       ['fountain', 7, 7, { dx: 9, stages: 1 }],
       ['statue', 6, 9],
@@ -730,10 +732,12 @@ export const DESIGNS: readonly IslandDesign[] = [
       ['tower', 12, 3, { stages: 2 }],
       ['topiary', 6, 11, { stages: 1 }],
       ['topiary', 9, 11, { stages: 1 }],
+      ['flowerbed', 4, 4],
+      ['flowerbed', 11, 4],
       ['umbrella', 5, 14],
       ['umbrella', 10, 14, { c: '#f2c94c' }],
-      ['villa', 1, 6, { stages: 2 }],
-      ['villa', 14, 6, { stages: 2 }],
+      ['villa', 1, 6, { stages: 1 }],
+      ['villa', 14, 6, { stages: 1 }],
       ['palm', 1, 14, { stages: 1 }],
       ['palml', 14, 14, { stages: 1 }],
       ['hedge', 2, 2],

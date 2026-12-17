@@ -86,9 +86,9 @@ function everyUpgradeShows(d: IslandDesign) {
 const LIST_FEATURES = ['lollipops', 'mushrooms', 'floatingIslands', 'lanterns', 'villas']
 /**
  * The pieces that belong on the water and may stand on a water tile: mist, a rubber ring, stepping stones, a lily pad, a boat on
- * the Nile, marshmallows in the chocolate river, the smoke over the volcano's lava.
+ * the Nile, marshmallows in the chocolate river.
  */
-const ON_WATER = new Set(['steam', 'ring', 'stones', 'lilypad', 'felucca', 'marshmallows', 'smoke'])
+const ON_WATER = new Set(['steam', 'ring', 'stones', 'lilypad', 'felucca', 'marshmallows'])
 
 /**
  * The rules a filled island keeps: its build list is exactly its upgrades long and skips none (each land piece's step lands on

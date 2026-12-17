@@ -344,36 +344,37 @@ export const DESIGNS: readonly IslandDesign[] = [
       '333333333333',
       '222222222222',
     ],
-    // The objects in the order they arrive (build.ts): a lollipop and marshmallows in the chocolate river in the middle first,
+    // The objects in the order they arrive (build.ts): lollipops and marshmallows in the chocolate river in the middle first,
     // then the castle and the gingerbread house rise in their scaffolds while the lollipops and the candy floss grow around
-    // them (two steps each), so that by two thirds of the way every part of the island has something; the small sweets fill in
-    // last, spread all over. The living feature's lollipops take free tiles, so they fit between these.
+    // them (two steps each), so that by two thirds of the way (26, the front page's example) every part of the island has
+    // something and all of it is whole; the small sweets fill in last, spread all over. The living feature's lollipops take
+    // free tiles: the short sweets stand where none of those comes straight in front of them.
     objects: [
       ['lollipop', 5, 5],
       ['marshmallows', 8, 4],
-      ['jellybeans', 6, 7],
       ['lollipop_y', 7, 6],
-      ['gumdrops', 6, 2],
       ['candycastle', 2, 1, { z: 2 }],
       ['gingerbread', 2, 6],
       ['cupcake_big', 10, 2],
       ['cotton', 7, 8],
       ['lollipop_b', 4, 8],
       ['cotton_b', 0, 7],
-      ['lollipop', 11, 7],
-      ['candyfence', 2, 8],
-      ['icecream', 8, 10],
       ['cotton', 0, 3],
-      ['gumball', 3, 4],
-      ['lollipop_y', 4, 0],
-      ['macarons', 9, 3],
-      ['chocbar', 5, 8],
-      ['cane', 11, 4],
-      ['cane', 6, 9],
+      ['candyfence', 2, 8],
+      ['lollipop', 11, 7],
       ['donut', 3, 10],
+      ['jellybeans', 6, 7],
+      ['gumdrops', 6, 2],
+      ['icecream', 8, 10],
+      ['lollipop_y', 4, 0],
       ['cupcake', 1, 10],
-      ['gumdrops', 0, 9],
+      ['chocbar', 5, 8],
+      ['gumball', 3, 4],
+      ['cane', 6, 9],
+      ['macarons', 10, 3],
+      ['gumdrops', 0, 10],
       ['marshmallows', 10, 10],
+      ['cane', 11, 4],
       ['cupcake', 11, 10, { frost: '#9ff0c8' }],
     ],
     seaFront: [
@@ -415,11 +416,12 @@ export const DESIGNS: readonly IslandDesign[] = [
     // The objects in the order they arrive (build.ts): a steam vent and the smoke at the crater first (the smoke billows up
     // over three steps; the lava glow in the crater is the living feature's, not a step), then the cone's flanks, left and
     // right in turn: sulphur, basalt columns, a cinder cone, magma pools and embers, with the charred trees and obsidian, and
-    // out to the shore. The smoke stands one tile right of the glow, moved back by dx, so it draws where it always did.
+    // out to the shore. The smoke stands on the rock two tiles right of the glow, moved back by dx, so it draws where it always
+    // did.
     objects: [
       ['vent', 7, 4],
       ['lavaglow', 5, 3, { dx: 9 }],
-      ['smoke', 6, 3, { dx: -9, stages: 3 }],
+      ['smoke', 7, 3, { dx: -27, stages: 3 }],
       ['sulphur', 4, 4],
       ['embers', 6, 5],
       ['basalt', 6, 7],

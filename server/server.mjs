@@ -448,8 +448,10 @@ async function change(req, res, userId, fn) {
   send(res, 200, stateFor(userId))
 }
 
-// The last example made, with the day it was made for. The example is worked out from the day alone (example.mjs), so it is
-// the same until the day turns over, and a crowd of visitors costs a lookup instead of a pass over ten weeks of made-up sessions.
+// The last example made, with the day and minute it was made for. The example is worked out from the time alone (example.mjs):
+// in the small hours today's session grows by the minute, and once it is all there (`fixed`) the example is the same until
+// the day turns over. So it is made again for a new day, or a new minute while it is not fixed, and a crowd of visitors costs
+// a lookup instead of a pass over ten weeks of made-up sessions.
 let previewCache = null
 
 /**
@@ -460,7 +462,10 @@ function preview(req, res) {
   if (req.method !== 'GET') return send(res, 405, { error: 'Method not allowed.' }, { Allow: 'GET' })
   const now = Date.now()
   const day = dayKey(now, config.timeZone)
-  if (previewCache?.day !== day) previewCache = { day, ...examplePreview(now, config.timeZone) }
+  const minute = Math.floor(now / 60_000)
+  if (previewCache?.day !== day || (!previewCache.fixed && previewCache.minute !== minute)) {
+    previewCache = { day, minute, ...examplePreview(now, config.timeZone) }
+  }
   send(res, 200, { preview: previewCache.preview, journey: previewCache.journey, generatedAt: now })
 }
 

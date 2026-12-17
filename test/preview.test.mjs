@@ -189,6 +189,36 @@ test("the example's figures: the streak, the week, the best streak, four subject
   const text = JSON.stringify({ preview, journey })
   for (const hidden of ['"subjects"', '"exams"', '"sessions":[', '"timer"', 'seenAt']) assert.equal(text.includes(hidden), false, hidden)
 })
+/** Local midnight at the start of the day `key` in `timeZone` (every zone's offset is a whole number of quarter hours). */
+function midnightOf(key, timeZone) {
+  let ms = Date.parse(`${key}T00:00:00Z`) - 15 * HOUR
+  while (dayKey(ms, timeZone) < key) ms += 15 * MIN
+  return ms
+}
+test("today's made-up study has ended by now: in the small hours it is only as long as the day so far, from mid-morning all of it", () => {
+  for (const timeZone of ['Europe/London', 'Pacific/Kiritimati', 'America/Los_Angeles']) {
+    for (let d = 0; d < 9; d++) {
+      const day = dayKey(Date.UTC(2026, 9, 20 + d, 12), timeZone)
+      const midnight = midnightOf(day, timeZone)
+      for (const mins of [0, 1, 30, 60, 90, 119, 8 * 60, 11 * 60 + 59]) {
+        const at = midnight + mins * MIN
+        const what = `${timeZone} ${new Date(at).toISOString()}`
+        const { journey, preview, fixed } = examplePreview(at, timeZone)
+        assert.equal(journey.day, day, what)
+        assert.equal(journey.island, 4, what); assert.equal(journey.upgrades, 30, what)
+        // Never more study today than the day has had so far.
+        assert.ok(preview.todaySecs <= mins * 60, `${what}: ${preview.todaySecs}s today`)
+        if (mins < 120) {
+          // Under the goal's length, the session began at midnight and is still going: the rest of the day will be different.
+          assert.equal(preview.todaySecs, mins * 60, what); assert.equal(fixed, false, what)
+        } else {
+          // By mid-morning all of today's session is in, a goal day, and the example stays as it is until midnight.
+          assert.ok(preview.todaySecs >= preview.goalSecs, what); assert.equal(fixed, true, what)
+        }
+      }
+    }
+  }
+})
 test('the example is the same every time on one day, and reads nothing but the time', () => {
   const noon = Date.UTC(2026, 11, 17, 12), evening = Date.UTC(2026, 11, 17, 20)
   const a = examplePreview(noon, 'Europe/London'), b = examplePreview(noon, 'Europe/London')

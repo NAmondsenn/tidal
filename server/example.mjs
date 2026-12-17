@@ -12,10 +12,14 @@
  * The shorter days are then adjusted, to the second, so the journey lands on exactly 30 of Candy Isle's 40 upgrades, with
  * 20 minutes toward the 31st. (Which weeks hold five goal days, and so a weekly boost, depends on the weekday, so the
  * adjustment is worked out afresh for each day.)
+ *
+ * Today's session has always ended by `now`: it starts at midday, or earlier so that it ends by now, and never before midnight.
+ * In the small hours, before there has been time for all of it, it runs from midnight to the last whole minute, so today is not
+ * yet a goal day (and the streak is 0, as it would be for anyone). From then until midnight the example stays the same.
  */
 import { emptyState } from './study.mjs'
 import { dayKey, mondayOf, shiftDay, previewSummary } from './stats.mjs'
-import { islandTable, journeyOf } from './journey.mjs'
+import { islandTable, journeyOf, startOfDay } from './journey.mjs'
 
 const MIN = 60 * 1000
 const HOUR = 60 * MIN
@@ -47,7 +51,10 @@ function middayOf(key, timeZone) {
   return ms
 }
 
-/** The made-up state (see the top of this file) at time `now`, with its short days still at their starting lengths. */
+/**
+ * The made-up state (see the top of this file) at time `now`, with its short days still at their starting lengths, and whether
+ * today's session has all of its length (`fixed`: the example is then the same for the rest of the day).
+ */
 function exampleState(now, timeZone) {
   const today = dayKey(now, timeZone)
   const monday = mondayOf(today)
@@ -60,6 +67,7 @@ function exampleState(now, timeZone) {
 
   // One session a day. A goal day is a little over the goal, a short day well under it (kind: 'short'), a rest day has none.
   let n = 0
+  let fixed = true
   for (let day = first; day <= today; day = shiftDay(day, 1), n++) {
     const back = Math.round((Date.parse(`${today}T00:00:00Z`) - Date.parse(`${day}T00:00:00Z`)) / DAY)
     const weekday = Math.round((Date.parse(`${day}T00:00:00Z`) - Date.parse(`${mondayOf(day)}T00:00:00Z`)) / DAY)
@@ -68,8 +76,21 @@ function exampleState(now, timeZone) {
     else if (back === 4 || weekday === REST_WEEKDAY) kind = 'rest'
     else kind = weekday === GOAL_WEEKDAY ? 'goal' : 'short'
     if (kind === 'rest') continue
-    const mins = kind === 'goal' ? GOAL_MINS + 5 + (n * 7) % 40 : 20 + (n * 11) % 30
-    const startTime = middayOf(day, timeZone)
+    let mins = kind === 'goal' ? GOAL_MINS + 5 + (n * 7) % 40 : 20 + (n * 11) % 30
+    let startTime = middayOf(day, timeZone)
+    if (day === today) {
+      // Today's session has ended by now: from midnight to the last whole minute while the day is shorter than the session.
+      const midnight = startOfDay(today, timeZone)
+      const sofar = Math.floor((now - midnight) / MIN)
+      if (sofar < mins) {
+        fixed = false
+        mins = sofar
+        startTime = midnight
+      } else {
+        startTime = Math.min(startTime, now - mins * MIN)
+      }
+      if (mins === 0) continue
+    }
     s.sessions.push({
       id: `example-${day}`, subjectId: `subject-${SUBJECT_ORDER[n % SUBJECT_ORDER.length]}`, kind,
       startTime, endTime: startTime + mins * MIN, duration: mins * 60, source: null, detail: null,
@@ -78,17 +99,18 @@ function exampleState(now, timeZone) {
 
   // Two exams, a few weeks back, which the journey's figures count as passed.
   s.exams = [14, 38].map((back) => ({ id: `example-exam-${back}`, at: middayOf(shiftDay(today, -back), timeZone), deletedAt: null }))
-  return s
+  return { s, fixed }
 }
 
 /**
- * The example's `{ preview, journey }`, the same shapes GET /api/preview sends. The journey is Candy Isle with 30 of 40
- * upgrades done. The short days are adjusted so that is exact whatever the weekday, which moves the boosts about.
+ * The example's `{ preview, journey }`, the same shapes GET /api/preview sends, and `fixed`: whether it stays the same for the
+ * rest of today (until then, today's session grows by the minute). The journey is Candy Isle with 30 of 40 upgrades done. The
+ * short days are adjusted so that is exact whatever the weekday and time, which moves the boosts about.
  * @param {number} now  milliseconds since 1970
  * @param {string} timeZone
  */
 export function examplePreview(now, timeZone) {
-  const s = exampleState(now, timeZone)
+  const { s, fixed } = exampleState(now, timeZone)
   const island = islandTable().islands[ISLAND]
   const targetSecs = (island.unlockMins + UPGRADES * island.upgradeMins + EXTRA_MINS) * 60
   const progress = () => {
@@ -109,5 +131,5 @@ export function examplePreview(now, timeZone) {
   for (const session of s.sessions) delete session.kind
 
   const { seenAt, ...journey } = journeyOf(s, { countsManual: false, now, timeZone })
-  return { preview: previewSummary(s, now, timeZone), journey }
+  return { preview: previewSummary(s, now, timeZone), journey, fixed }
 }

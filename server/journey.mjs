@@ -157,7 +157,7 @@ function wallClock(ms, timeZone) {
 }
 
 /** The first millisecond of the day `key` (YYYY-MM-DD) in `timeZone`. */
-function startOfDay(key, timeZone) {
+export function startOfDay(key, timeZone) {
   const target = Date.parse(`${key}T00:00:00Z`)
   let ms = target
   // Move by the zone's offset until the wall clock reads midnight; a clock change can take a second step.

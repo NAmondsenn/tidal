@@ -224,6 +224,16 @@ const commands = {
     out({ status: r.status, keys: r.data && typeof r.data === 'object' ? (Array.isArray(r.data) ? `array(${r.data.length})` : Object.keys(r.data)) : null })
     if (r.status >= 400) process.exit(1)
   },
+  /**
+   * notes-summary-off <jar> <url>: as the signed-in account, asks the new Notes for a summary and for a stored one. With no
+   * ANTHROPIC_API_KEY the first is a 404 that says summaries aren't set up (Notes asks nothing of any other app); prints statuses only.
+   */
+  async 'notes-summary-off'([jar, url]) {
+    const query = 'note=rehearsal-note&hash=abcd1234&read=0&total=0'
+    const post = await request(jar, 'POST', `${url}/api/summary?${query}`, { json: { title: 'Rehearsal', text: 'A note.', images: [] }, headers: { Origin: url } })
+    const get = await request(jar, 'GET', `${url}/api/summary?note=rehearsal-note`)
+    out({ post: post.status, error: post.data?.error ?? null, get: get.status })
+  },
   /** notes-old-login <jar> <url> <password>: the old Notes' password sign-in, which gives a bearer token kept in the jar */
   async 'notes-old-login'([jar, url, password]) {
     const r = await request(jar, 'POST', `${url}/api/login`, { json: { password, device: 'rehearsal' }, headers: { Origin: url } })

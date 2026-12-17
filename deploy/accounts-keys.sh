@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Sets up the settings Tidal, Notes and GetFlashed need to talk to each other for accounts (step B1 of the switch-over plan,
+# Sets up the settings Tidal, Notes and GetFlashed need for accounts. Notes and GetFlashed each talk only to Tidal, never to
+# each other, so every key here is between Tidal and one app (step B1 of the switch-over plan,
 # docs/superpowers/plans/2026-12-17-accounts-switch-over.md). Run it on CT 105 as root:
 #
 #   ./accounts-keys.sh            make the keys and write the settings (nothing is restarted)
@@ -163,14 +164,13 @@ shared_key() {  # $1 = file A, name A, file B, name B -> prints the value to use
 }
 NOTES_KEY="$(shared_key "$TIDAL_ENV_FILE" TIDAL_NOTES_KEY "$NOTES_ENV_FILE" TIDAL_APP_KEY)"
 FLASH_KEY="$(shared_key "$TIDAL_ENV_FILE" TIDAL_FLASHCARDS_KEY "$GETFLASHED_ENV_FILE" TIDAL_APP_KEY)"
-SUMMARY="$(shared_key "$NOTES_ENV_FILE" SUMMARY_KEY "$GETFLASHED_ENV_FILE" SUMMARY_KEY)"
-for v in "$NOTES_KEY" "$FLASH_KEY" "$SUMMARY"; do
+for v in "$NOTES_KEY" "$FLASH_KEY"; do
   [ "${#v}" -ge 32 ] || fail "a key already in a file is shorter than 32 characters; fix that by hand first"
 done
 [ "$NOTES_KEY" != "$FLASH_KEY" ] || fail "the Notes key and the GetFlashed key are the same; fix that by hand first"
 OLD_SYNC="$(get_var "$TIDAL_ENV_FILE" TIDAL_SYNC_KEY)"
 if [ -n "$OLD_SYNC" ]; then
-  for k in "$NOTES_KEY" "$FLASH_KEY" "$SUMMARY"; do
+  for k in "$NOTES_KEY" "$FLASH_KEY"; do
     [ "$k" != "$OLD_SYNC" ] || fail "a key equals TIDAL_SYNC_KEY; fix that by hand first"
   done
 fi
@@ -192,18 +192,16 @@ want "$TIDAL_ENV_FILE" TIDAL_FLASHCARDS_KEY "$FLASH_KEY"
 want "$NOTES_ENV_FILE" TIDAL_PUBLIC_URL "$TIDAL_PUBLIC"
 want "$NOTES_ENV_FILE" TIDAL_APP_KEY "$NOTES_KEY"
 want "$NOTES_ENV_FILE" TIDAL_ADMIN_ACCOUNT_ID "$ADMIN_ID"
-want "$NOTES_ENV_FILE" SUMMARY_KEY "$SUMMARY"
 want "$GETFLASHED_ENV_FILE" TIDAL_PUBLIC_URL "$TIDAL_PUBLIC"
 want "$GETFLASHED_ENV_FILE" TIDAL_APP_KEY "$FLASH_KEY"
 want "$GETFLASHED_ENV_FILE" TIDAL_ADMIN_ACCOUNT_ID "$ADMIN_ID"
-want "$GETFLASHED_ENV_FILE" SUMMARY_KEY "$SUMMARY"
 
 if [ "${#TODO[@]}" -gt 0 ]; then backup_files env-before-accounts; fi
 
 NAMES=(
   "$TIDAL_ENV_FILE|TIDAL_NOTES_URL" "$TIDAL_ENV_FILE|TIDAL_FLASHCARDS_URL" "$TIDAL_ENV_FILE|TIDAL_NOTES_KEY" "$TIDAL_ENV_FILE|TIDAL_FLASHCARDS_KEY"
-  "$NOTES_ENV_FILE|TIDAL_PUBLIC_URL" "$NOTES_ENV_FILE|TIDAL_APP_KEY" "$NOTES_ENV_FILE|TIDAL_ADMIN_ACCOUNT_ID" "$NOTES_ENV_FILE|SUMMARY_KEY"
-  "$GETFLASHED_ENV_FILE|TIDAL_PUBLIC_URL" "$GETFLASHED_ENV_FILE|TIDAL_APP_KEY" "$GETFLASHED_ENV_FILE|TIDAL_ADMIN_ACCOUNT_ID" "$GETFLASHED_ENV_FILE|SUMMARY_KEY"
+  "$NOTES_ENV_FILE|TIDAL_PUBLIC_URL" "$NOTES_ENV_FILE|TIDAL_APP_KEY" "$NOTES_ENV_FILE|TIDAL_ADMIN_ACCOUNT_ID"
+  "$GETFLASHED_ENV_FILE|TIDAL_PUBLIC_URL" "$GETFLASHED_ENV_FILE|TIDAL_APP_KEY" "$GETFLASHED_ENV_FILE|TIDAL_ADMIN_ACCOUNT_ID"
 )
 for e in "${NAMES[@]}"; do
   f="${e%%|*}"; n="${e#*|}"; status="already set"

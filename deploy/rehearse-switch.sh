@@ -143,7 +143,8 @@ SVC_CMD=("$NODE" "$ROOT/opt/tidal/server/server.mjs")
 E
   cat > "$STUBS/units/notes.def" <<E
 SVC_CWD="$ROOT/opt/notes"; SVC_ENVFILE="$ROOT/etc/notes.env"
-SVC_ENV=(NOTES_DATA="$ROOT/var/lib/notes" PORT=$N_PORT HOST=127.0.0.1)
+# Never an AI key in the rehearsal, and never the real API: Notes' summaries stay off, as they are until he adds his key.
+SVC_ENV=(NOTES_DATA="$ROOT/var/lib/notes" PORT=$N_PORT HOST=127.0.0.1 ANTHROPIC_API_KEY= ANTHROPIC_API_URL=http://127.0.0.1:9)
 SVC_CMD=("$NODE" "$ROOT/opt/notes/server/server.mjs")
 E
   cat > "$STUBS/units/getflashed.def" <<E
@@ -305,7 +306,7 @@ phase_standin() {
   { echo "TPW=$TPW"; echo "GPW=$GPW"; echo "NPW=$NPW"; echo "TPW2=$TPW2"; } > "$W/pw.env"; chmod 600 "$W/pw.env"
   val() { case "$1" in
       TIDAL_SYNC_KEY) echo "$SYNC" ;; TIDAL_PUBLIC_URL|PUBLIC_URL) echo "$2" ;; FLASHCARDS_PUBLIC_URL) echo "$G" ;;
-      TIDAL_NTFY_URL) echo "http://127.0.0.1:9" ;; NOTES_PASSWORD) echo "$NPW" ;; TIDAL_URL) echo "$T" ;; FLASHCARDS_URL) echo "$G" ;;
+      TIDAL_NTFY_URL) echo "http://127.0.0.1:9" ;; NOTES_PASSWORD) echo "$NPW" ;; TIDAL_URL) echo "$T" ;; ANTHROPIC_API_KEY) echo "" ;;
       SESSION_SECRET) H random 48 ;; DATA_KEY) H random 32 ;;
       DATA_DIR) echo "$ROOT/var/lib/getflashed" ;; PORT) echo "$G_PORT" ;; HOST) echo "127.0.0.1" ;;
       *) H random 24 ;; esac; }
@@ -451,7 +452,7 @@ phase_switch() {
   eq $P "B1 keys script (bash -s, paths by env vars) exit code" 0 $rc || { cat "$LOGS/keys-b1.txt"; return 1; }
   KEYS_RAN=1
   local nset; nset=$(grep -c ' set$' "$LOGS/keys-b1.txt")
-  eq $P "B1 twelve settings written" 12 "$nset" || true
+  eq $P "B1 ten settings written (none shared by Notes and GetFlashed)" 10 "$nset" || true
   secret_leak "$LOGS/keys-b1.txt" && rec $P "B1 output shows names only, no value" PASS "no env value found in the output" || rec $P "B1 output shows names only" FAIL "a value appeared"
   eq $P "B1 env files keep owner and mode (checked before any other edit)" "$MODES_BEFORE" "$(stat -c '%a %U:%G' "$ROOT/etc/tidal.env" "$ROOT/etc/notes.env" "$ROOT/opt/getflashed/.env" | tr '\n' ';')" || true
   # stand-in only: the script writes the real addresses; the rehearsal needs the local ones
@@ -462,7 +463,7 @@ phase_switch() {
   eq $P "B1 admin id in Notes and GetFlashed env = Tidal's admin" "$dbadmin" "$ADMIN_ID" || true
   eq $P "B1 same admin id in GetFlashed env" "$ADMIN_ID" "$(envval "$ROOT/opt/getflashed/.env" TIDAL_ADMIN_ACCOUNT_ID)" || true
   run_keys > "$LOGS/keys-b1-again.txt" 2>&1
-  eq $P "B1 run twice: second run says nothing to change" 12 "$(grep -c 'already set' "$LOGS/keys-b1-again.txt")" || true
+  eq $P "B1 run twice: second run says nothing to change" 10 "$(grep -c 'already set' "$LOGS/keys-b1-again.txt")" || true
   eq $P "B1 only one env backup folder" 1 "$(ls -d "$ROOT"/root/backups/env-before-accounts-* | wc -l)" || true
   eq $P "B1 env backup folder mode" 700 "$(stat -c %a "$(ls -d "$ROOT"/root/backups/env-before-accounts-* | head -1)")" || true
   H get "$J/t.json" "$T/api/state" >/dev/null && H get "$J/n.json" "$N/api/status" >/dev/null && H get "$J/g.json" "$G/api/health" >/dev/null \
@@ -542,6 +543,10 @@ phase_after() {
   local r
   r=$(H app-signin "$J/t.json" "$T" "$J/n2.json" "$N") || { rec $P "B5 Notes: sign in as nathaniel through Tidal" FAIL "$r"; return 1; }
   eq $P "B5 Notes signs him in as nathaniel, admin, with his Tidal id" "nathaniel/admin/$ADMIN_ID" "$(echo "$r" | jv '"\(.username)/\(.role)/\(.accountId)"')" || true
+  # Notes' own AI key is added by him after the switch, so until then summaries are off and Notes serves as normal.
+  ! grep -q '^ANTHROPIC_API_KEY=.' "$ROOT/etc/notes.env" && rec $P "B5 Notes env has no ANTHROPIC_API_KEY (he adds it after the switch)" PASS "" || rec $P "B5 Notes env has no ANTHROPIC_API_KEY" FAIL "it is set"
+  H notes-summary-off "$J/n2.json" "$N" > "$W/s5sum.json"
+  eq $P "B5 Notes with no ANTHROPIC_API_KEY: summaries off for the admin (POST 404 with its message, GET 404)" "404/Summaries aren't set up on this server./404" "$(jv '"\(.post)/\(.error)/\(.get)"' < "$W/s5sum.json")" || true
   H notes-sync "$J/n2.json" "$N" 0 "$B_NID" - > "$W/s5n.json" || { rec $P "B5 Notes /api/sync as him" FAIL "failed: $(cat "$W/s5n.json" | head -c 200)"; return 1; }
   eq $P "B5 Notes /api/sync returns all his records, with his old server id" "$B_NID/$B_NCOUNT/$B_NNOTES/$B_NBOOKS" "$(jv '"\(.id)/\(.count)/\(.notes)/\(.notebooks)"' < "$W/s5n.json")" || true
   H notes-sync "$J/n2.json" "$N" "$B_NSEQ" "$B_NID" - > "$W/s5n2.json" && eq $P "B5 a device's old sync state stays valid: since=$B_NSEQ with the old server id gives 200 and 0 changes" "200/0" "$(jv '"\(.status)/\(.count)"' < "$W/s5n2.json")" || rec $P "B5 old sync state valid" FAIL "$(head -c 200 "$W/s5n2.json")"

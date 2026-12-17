@@ -22,7 +22,7 @@ function rig({ admins = [ADMIN_ID] } = {}) {
   fs.mkdirSync(path.join(dir, 'gf'))
   const files = { tidal: path.join(dir, 'tidal.env'), notes: path.join(dir, 'notes.env'), gf: path.join(dir, 'gf', '.env') }
   fs.writeFileSync(files.tidal, `TIDAL_SYNC_KEY=${OLD_SYNC}\nTIDAL_PASSWORD=placeholder-pw\nTIDAL_PUBLIC_URL=https://tidal.amondsen.uk\n# a comment\nTIDAL_NTFY_TOKEN=placeholder-token`, { mode: 0o600 })
-  fs.writeFileSync(files.notes, `NOTES_PASSWORD=placeholder-notes-pw\nTIDAL_URL=http://127.0.0.1:8790\nTIDAL_SYNC_KEY=${OLD_SYNC}\nFLASHCARDS_URL=http://127.0.0.1:3005\nSUMMARY_KEY=\n`, { mode: 0o600 })
+  fs.writeFileSync(files.notes, `NOTES_PASSWORD=placeholder-notes-pw\nTIDAL_URL=http://127.0.0.1:8790\nTIDAL_SYNC_KEY=${OLD_SYNC}\nPORT=8787\nTIDAL_PUBLIC_URL=\n`, { mode: 0o600 })
   fs.writeFileSync(files.gf, `SESSION_SECRET=placeholder-session\nDATA_KEY=placeholder-data\nPORT=3005\nTIDAL_URL=http://127.0.0.1:8790\nTIDAL_SYNC_KEY=${OLD_SYNC}\n`, { mode: 0o640 })
   fs.chmodSync(files.tidal, 0o600); fs.chmodSync(files.notes, 0o600); fs.chmodSync(files.gf, 0o640)
   const db = new DatabaseSync(path.join(dir, 'tidal.db'))
@@ -46,7 +46,7 @@ function rig({ admins = [ADMIN_ID] } = {}) {
 }
 const mode = (file) => (fs.statSync(file).mode & 0o777).toString(8)
 
-test('sets every setting, shares the keys between the two files that need them, keeps every other line, owner and mode', () => {
+test('sets every setting, shares each app key with Tidal only, keeps every other line, owner and mode', () => {
   const r = rig()
   const before = { tidal: r.lines('tidal'), notes: r.lines('notes'), gf: r.lines('gf') }
   const { code, output } = r.run()
@@ -59,17 +59,25 @@ test('sets every setting, shares the keys between the two files that need them, 
   assert.notEqual(r.value('tidal', 'TIDAL_NOTES_KEY'), r.value('tidal', 'TIDAL_FLASHCARDS_KEY'))
   assert.equal(r.value('notes', 'TIDAL_APP_KEY'), r.value('tidal', 'TIDAL_NOTES_KEY'))
   assert.equal(r.value('gf', 'TIDAL_APP_KEY'), r.value('tidal', 'TIDAL_FLASHCARDS_KEY'))
-  assert.match(r.value('notes', 'SUMMARY_KEY'), /^[0-9a-f]{64}$/) // a blank SUMMARY_KEY= line is filled in
-  assert.equal(r.value('gf', 'SUMMARY_KEY'), r.value('notes', 'SUMMARY_KEY'))
   for (const name of ['notes', 'gf']) {
     assert.equal(r.value(name, 'TIDAL_PUBLIC_URL'), 'https://tidal.amondsen.uk')
     assert.equal(r.value(name, 'TIDAL_ADMIN_ACCOUNT_ID'), ADMIN_ID)
   }
 
-  // Every line that was there is still there, in order and unchanged, except SUMMARY_KEY= which was blank. The old sync key stays.
+  // Notes and GetFlashed never depend on each other: no key is in both their files. The only settings the two share are
+  // Tidal's address and the admin's id (and, until --finish, the old sync key), and Notes' file is given nothing for GetFlashed.
+  const settings = (name) => new Map(r.lines(name).filter((l) => /^[A-Z_]+=/.test(l)).map((l) => [l.slice(0, l.indexOf('=')), l.slice(l.indexOf('=') + 1)]))
+  const notesSettings = settings('notes')
+  const shared = [...settings('gf')].filter(([name, v]) => notesSettings.get(name) === v).map(([name]) => name).sort()
+  assert.deepEqual(shared, ['TIDAL_ADMIN_ACCOUNT_ID', 'TIDAL_PUBLIC_URL', 'TIDAL_SYNC_KEY', 'TIDAL_URL'])
+  assert.deepEqual([...notesSettings.keys()].filter((n) => /FLASH|GETFLASHED|SUMMARY/.test(n)), [])
+
+  // Every line that was there is still there, in order and unchanged, except TIDAL_PUBLIC_URL= in Notes' file, which was
+  // blank and is filled in where it was. The old sync key stays.
   for (const name of ['tidal', 'notes', 'gf']) {
     const now = r.lines(name)
-    assert.deepEqual(now.slice(0, before[name].length).filter((l) => !l.startsWith('SUMMARY_KEY=')), before[name].filter((l) => l !== 'SUMMARY_KEY='))
+    const filled = before[name].map((l) => (name === 'notes' && l === 'TIDAL_PUBLIC_URL=' ? 'TIDAL_PUBLIC_URL=https://tidal.amondsen.uk' : l))
+    assert.deepEqual(now.slice(0, before[name].length), filled)
     assert.equal(r.value(name, 'TIDAL_SYNC_KEY'), OLD_SYNC)
   }
   assert.deepEqual([mode(r.files.tidal), mode(r.files.notes), mode(r.files.gf)], ['600', '600', '640'])
@@ -78,8 +86,9 @@ test('sets every setting, shares the keys between the two files that need them, 
 
   // Names only, never a value.
   assert.match(output, /Tidal: TIDAL_NOTES_KEY set/)
-  assert.match(output, /GetFlashed: SUMMARY_KEY set/)
-  for (const secret of [r.value('tidal', 'TIDAL_NOTES_KEY'), r.value('tidal', 'TIDAL_FLASHCARDS_KEY'), r.value('notes', 'SUMMARY_KEY'), OLD_SYNC, ADMIN_ID, 'placeholder-pw', 'placeholder-token']) {
+  assert.match(output, /Notes: TIDAL_PUBLIC_URL set/)
+  assert.equal((output.match(/ set$/gm) ?? []).length, 10)
+  for (const secret of [r.value('tidal', 'TIDAL_NOTES_KEY'), r.value('tidal', 'TIDAL_FLASHCARDS_KEY'), OLD_SYNC, ADMIN_ID, 'placeholder-pw', 'placeholder-token']) {
     assert.ok(!output.includes(secret), 'the output must not hold a value')
   }
 
@@ -102,7 +111,7 @@ test('a second run changes nothing and makes no new backup', () => {
   assert.equal(code, 0, output)
   assert.deepEqual(r.snapshot(), snap)
   assert.deepEqual(r.backups(), backups)
-  assert.equal((output.match(/already set/g) ?? []).length, 12)
+  assert.equal((output.match(/already set/g) ?? []).length, 10)
   assert.ok(!/^(?!.*already).* set$/m.test(output))
 })
 

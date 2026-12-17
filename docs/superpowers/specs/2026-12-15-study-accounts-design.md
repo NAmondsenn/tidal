@@ -20,7 +20,7 @@ Goals:
 - A preview of all three apps beside the live ones on CT 105, from copies of the live data, for him to try. Nothing live changes without his go-ahead.
 
 Non-goals:
-- AI summaries in Notes for anyone but the admin. They keep working for his account exactly as now (his own GetFlashed AI key); other accounts don't see the Summary button **(Claude's call, from his "keep it on my account")**. Why: a summary spends GetFlashed's stored AI key, and letting Notes ask GetFlashed to spend another person's key is a cross-app trust problem that isn't worth solving for a feature he hasn't used.
+- AI summaries in Notes for anyone but the admin. They keep working for his account as now (same prompt, model, limits and stored summaries), made by Notes itself with its own AI key (`ANTHROPIC_API_KEY`, section 15); other accounts don't see the Summary button **(Claude's call, from his "keep it on my account")**. Why: every summary spends his own AI key, and opening that to other accounts isn't worth it for a feature he hasn't used.
 - Notes or GetFlashed working with no server at all (Notes' "local only" mode). Signed out now means the preview.
 - Password reset by email, social features, sharing notes or decks between accounts.
 - A shared sign-in cookie across `*.amondsen.uk`.
@@ -38,6 +38,7 @@ Anti-goals (it fails if any of these happen, even if it works):
 
 - All three run in CT 105 `websites` (pve2): Tidal on 127.0.0.1:8790 (`/opt/tidal`, data `/var/lib/tidal/tidal.db`), Notes on :8787 (`/opt/notes`, data `/var/lib/notes`, its own 4.8 GB disk), GetFlashed on 127.0.0.1:3005 (`/opt/getflashed`, data `/var/lib/getflashed/data.db`). Public at tidal., notes. and flashcards.amondsen.uk through the Cloudflare tunnel. Node 24 at `/opt/node24`.
 - Tidal and Notes servers stay package-free (Node built-ins). GetFlashed stays Express with its current packages; no new packages anywhere unless a plan justifies one.
+- Notes and GetFlashed never depend on each other, in either direction: each depends only on Tidal **(his rule, 17 Dec)**.
 - The servers talk to each other only on 127.0.0.1, never through the tunnel. GetFlashed already refuses `/internal/*` requests that carry `cf-connecting-ip`; Tidal and Notes do the same for their internal routes **(Claude's call)**.
 - No secrets in any repo. New keys go into `/etc/tidal.env`, `/etc/notes.env` and `/opt/getflashed/.env` on CT 105 (and Vaultwarden), written by a script, never printed.
 - CT 109 load rules for every build and test: check `/proc/loadavg` first (wait above 3), `nice -n 19 timeout 600`, Node tests with `--max-old-space-size=768 --test --test-concurrency=1`, one suite at a time, no repeat runs, reviewers read diffs and run nothing.
@@ -63,7 +64,7 @@ Tidal knows exactly two apps, `notes` and `flashcards`, from its environment **(
 - `TIDAL_NOTES_URL`, `TIDAL_FLASHCARDS_URL`: each app's public address. The only place a code is ever sent is `<that address>/auth/callback`; nothing in a request can change where it goes.
 - `TIDAL_NOTES_KEY`, `TIDAL_FLASHCARDS_KEY`: one secret per app, 32+ characters, which the app's server shows on every call to Tidal. Separate keys so that one app's key can't act as the other.
 - `TIDAL_SYNC_KEY` (the shared key today) is kept only for the switch-over: while it is set, the old `/internal/*` contract (acting on the admin) keeps working for the old Notes and GetFlashed, so Tidal can be updated first. Removing it from Tidal's env file turns the old contract off **(Claude's call)**.
-- Notes' summary call to GetFlashed (`/internal/ai/summary`) gets a key of its own, `SUMMARY_KEY`, held by Notes and GetFlashed only, in place of `TIDAL_SYNC_KEY` there. No app ever holds another app's Tidal key **(Claude's call, builder check)**.
+- Notes makes its AI summaries itself, with its own Anthropic API key (`ANTHROPIC_API_KEY` in `/etc/notes.env`, added by Nathaniel after the switch-over), and never calls GetFlashed; GetFlashed never calls Notes. No app ever holds another app's key **(his rule, 17 Dec; section 15)**.
 - The admin's Tidal account id is not a secret; it goes into Notes' and GetFlashed's env files as `TIDAL_ADMIN_ACCOUNT_ID` (written by the key script, which reads it from Tidal), so their first-start migrations and their previews need no call to Tidal **(Claude's call, builder check: GetFlashed's migrations run synchronously at start)**.
 
 ### 5.2 The flow
@@ -119,14 +120,14 @@ Background sync: each app runs its 15-second Tidal round for every account that 
 - A sign-out the person didn't make (a password change, Sign out everywhere, an admin reset, a decline) keeps this device's local database if it holds unsent changes, and says so: "You were signed out. N changes on this device haven't reached the server yet; sign in again as <name> to send them." It is sent on that account's next sign-in on the device. Another account signing in meanwhile gets its own database and never opens it. With nothing unsent, the local database is deleted as on a normal sign-out **(Claude's call, builder check)**.
 - The service worker's navigation fallback lets `/auth/` through as it does `/api/`, so sign-in pages are never answered from the cache (`vite.config.ts`).
 - His devices' existing local copy (the database Notes uses today) is adopted only by the admin account: the first time `nathaniel` signs in on a device that has it, its records and unsent changes move into his account's database, and its sync state stays valid (the server id is kept, section 9), so nothing re-downloads and nothing unsent is lost. Any other account signing in on that device never opens it **(Claude's call)**.
-- The Summary button shows only for the admin; summaries use his GetFlashed AI key exactly as now.
+- The Summary button shows only for the admin. Notes makes summaries itself with its own `ANTHROPIC_API_KEY` (the same prompt, model, limits and stored summary files as before); without the key, summaries are off (`/api/summary` answers 404) and everything else works. The key never reaches the browser or the log.
 
 ### 6.3 GetFlashed
 
 - `users` gains `tidal_account_id` (unique). Sign-in is only through Tidal: the register, password log-in and password-change routes go, with `ALLOW_SIGNUP` and `TIDAL_SYNC_USER`. A GetFlashed user row is made the first time a Tidal account signs in to GetFlashed. Its username is the Tidal username, kept up to date from Tidal.
 - Everything else already belongs to a user and stays as it is: decks, cards, reviews, media, exams, settings, reminders, the encrypted AI key, export and restore.
 - Settings: "Delete my account" becomes "Delete my GetFlashed data" (decks, cards, reviews, exams, settings; asks for the word DELETE); the account itself is Tidal's. When Tidal deletes an account, GetFlashed and Notes delete that account's data only when Tidal says so explicitly (section 6.4), never on an error.
-- `/internal/ai/summary` (for Notes) keeps acting only for the admin's GetFlashed user, now found by `TIDAL_ADMIN_ACCOUNT_ID`, and checks `SUMMARY_KEY` (5.1).
+- GetFlashed has no route for Notes and calls nothing of Notes'. Its saved AI keys serve only its own card generation and explanations, per account, as now.
 - Migration keeps `password_hash` and every other column (new columns only), so the old GetFlashed still runs on the new database if we switch back. New users get a `password_hash` that can never match (not a bcrypt hash), so old GetFlashed can't sign them in.
 - Restoring a backup (which replaces all of the account's decks) asked for the password; it now needs a sign-in through Tidal that began in the last 10 minutes, like Tidal's own recent sign-in rule, and the word RESTORE typed. Otherwise: "Sign in again to restore."
 - Reminder webhooks to private or loopback addresses are allowed for the admin only, even when `ALLOW_PRIVATE_WEBHOOKS` is on (it is off on live as of 15 Dec). Why: the server makes those requests, so any account could otherwise reach the LAN and the apps' own 127.0.0.1 routes.
@@ -187,7 +188,8 @@ All three plans build against exactly this. Names here are final; anything not n
 | Notes, GetFlashed | `TIDAL_PUBLIC_URL` | Tidal's public address, where the browser is sent to sign in |
 | Notes, GetFlashed | `TIDAL_APP_KEY` | that app's key (Tidal's `TIDAL_NOTES_KEY` or `TIDAL_FLASHCARDS_KEY`) |
 | Notes, GetFlashed | `TIDAL_ADMIN_ACCOUNT_ID` | the admin's Tidal account id (a UUID) |
-| Notes, GetFlashed | `SUMMARY_KEY` | 32+ characters, shared by these two only, for `/internal/ai/summary` |
+| Notes | `ANTHROPIC_API_KEY` | Notes' own Anthropic API key, for the admin's AI summaries. Unset: summaries are off, nothing else changes |
+| Notes | `NOTES_SUMMARY_MODEL` | optional, the summary model; default `claude-sonnet-5-5` |
 | Notes | removed: `NOTES_PASSWORD`, `TIDAL_SYNC_KEY` | |
 | GetFlashed | removed: `ALLOW_SIGNUP`, `TIDAL_SYNC_USER`, `TIDAL_SYNC_KEY` | |
 
@@ -213,7 +215,7 @@ Every route: `Authorization: Bearer <app key>`. Refused with 403 when the reques
 - `GET /internal/deleted-accounts` (key only, no grant) → `{ accounts: [{ id, deletedAt }] }`, the last 90 days.
 - Old contract: `Authorization: Bearer <TIDAL_SYNC_KEY>` with no `X-Tidal-Grant` acts on the admin exactly as today, only while `TIDAL_SYNC_KEY` is set.
 - Grants are revoked (reason `revoked`) by: a password change, Sign out everywhere (`POST /api/me/sign-out-everywhere`, which also ends every Tidal session of the account, the current one included), an admin password reset. Reason `declined` by a decline, `deleted` by account deletion (own or admin).
-- Notes to GetFlashed: `POST /internal/ai/summary` with `Authorization: Bearer <SUMMARY_KEY>`, same body as today, acts for the GetFlashed user whose `tidal_account_id` is `TIDAL_ADMIN_ACCOUNT_ID`.
+- Notes and GetFlashed never call each other. Notes' only other outbound call is the Anthropic Messages API (`https://api.anthropic.com/v1/messages`) for the admin's summaries, with its own `ANTHROPIC_API_KEY`.
 
 ### 13.4 What each app's page asks its own server
 
@@ -230,3 +232,10 @@ So, replacing section 7 for Notes and GetFlashed:
 - **Notes, signed out (and waiting):** the real app in demo mode, seeded with the welcome note and its folder (as a new local user saw before). Everything works in the page (typing, toolbar, Draw, pictures, key facts, pages view) but nothing is saved: a throwaway browser database per page load, deleted on the next load and when the page closes; no server data calls. The sidebar's bottom, where "Sign in to sync" is today, holds the Tidal section: "Sign in with Tidal", "Continue with Google" (only when Tidal offers it), "Create a Tidal account", "Notes uses your Tidal account.", and a small "Preview: nothing here is saved." A waiting account sees the waiting card there. None of his data is shown. **(Claude's calls: the exact seed, the wording of the preview line, and where the sign-in message goes.)**
 - **GetFlashed, signed out (and waiting):** the real app in demo mode with sample decks (the app's existing sample deck content) that can be browsed and studied (flip, grade, see the next interval), nothing saved (an in-page stand-in for the API, reset on reload); features that need an account (AI generation, import, settings, reminders, exams) say "Sign in to use this". Sign-in in the header and a card on home with the same three choices and line. **(Claude's calls: which sample decks, which features stay usable in the demo.)**
 - The numbers-only `/api/preview` routes in Notes and GetFlashed go (nothing uses them, and they showed his numbers to anyone). Tidal's stays.
+
+## 15. Change (17 Dec): Notes and GetFlashed never depend on each other
+
+His rule, firm: Notes and GetFlashed have no dependence on each other in either direction; each may depend only on Tidal. Until now Notes' AI summaries were made by GetFlashed with the AI key saved there, through a route and a key shared by the two apps. That link is gone:
+- Notes makes summaries itself (`server/summary-ai.mjs`): the same prompt and note tag, pictures read the same way (PNG and JPEG, at most 20, 5 MB each), the same model (`claude-sonnet-5-5`, or `NOTES_SUMMARY_MODEL`), low effort, 4096 tokens at most, one at a time, 30 an hour, a cut-off or refused summary never kept, and the same routes and stored summary files. Its key is `ANTHROPIC_API_KEY` in `/etc/notes.env`; without it summaries are off and Notes starts and serves as normal.
+- GetFlashed loses the route, the shared key and everything only they used. Its own AI features (generate, explain) with each account's saved key are unchanged.
+- The switch-over no longer makes or writes a key shared by the two apps. Nathaniel adds Notes' `ANTHROPIC_API_KEY` himself after the switch, with the one-shot console script in the switch plan.

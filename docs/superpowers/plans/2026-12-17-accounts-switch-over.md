@@ -21,14 +21,14 @@ Two parts. **Part A** is preparation on CT 109 only: nothing on CT 105 changes. 
 
 ### A2. The key script (`tidal/deploy/accounts-keys.sh`, run on CT 105 as root)
 - Backs up `/etc/tidal.env`, `/etc/notes.env`, `/opt/getflashed/.env` to `/root/backups/env-before-accounts-<stamp>/` (mode 600).
-- Makes `TIDAL_NOTES_KEY`, `TIDAL_FLASHCARDS_KEY` and `SUMMARY_KEY` with `openssl rand -hex 32` only if not already set; reads the admin's account id from `tidal.db` (`/opt/node24/bin/node`, read-only).
-- Writes: Tidal `TIDAL_NOTES_URL=https://notes.amondsen.uk`, `TIDAL_FLASHCARDS_URL=https://flashcards.amondsen.uk`, both keys. Notes `TIDAL_PUBLIC_URL`, `TIDAL_APP_KEY`, `TIDAL_ADMIN_ACCOUNT_ID`, `SUMMARY_KEY`. GetFlashed the same with its key. Keeps `TIDAL_SYNC_KEY` and every other line. Each file keeps its owner and mode.
+- Makes `TIDAL_NOTES_KEY` and `TIDAL_FLASHCARDS_KEY` with `openssl rand -hex 32` only if not already set; reads the admin's account id from `tidal.db` (`/opt/node24/bin/node`, read-only).
+- Writes: Tidal `TIDAL_NOTES_URL=https://notes.amondsen.uk`, `TIDAL_FLASHCARDS_URL=https://flashcards.amondsen.uk`, both keys. Notes `TIDAL_PUBLIC_URL`, `TIDAL_APP_KEY`, `TIDAL_ADMIN_ACCOUNT_ID`. GetFlashed the same with its key. Notes and GetFlashed share no key: each app's key is between it and Tidal only (spec section 3: they never depend on each other). Notes' own AI key is not made here: he adds it after the switch (B11). Keeps `TIDAL_SYNC_KEY` and every other line. Each file keeps its owner and mode.
 - Prints variable names and "set" or "already set", never a value. Running it twice changes nothing.
 - A second mode, `--finish`, removes `TIDAL_SYNC_KEY` from all three and `NOTES_PASSWORD` from Notes' (step B7).
 - Tested on CT 109 against copies of the three files made with placeholder values.
 
 ### A3. Notes' unit as a drop-in
-`/etc/systemd/system/notes.service.d/accounts.conf`: `ExecStart=` then `ExecStart=/opt/node24/bin/node /opt/notes/server/server.mjs`, and `RestartPreventExitStatus=78`. A drop-in, so the way back is deleting one file and `daemon-reload`.
+`/etc/systemd/system/notes.service.d/accounts.conf`: `ExecStart=` then `ExecStart=/opt/node24/bin/node --expose-gc /opt/notes/server/server.mjs` (`--expose-gc` so Notes hands memory back straight after each AI summary, which it now makes itself), and `RestartPreventExitStatus=78`. A drop-in, so the way back is deleting one file and `daemon-reload`.
 
 ### A4. One runbook page for the way back
 Fix GetFlashed's README way-back commands (full Node path, live data path, `systemctl stop`/`start`, `runuser -u getflashed`, `TIDAL_SYNC_KEY` back) and write the three apps' way back into this plan's section B9 with exact commands.
@@ -49,13 +49,12 @@ Do it when no Tidal timer is running and he isn't mid-note. About 30 minutes. Th
 - **B0. Backups.** PBS backup of CT 105 (wait for "OK"). Then copies: `/var/lib/tidal`, `/var/lib/getflashed/data.db` (sqlite backup), `/var/lib/notes` (tar, without `lost+found`) to `/root/backups/before-accounts-<stamp>/`.
 - **B1. Keys.** The script is not on CT 105 yet (B2's deploy is what ships `deploy/` there), so feed it over ssh from CT 109, from the tidal checkout (`~/work/accounts/tidal`, or `~/work/tidal` once merged): `ssh websites 'bash -s' < deploy/accounts-keys.sh`. It never uses its own path (only `$0` in its usage message), reads nothing from stdin, and needs only bash, openssl, mktemp and `/opt/node24/bin/node`, all there (checked read-only; `bash -n -s` on CT 105 accepts the script). Check: names reported set; the three services still answer (nothing restarted yet). Step B7 is the same way with the flag: `ssh websites 'bash -s -- --finish' < deploy/accounts-keys.sh`.
 - **B2. Tidal.** `deploy.sh tidal`, restart. Check: `/api/preview` 200; schema v2; old Notes and GetFlashed still sync (old key kept); his sign-in works; journal clean.
-- **B3. Notes.** Stop `notes`. `deploy.sh notes` (removes `notes-set-password`), install the drop-in, `daemon-reload`, start. Check: log line "Copied the old notes into the admin's account: 45 records, 102 pictures"; `accounts/<his id>/` fingerprint equals the originals; front page shows the demo.
+- **B3. Notes.** Stop `notes`. `deploy.sh notes` (removes `notes-set-password`), install the drop-in, `daemon-reload`, start. Check: log line "Copied the old notes into the admin's account: 45 records, 102 pictures"; `accounts/<his id>/` fingerprint equals the originals; front page shows the demo. Summaries are off until B11 (the Summary panel says "Summaries aren't set up on this server."); everything else works.
 - **B4. GetFlashed.** `deploy.sh getflashed` (runs `npm ci` if the lock file changed; removes the two old files), restart. Check: log "Upgrading the database"; schema v10; his row linked; deck, card, review and exam counts as before.
 - **B5. His sign-ins.** He opens Notes on each device and signs in with Tidal (his old page may ask for the old password once: press "Not now", the page updates itself). Then GetFlashed. Check: his notes all there without a re-download; GetFlashed decks there; Tidal timer reachable from both; folders and decks still match Tidal's subjects.
 - **B6. Google (optional now).** "Continue with Google" from Notes and from GetFlashed, end to end.
 - **B7. Finish.** `ssh websites 'bash -s -- --finish' < deploy/accounts-keys.sh` (from the tidal checkout, as in B1), then restart all three. Check: sync still works (now on grants only); journal clean.
 - **B8. Tidy.** Stop and remove the preview units on CT 109; keep `/root/backups/before-accounts-*` for 30 days.
-
 ### B9. The way back (per app, any time)
 Each app goes back on its own, as root on CT 105, and nothing here touches the other two apps' data. Each block below is complete in itself: paste the whole block, heredoc included (from the raw file, take off the two spaces the list indents it by, so that the closing `EOF` starts its line). It runs under `bash -euo pipefail`, and before it stops or changes anything it finds its backups and checks they are real folders with the right contents. If one is missing or empty it stops with an error and has touched nothing. If a step after the service was stopped fails (for example a line missing from an env backup), the service stays stopped: read the error, fix it, and run the remaining lines by hand, then start the service.
 
@@ -99,7 +98,7 @@ Which backups it picks: the env files come from the **oldest** `/root/backups/en
   systemctl start notes; sleep 3; systemctl is-active notes; journalctl -u notes -n 15 --no-pager
   EOF
   ```
-  His edits since the switch are copied back over the originals first, so his devices carry on (same server id). `cp -a` merges and does not mirror: a note he deleted after the switch can reappear on the way back, because the old copy of its file is still in the originals. Other accounts' notes stay in `/var/lib/notes/accounts/` untouched and unseen by the old version. The copy has to come before the start, never after.
+  His edits since the switch are copied back over the originals first, so his devices carry on (same server id). `cp -a` merges and does not mirror: a note he deleted after the switch can reappear on the way back, because the old copy of its file is still in the originals. Other accounts' notes stay in `/var/lib/notes/accounts/` untouched and unseen by the old version. The copy has to come before the start, never after. The old Notes made its summaries through the old GetFlashed, so with Notes back and GetFlashed still on the new version its summaries stay off until GetFlashed goes back too; an `ANTHROPIC_API_KEY` line in `/etc/notes.env` (B11) is ignored by the old version and can stay.
 - **GetFlashed:**
   ```bash
   bash -euo pipefail <<'EOF'
@@ -134,6 +133,26 @@ Which backups it picks: the env files come from the **oldest** `/root/backups/en
 
 ### B10. Numbers to check
 Tidal: his total hours and session count unchanged. Notes: 45 records, 102 pictures, fingerprint equal. GetFlashed: 5 decks, 29 cards, review rows equal, 9 exams, AI key present. (Re-read the live figures at B0: they may have grown since 15 Dec.)
+
+### B11. Notes' AI key (his step, any time after B3)
+Notes makes summaries itself with its own Anthropic API key. He makes a key in the Anthropic console (a key for Notes alone, so it can be ended on its own), then pastes this one-shot block into a root shell on CT 105 (the Proxmox console, or `ssh -t websites`) and pastes the key when asked. The key is read without echo, so it is never on screen, in the shell history or in a command line; it goes into `/etc/notes.env` (replacing an older `ANTHROPIC_API_KEY` line, keeping every other line, the owner and the mode) after a backup of the file, and the block prints only `set` and restarts Notes:
+```bash
+bash -euo pipefail <<'EOF'
+f=/etc/notes.env
+[ -f "$f" ] || { echo "Stopped, nothing changed: $f is not there"; exit 1; }
+IFS= read -rsp 'Anthropic API key for Notes (not shown): ' key < /dev/tty; echo
+[[ "$key" =~ ^[A-Za-z0-9_-]{20,}$ ]] || { echo "Stopped, nothing changed: that does not look like an API key"; exit 1; }
+install -d -m 700 /root/backups
+cp -p "$f" "/root/backups/notes.env.before-ai-key-$(date +%Y%m%d-%H%M%S)"
+tmp=$(mktemp "$f.new.XXXXXX")
+chown --reference="$f" "$tmp"; chmod --reference="$f" "$tmp"
+{ grep -v '^ANTHROPIC_API_KEY=' "$f" || true; printf 'ANTHROPIC_API_KEY=%s\n' "$key"; } > "$tmp"
+mv -f "$tmp" "$f"; unset key
+echo set
+systemctl restart notes; sleep 3; systemctl is-active notes
+EOF
+```
+Check: `journalctl -u notes -n 15 --no-pager` is clean and shows no key; in Notes, Summary on a note makes a summary. To take the key away again: delete the `ANTHROPIC_API_KEY=` line from `/etc/notes.env` and `systemctl restart notes` (summaries go off, nothing else changes), and end the key in the Anthropic console.
 
 ## Hardware note
 CT 105 has 512 MB. The new versions use about the same memory as the old ones, so no change is needed for the switch; the 30 to 90 MB per app headroom is thin, and 1 GB would give room for the previews or a second account's heavy use.

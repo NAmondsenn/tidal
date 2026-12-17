@@ -149,6 +149,98 @@ sprite('candycastle', (c, x, y) => {
   c.circ(x, y - 1, 3, '#a0522d')
 })
 
+// A little heap of shiny jelly beans in every colour.
+sprite('jellybeans', (c, x, y) => {
+  c.shadow(x + 1, y + 1, 7, 2)
+  const beans = [
+    [-1.5, -3, '#b07cf5', 25], [3, -3.2, '#ff8a4f', -30], [-4, 0, '#ff5fa2', -20], [1, 0.4, '#8ef0a0', 15], [5, -0.4, '#ffe066', -10],
+    [0.6, -5.6, '#7ad7ff', 5],
+  ] as const
+  for (const [dx, dy, col, a] of beans) {
+    const bx = x + dx
+    const by = y + dy
+    c.ell(bx, by, 2.5, 1.5, col, ` transform="rotate(${a} ${f1(bx)} ${f1(by)})"`)
+    c.ell(bx - 0.6, by - 0.6, 1, 0.45, '#ffffff', ` opacity="0.7" transform="rotate(${a} ${f1(bx)} ${f1(by)})"`)
+  }
+})
+
+// A short fence of striped candy sticks joined by two pink icing rails.
+sprite('candyfence', (c, x, y) => {
+  c.shadow(x + 2, y + 1, 11, 1.8, 0.16)
+  for (const dx of [-9, 0, 9]) {
+    const d = `M${f1(x + dx)} ${f1(y)} V${f1(y - 11)}`
+    c.path(d, { stroke: '#ffffff', sw: 2.4 })
+    c.path(d, { stroke: '#e5243b', sw: 2.4, extra: ' stroke-dasharray="1.8 1.8"' })
+    c.circ(x + dx, y - 11.6, 1.5, '#ffffff')
+  }
+  for (const dy of [-3.5, -8]) {
+    c.line(x - 10, y + dy, x + 10, y + dy, '#ff8fc0', 1.6)
+    c.line(x - 10, y + dy - 0.5, x + 10, y + dy - 0.5, '#ffd1e6', 0.5)
+  }
+})
+
+// A bar of chocolate half out of its red wrapper, its squares showing, lying on the ground.
+sprite('chocbar', (c, x, y) => {
+  c.shadow(x + 2, y + 1.5, 12, 2.6)
+  c.box(x, y - 7, 10, 3, ['#8a5030', '#5e331d', '#4a2716'], 4)
+  for (const dx of [-5, 0, 5]) c.line(x + dx, y - 11, x + dx, y - 3, '#6a3a20', 0.7)
+  c.line(x - 10, y - 7, x + 10, y - 7, '#6a3a20', 0.7)
+  for (const [dx, dy] of [[-7.5, -9], [-2.5, -9], [-7.5, -5], [-2.5, -5]] as const) c.rect(x + dx - 1.6, y + dy - 0.8, 3.2, 0.8, '#a8683f')
+  c.rect(x + 2, y - 11.6, 9, 9, '#e5243b')
+  c.rect(x + 2, y - 2.6, 9, 3.2, '#b81d30')
+  c.rect(x + 1.2, y - 11.6, 1.2, 12.2, '#ffd84f')
+  c.ell(x + 6.6, y - 7.2, 2.6, 1.8, '#ffffff', ' opacity="0.85"')
+  c.ell(x + 6.6, y - 7.2, 1.2, 0.8, '#e5243b')
+})
+
+// A stack of three macarons, pink, mint and lilac, with a lemon one lying beside it.
+sprite('macarons', (c, x, y) => {
+  c.shadow(x + 3, y + 1, 8, 2.2)
+  const macaron = (mx: number, my: number, col: string) => {
+    c.ell(mx, my - 1.3, 4.4, 1.8, shade(col, -0.15))
+    c.rect(mx - 4, my - 2.8, 8, 1.2, '#fff4e0')
+    c.ell(mx, my - 3.6, 4.4, 1.9, col)
+    c.ell(mx - 1.6, my - 4.1, 1.4, 0.5, '#ffffff', ' opacity="0.55"')
+  }
+  macaron(x - 1.5, y, '#ff9ec8')
+  macaron(x - 1.5, y - 4.4, '#9ff0c8')
+  macaron(x - 1.5, y - 8.8, '#c9a6ff')
+  macaron(x + 6, y + 1.2, '#ffe680')
+})
+
+// Marshmallows bobbing in the chocolate river, white and pink.
+sprite('marshmallows', (c, x, y) => {
+  for (const [dx, dy, top, side] of [[3, -1, '#ffe0ec', '#ffb3d1'], [-3.5, 0, '#ffffff', '#ece1e6'], [0.5, 2, '#ffffff', '#f3e8ec']] as const) {
+    c.ell(x + dx, y + dy + 0.4, 4, 1.5, '#4a2716', ' opacity="0.45"')
+    c.cylinder(x + dx, y + dy, 2.6, 2.8, top, side)
+  }
+})
+
+// A gumball machine: a glass globe full of gumballs on a red stand.
+sprite('gumball', (c, x, y) => {
+  c.shadow(x + 3, y + 1, 6, 2)
+  c.poly([[x - 4, y], [x + 4, y], [x + 3, y - 9], [x - 3, y - 9]], '#e5243b')
+  c.poly([[x + 1.2, y], [x + 4, y], [x + 3, y - 9], [x + 1.2, y - 9]], '#b81d30')
+  c.rect(x - 1.8, y - 6.4, 3.2, 2.8, '#d5dae2')
+  c.rect(x - 0.6, y - 5.6, 1, 1.2, '#5a6068')
+  c.rect(x - 4.2, y - 11, 8.4, 2, '#b81d30')
+  const cy = y - 17
+  c.circ(x, cy, 6.6, '#eaf7ff', ' opacity="0.6"')
+  const r = rng(x, y, 7)
+  const balls = ['#ff5fa2', '#7ad7ff', '#ffe066', '#8ef0a0', '#b07cf5', '#ff8a4f']
+  for (let gy = 4; gy >= -4; gy -= 2.4) {
+    for (let gx = -5; gx <= 5; gx += 2.5) {
+      const ox = gx + (Math.round(gy / 2.4) % 2 ? 1.2 : 0)
+      if (Math.hypot(ox, gy) > 5.1) continue
+      c.circ(x + ox, cy + gy, 1.25, r.choice(balls))
+    }
+  }
+  c.path(`M${f1(x - 6.6)} ${f1(cy)} a6.6 6.6 0 1 1 13.2 0 a6.6 6.6 0 1 1 -13.2 0`, { stroke: '#ffffff', sw: 0.7, extra: ' opacity="0.7"' })
+  c.ell(x - 2.8, cy - 2.8, 1.4, 2.4, '#ffffff', ` opacity="0.75" transform="rotate(35 ${f1(x - 2.8)} ${f1(cy - 2.8)})"`)
+  c.rect(x - 2.6, cy - 7.8, 5.2, 1.6, '#e5243b')
+  c.circ(x, cy - 8.4, 1.3, '#e5243b')
+})
+
 // ----- Volcano Isle (Jungle Falls uses the steam too) -----
 
 sprite('lavaglow', (c, x, y, o) => {

@@ -178,7 +178,7 @@ describe('every upgrade shows', () => {
     expect(isles.every((o) => o[3]?.air)).toBe(true)
     expect(drawn(DESIGNS[7], { progress: 0.02, extras: [isles] }).length).toBeGreaterThan(drawn(DESIGNS[7], { progress: 0.02 }).length)
   })
-  // Tasks 3 to 7 fill the islands' build lists, one test each; Task 7 turns the check on for all ten.
+  // Each island's build list, one test each (Tasks 3 to 7), then the exact counts of all ten together.
   it('Sandbar has a step for each of its 60 upgrades, and each draws something new', () => {
     const d = DESIGNS.find((x) => x.id === 'sandbar')!
     keepsTheRules(d)
@@ -223,5 +223,16 @@ describe('every upgrade shows', () => {
     const d = DESIGNS.find((x) => x.id === 'shadow')!
     keepsTheRules(d)
     everyUpgradeShows(d)
+  })
+  it('the Grand Isle has a step for each of its 40 upgrades (its fill), and each draws something new', () => {
+    const d = DESIGNS.find((x) => x.id === 'grand')!
+    keepsTheRules(d)
+    everyUpgradeShows(d)
+  })
+  it('every island has exactly its upgrades in steps', () => {
+    for (const d of DESIGNS) {
+      expect(stepsTotal(d), d.id).toBe(UPGRADES_BY_ISLAND[d.id])
+      expect(buildList(d), d.id).toHaveLength(UPGRADES_BY_ISLAND[d.id])
+    }
   })
 })

@@ -181,5 +181,10 @@ describe('every upgrade shows', () => {
     keepsTheRules(d)
     everyUpgradeShows(d)
   })
+  it('Jungle Falls has a step for each of its 40 upgrades, and each draws something new', () => {
+    const d = DESIGNS.find((x) => x.id === 'jungle')!
+    keepsTheRules(d)
+    everyUpgradeShows(d)
+  })
   it.todo('Frost Isle draws something new at every one of its upgrades')
 })

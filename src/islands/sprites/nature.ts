@@ -222,6 +222,73 @@ sprite('buoy', (c, x, y) => {
   c.circ(x, y - 11.6, 1.4, '#ffd84f')
 })
 
+// A toucan perched on a mossy stump: black, a white throat and a big orange beak.
+sprite('toucan', (c, x, y) => {
+  c.shadow(x + 2, y + 1, 5, 2)
+  c.rect(x - 2.6, y - 7, 5.2, 7, '#8a5c36')
+  c.rect(x + 0.9, y - 7, 1.7, 7, '#6e4524')
+  c.ell(x, y - 7, 2.6, 1, '#c49a62')
+  c.ell(x - 1.4, y - 6.6, 1.5, 0.7, '#4fb767')
+  c.poly([[x - 1.6, y - 8.5], [x - 3.6, y - 5.8], [x - 0.4, y - 8]], '#1d1d1f')
+  c.ell(x, y - 11, 2.6, 3.8, '#1d1d1f')
+  c.ell(x + 0.9, y - 12.2, 1.4, 1.7, '#ffffff')
+  c.circ(x + 0.4, y - 15, 2.1, '#1d1d1f')
+  c.path(`M${f1(x + 2)} ${f1(y - 16)} Q${f1(x + 7.5)} ${f1(y - 16.2)} ${f1(x + 7.4)} ${f1(y - 14)} Q${f1(x + 4.5)} ${f1(y - 13.4)} ${f1(x + 2)} ${f1(y - 14)} Z`, '#ff8a1f')
+  c.line(x + 2.4, y - 15.2, x + 6.6, y - 15.4, '#ffd84f', 0.6)
+  c.circ(x + 1, y - 15.5, 0.55, '#ffffff')
+})
+
+// Lily pads on still water, one with a pink flower.
+sprite('lilypad', (c, x, y) => {
+  for (const [dx, dy, r] of [[-4, 0.5, 3.4], [3.6, -1, 2.8], [0.6, 2.2, 2.2]]) {
+    c.ell(x + dx, y + dy, r, r * 0.55, '#3fa95a')
+    c.poly([[x + dx, y + dy], [x + dx + r, y + dy - r * 0.25], [x + dx + r, y + dy + r * 0.2]], '#4fc3ec')
+  }
+  c.circ(x - 4.6, y - 0.4, 1.5, '#ff6bd5')
+  c.circ(x - 4.6, y - 0.6, 0.6, '#ffd84f')
+})
+
+// Stepping stones across a river: four flat grey stones, a ripple round each.
+sprite('stones', (c, x, y) => {
+  for (const [dx, dy] of [[-11, 1], [-4, -1], [3.5, 1.2], [10.5, -0.6]]) {
+    c.ell(x + dx, y + dy + 1, 4, 1.6, '#ffffff', ' opacity="0.35"')
+    c.ell(x + dx, y + dy, 3.2, 1.8, '#9a9aa2')
+    c.ell(x + dx - 0.6, y + dy - 0.5, 2, 0.9, '#b9b9c0')
+  }
+})
+
+// A banana plant: broad drooping leaves on a short stem, a yellow bunch hanging under them.
+sprite('banana', (c, x, y) => {
+  c.shadow(x + 3, y + 1, 8, 3)
+  c.rect(x - 1.4, y - 10, 2.8, 10, '#5c8f3a')
+  const leaves: [number, string][] = [[200, '#2f8a47'], [340, '#2f8a47'], [235, '#4fb767'], [305, '#4fb767'], [270, '#3fa95a']]
+  for (const [a, col] of leaves) c.leaf(x, y - 10, a, 12, 3.4, col, 0.25)
+  for (let k = 0; k < 3; k++) c.ell(x + 2.4, y - 8 + k * 1.4, 1.7, 0.8, '#ffd84f')
+})
+
+// A dugout canoe pulled up on the sand, a paddle lying across it.
+sprite('canoe', (c, x, y) => {
+  c.shadow(x + 1, y + 1.5, 12, 2.6)
+  c.path(`M${f1(x - 12)} ${f1(y - 2)} Q${f1(x)} ${f1(y - 4.5)} ${f1(x + 12)} ${f1(y - 2)} Q${f1(x)} ${f1(y + 0.5)} ${f1(x - 12)} ${f1(y - 2)} Z`, '#5e3f22')
+  c.path(`M${f1(x - 12)} ${f1(y - 2)} Q${f1(x)} ${f1(y + 0.5)} ${f1(x + 12)} ${f1(y - 2)} Q${f1(x)} ${f1(y + 5.5)} ${f1(x - 12)} ${f1(y - 2)} Z`, '#8a5c36')
+  c.path(`M${f1(x - 9)} ${f1(y - 0.6)} Q${f1(x)} ${f1(y + 1.4)} ${f1(x + 9)} ${f1(y - 0.6)}`, { stroke: '#b0814c', sw: 0.8 })
+  c.line(x - 7, y - 4, x + 5, y + 1, '#c49a62', 1.1)
+  c.ell(x + 6.6, y + 1.7, 2.2, 1, '#c49a62')
+})
+
+// Two parrots flying over the trees, one red and one blue, wings up.
+sprite('parrots', (c, x, y) => {
+  const birds: [number, number, string, number][] = [[-6, -40, '#ff4f4f', 1], [8, -46, '#2f9fe0', 0.85]]
+  for (const [dx, dy, col, s] of birds) {
+    const bx = x + dx
+    const by = y + dy
+    c.poly([[bx - 2.4 * s, by], [bx - 7 * s, by + 2 * s], [bx - 6 * s, by - 0.2 * s]], shade(col, -0.25))
+    c.ell(bx, by, 3 * s, 1.4 * s, col)
+    c.poly([[bx - 1 * s, by], [bx - 4 * s, by - 4.5 * s], [bx + 1.5 * s, by - 0.5 * s]], shade(col, -0.15))
+    c.poly([[bx + 2.8 * s, by - 0.7 * s], [bx + 4.8 * s, by], [bx + 2.8 * s, by + 0.7 * s]], '#ffd84f')
+  }
+})
+
 sprite('gulls', (c, x, y) => {
   for (const [dx, dy, s] of [[-8, -34, 1], [4, -40, 0.8], [12, -30, 0.7]]) {
     c.path(`M${f1(x + dx - 4 * s)} ${f1(y + dy)} q${f1(2 * s)} ${f1(-2.5 * s)} ${f1(4 * s)} 0 q${f1(2 * s)} ${f1(-2.5 * s)} ${f1(4 * s)} 0`, {

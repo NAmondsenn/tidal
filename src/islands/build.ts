@@ -36,7 +36,7 @@ export interface Step {
  * not go to the sprite as a drawing option (drawing strips it, as it does z, dx and dy).
  */
 export const GROWTH: Record<string, { stages: 2 | 3; how: Growth; height?: number; half?: number }> = {}
-const grow2 = 'palm palml tree jtree jtree2 pine snowpine bush fern reeds mush_big mush_purple crystals crystals_c deadtree cotton cotton_b lollipop lollipop_b lollipop_y snowman topiary icecrystal'
+const grow2 = 'palm palml tree jtree jtree2 pine snowpine bush fern reeds mush_big mush_purple crystals crystals_c deadtree cotton cotton_b lollipop lollipop_b lollipop_y snowman topiary icecrystal banana'
 for (const name of grow2.split(' ')) GROWTH[name] = { stages: 2, how: 'grow' }
 const build3: Record<string, number> = {
   cabin: 28, igloo: 21, hut: 20, sandcastle: 22, pyramid: 40, pyramid_s: 21, sphinx: 16, candycastle: 59, gingerbread: 31,

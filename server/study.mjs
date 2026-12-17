@@ -29,7 +29,10 @@ import { journeyOf } from './journey.mjs'
  * @property {number | null} journeySeenAt when the account last saw its island journey, or null
  */
 
-const APPS = ['notes', 'flashcards']
+// The apps whose notebooks or decks go with the subjects (links, removing and ignored in State). Blank has none: it reads the subjects.
+const LINK_APPS = ['notes', 'flashcards']
+// The apps that run the timer through /internal/timer. A timer one of them started pauses when idle (canIdlePause).
+const TIMER_APPS = ['notes', 'flashcards', 'blank']
 const COLORS = ['#007aff', '#30b0c7', '#34c759', '#ffcc00', '#ff9500', '#ff3b30', '#ff2d55', '#af52de', '#5856d6', '#00c7be', '#a2845e', '#8e8e93']
 const MIN_SESSION_MS = 10_000
 const MAX_NAME = 80
@@ -54,7 +57,7 @@ const CHECK_SAVE_MS = 60_000
 const idleTimer = () => ({
   active: false, paused: false, subjectId: null, startedAt: null, runningSince: null, accumulated: 0,
   source: null, detail: null,
-  // When someone last typed, clicked or scrolled in Tidal, Notes or GetFlashed; `idle` marks a pause made for them.
+  // When someone last typed, clicked or scrolled in Tidal, Notes, GetFlashed or Blank; `idle` marks a pause made for them.
   lastActivity: null, idle: false,
   // The checked point: how much of the timer's time (ms, as elapsedMs counts it) the person has shown they were there for, by
   // activity or by answering "Still studying?". Time counts towards islands up to this plus the check interval.
@@ -116,7 +119,7 @@ export function normaliseState(saved, now) {
   // The check interval has no Off now it guards island time, and stops at 4 hours.
   s.settings.longSessionHours = longSessionHoursOf(s.settings)
   s.exams ??= []
-  for (const app of APPS) {
+  for (const app of LINK_APPS) {
     s.links[app] ??= {}
     s.removing[app] ??= []
     s.ignored[app] ??= []
@@ -539,7 +542,7 @@ export function clearSessions(s) {
  * Starts, pauses, resumes or stops the timer, or confirms it (the answer to "Still studying?": the checked point moves up to
  * now). Pausing and resuming keep the checked point. Stopping saves the session with countedMax, the time it counted up to:
  * its checked point plus the check interval, and never more than its length.
- * `source` is the app that started the session ('notes', 'flashcards'; null for Tidal), `detail` what was open there.
+ * `source` is the app that started the session ('notes', 'flashcards', 'blank'; null for Tidal), `detail` what was open there.
  */
 export function timerAction(s, action, subjectId, { source = null, detail = null } = {}, now) {
   // A missing time (as when the options are left out and the time takes their place) would start a session at no time at
@@ -607,8 +610,8 @@ export function publicState(s, now, journeyOptions = {}) {
 /* ---------- Pausing when idle ---------- */
 
 /*
- * A session started in Notes or GetFlashed pauses once nobody has typed, clicked or
- * scrolled in any of the three apps for settings.autoPauseMins. It pauses as of the last
+ * A session started in Notes, GetFlashed or Blank pauses once nobody has typed, clicked or
+ * scrolled in any of the four apps for settings.autoPauseMins. It pauses as of the last
  * activity, so the idle minutes aren't counted, and carries on by itself at the next
  * activity. Sessions started in Tidal never pause on their own (study away from the screen).
  */
@@ -640,13 +643,13 @@ export function noteActivity(s, now) {
 }
 
 /**
- * Whether the state has a timer that pauseIfIdle could pause: one that is running, was started from Notes or GetFlashed, and
- * has pausing when idle switched on. Anything else is skipped, and so is a state that has no timer or no settings, which
+ * Whether the state has a timer that pauseIfIdle could pause: one that is running, was started from Notes, GetFlashed or Blank,
+ * and has pausing when idle switched on. Anything else is skipped, and so is a state that has no timer or no settings, which
  * is not an error here: a state is used as it was saved.
  */
 export function canIdlePause(s) {
   const t = s?.timer
-  return Boolean(t?.active && !t.paused && s.settings?.autoPauseMins && APPS.includes(t.source))
+  return Boolean(t?.active && !t.paused && s.settings?.autoPauseMins && TIMER_APPS.includes(t.source))
 }
 
 /** Pauses the timer if it has been idle for long enough. Returns true when it did, so the state needs saving. */
@@ -660,7 +663,7 @@ export function pauseIfIdle(s, now) {
   return true
 }
 
-/* ---------- Timer for Notes and GetFlashed ---------- */
+/* ---------- Timer for Notes, GetFlashed and Blank, and what Blank reads ---------- */
 
 const cleanDetail = (d) => (typeof d === 'string' ? d.replace(/\s+/g, ' ').trim().slice(0, 120) || null : null)
 
@@ -675,12 +678,16 @@ function subjectForItem(s, app, itemId) {
 }
 
 /**
- * The timer as another app sees it: subjects carry that app's own ids (notebook or deck).
+ * The timer as another app sees it: Notes' and GetFlashed's subjects carry that app's own ids (notebook or deck). Blank has
+ * none, so its subjects are only { id, name, color }, and it is told nothing of the others' links.
  * `publicUrl` and `flashcardsUrl` are the addresses of Tidal and of GetFlashed, blank when not set.
  */
 export function appTimerState(s, app, { publicUrl, flashcardsUrl }, now) {
   const t = s.timer
+  const hasItems = LINK_APPS.includes(app)
   const itemOf = (subjectId) => s.links[app]?.[subjectId] ?? null
+  // A subject as the app sees it.
+  const listed = (each) => ({ id: each.id, name: each.name, color: each.color, ...(hasItems && { itemId: itemOf(each.id) }) })
   const subject = t.active ? findSubject(s, t.subjectId) : null
   const named = (subjectId) => {
     const found = findSubject(s, subjectId)
@@ -694,13 +701,13 @@ export function appTimerState(s, app, { publicUrl, flashcardsUrl }, now) {
       elapsedMs: elapsedMs(t, now),
       source: t.source ?? null,
       detail: t.detail ?? null,
-      subject: subject ? { id: subject.id, name: subject.name, color: subject.color, itemId: itemOf(subject.id) } : null,
+      subject: subject ? listed(subject) : null,
     },
     goalSecs: s.settings.dailyGoalMins * 60,
     prompt: { enabled: s.settings.promptEnabled, afterMins: s.settings.promptAfterMins, snoozedUntil: s.promptSnoozedUntil },
     // Notes shows a Flashcards row per subject, so it also needs the deck behind each one.
     subjects: activeSubjects(s).map((each) => ({
-      id: each.id, name: each.name, color: each.color, itemId: itemOf(each.id),
+      ...listed(each),
       ...(app === 'notes' && { deckId: s.links.flashcards?.[each.id] ?? null }),
     })),
     // As they always were: what Tidal keeps about a session's length (changed by hand, or counted) is its own.
@@ -711,15 +718,16 @@ export function appTimerState(s, app, { publicUrl, flashcardsUrl }, now) {
 }
 
 /**
- * Starting from another app picks the subject linked to that app's notebook or deck.
- * The same subject carries on (resuming if paused); a different one ends the running
- * session first, so switching subjects never loses time.
+ * Starting from another app picks the subject. Notes and GetFlashed name it by the notebook or deck linked to it (`itemId`);
+ * Blank has none, so it names it by Tidal's own id (`subjectId`), which must be one of this account's subjects that is not
+ * deleted. Anything else is refused, and nothing changes. The same subject carries on (resuming if paused); a different one
+ * ends the running session first, so switching subjects never loses time.
  */
 export function appTimerAction(s, app, body, now) {
   const t = s.timer
   const action = body.action
   if (action === 'start') {
-    const subject = subjectForItem(s, app, body.itemId)
+    const subject = LINK_APPS.includes(app) ? subjectForItem(s, app, body.itemId) : liveSubject(s, body.subjectId)
     if (!subject) fail(404, 'That isn’t a subject in Tidal yet. Try again in a few seconds.')
     if (t.active && t.subjectId === subject.id) {
       if (t.paused) timerAction(s, 'resume', null, {}, now)
@@ -734,6 +742,21 @@ export function appTimerAction(s, app, body, now) {
     s.promptSnoozedUntil = now + PROMPT_SNOOZE_MS
   } else {
     fail(400, 'Unknown timer action.')
+  }
+}
+
+/**
+ * What Blank reads of an account: its subjects and its exams and coursework, the ones that are not deleted. Blank has no
+ * notebooks or decks, so a subject is only its Tidal id, name and colour, and an exam leaves out what only Tidal keeps (when it
+ * was made and last changed). An exam on a subject that has since been deleted is on none, as the page shows it. `at` is as Tidal
+ * stores it, in milliseconds since 1970.
+ */
+export function blankStudy(s) {
+  return {
+    subjects: activeSubjects(s).map(({ id, name, color }) => ({ id, name, color })),
+    exams: s.exams.filter((e) => !e.deletedAt).map(({ id, kind, name, subjectId, at, location, notes, durationMin }) => ({
+      id, kind, name, subjectId: liveSubject(s, subjectId)?.id ?? null, at, location, notes, durationMin,
+    })),
   }
 }
 

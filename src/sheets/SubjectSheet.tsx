@@ -133,7 +133,7 @@ export function SubjectSheet({ subjectId, onClose }: { subjectId?: string; onClo
       {asking && subject && (
         <Alert
           title={`Delete “${subject.name}”?`}
-          message="It’s removed from Notes and GetFlashed too. Its notes go to the Trash in Notes, and a flashcard deck that still has cards is kept. Past sessions stay in your stats."
+          message="It’s removed from Notes, GetFlashed and Blank too. Its notes go to the Trash in Notes, a flashcard deck that still has cards is kept, and Blank keeps the stars it has. Past sessions stay in your stats."
           confirmLabel="Delete"
           danger
           onCancel={() => setAsking(false)}

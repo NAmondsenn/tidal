@@ -4,6 +4,7 @@ import { PageHead } from '../components/PageHead'
 import { Sheet } from '../components/Sheet'
 import { Stepper } from '../components/Stepper'
 import { SOMETHING_WRONG, api } from '../lib/api'
+import type { ConnectAppId } from '../lib/connect'
 import { fmtShort, fmtShortDate, fmtWhen } from '../lib/dates'
 import { sessionEnded, showToast, useApp } from '../lib/store'
 import type { AdminAccount, AdminAccountsReply, User } from '../lib/types'
@@ -29,7 +30,7 @@ function signsInWith(a: AdminAccount): string {
   return a.hasGoogle ? 'Google' : 'Password'
 }
 
-const APP_NAMES = { notes: 'Notes', flashcards: 'GetFlashed', blank: 'Blank' } as const
+const APP_NAMES: Record<ConnectAppId, string> = { notes: 'Notes', flashcards: 'GetFlashed', blank: 'Blank' }
 
 /** "Notes", "GetFlashed", "Blank", "Notes, GetFlashed, Blank" and so on, in that order, or "None": the apps with a live sign-in. */
 const appsOf = (a: AdminAccount) => (a.apps.length ? a.apps.map((id) => APP_NAMES[id]).join(', ') : 'None')

@@ -181,14 +181,14 @@ test('Settings has its sections in order, each with its footer, British "colour"
   ])
   expect(section('Daily goal')!.querySelector('.settings-foot')?.textContent).toBe('Meet your goal on more days each week to grow a bigger island.')
   expect(section('Auto-pause')!.querySelector('.settings-foot')?.textContent).toBe(
-    'A session started in Notes or GetFlashed pauses when there’s been no typing, clicking or scrolling in Notes, GetFlashed or Tidal for this long. The idle time isn’t counted, and it carries on by itself when you’re back. Sessions you start here never pause on their own, so you can study away from the screen.',
+    'A session started in Notes, GetFlashed or Blank pauses when there’s been no typing, clicking or scrolling in Notes, GetFlashed, Blank or Tidal for this long. The idle time isn’t counted, and it carries on by itself when you’re back. Sessions you start here never pause on their own, so you can study away from the screen.',
   )
   expect(section('Study question')!.querySelector('.settings-foot')?.textContent).toBe(
     'When the timer is off but you’ve been working steadily in Notes or GetFlashed for this long, a small question offers to start it. Saying Not now stops it asking for 30 minutes.',
   )
   expect(section('Subjects')!.querySelector('.settings-foot')?.textContent).toBe('Tap a subject to rename it, change its colour, or delete it.')
   expect(section('Data')!.querySelector('.settings-foot')?.textContent).toBe('Your subjects and settings are kept. Your island progress starts again.')
-  expect(section('Account')!.querySelector('.settings-foot')?.textContent).toBe('Subjects stay in sync with your Notes notebooks and GetFlashed decks.')
+  expect(section('Account')!.querySelector('.settings-foot')?.textContent).toBe('Subjects stay in sync with your Notes notebooks and GetFlashed decks. Blank reads them too.')
   expect(host.textContent).not.toContain('—')
   expect(host.textContent).not.toMatch(/\bcolor\b/)
 })
@@ -249,7 +249,7 @@ test('auto-pause steps through Off, 5, 10, 15, 20, 30, 45 and 60 minutes', async
 test('Check long sessions steps through 1, 2, 3 and 4 hours (no Off), and says what it does under the section', async () => {
   await open()
   expect(qa('.settings-foot', section('Auto-pause')!).map((p) => p.textContent).at(-1)).toBe(
-    'When a timer has run this long with no typing, clicking or scrolling in Tidal, Notes or GetFlashed, Tidal asks whether you’re still studying. Until you answer, the time after that doesn’t count towards your islands.',
+    'When a timer has run this long with no typing, clicking or scrolling in Tidal, Notes, GetFlashed or Blank, Tidal asks whether you’re still studying. Until you answer, the time after that doesn’t count towards your islands.',
   )
   expect(detail('Check long sessions')).toBe('3 h')
   await click(button('Check later')!)
@@ -410,7 +410,7 @@ test('Delete subject asks first, with the copy kept, and Cancel goes back to the
   await click(button('Delete subject', dialog()!)!)
   expect(text('[role="alertdialog"] h2')).toBe('Delete “CSC2031”?')
   expect(text('[role="alertdialog"] p')).toBe(
-    'It’s removed from Notes and GetFlashed too. Its notes go to the Trash in Notes, and a flashcard deck that still has cards is kept. Past sessions stay in your stats.',
+    'It’s removed from Notes, GetFlashed and Blank too. Its notes go to the Trash in Notes, a flashcard deck that still has cards is kept, and Blank keeps the stars it has. Past sessions stay in your stats.',
   )
   await click(button('Cancel', alertDialog()!)!)
   expect(alertDialog()).toBeNull()

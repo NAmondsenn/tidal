@@ -128,7 +128,7 @@ test('the page is "Exams and coursework": the upcoming entries soonest first, wi
   expect(rows.every((r) => r.tagName === 'BUTTON')).toBe(true)
   expect(button('Add entry')).toBeTruthy()
   expect(q('.exams-page .card-empty')).toBeNull()
-  expect(text('.exams-page')).not.toContain('shared with GetFlashed')
+  expect(text('.exams-page')).not.toContain('They’re shared with')
 })
 
 test('past entries are behind "Show 2 past entries", latest first, dimmed and marked Past', async () => {
@@ -156,7 +156,7 @@ test('one past entry is "entry", not "entries"', async () => {
 
 test('with no entries at all it says what the page is for; with only past ones there is no Upcoming heading', async () => {
   await open({ exams: [] })
-  expect(text('.exams-page')).toContain('Add your exams and coursework deadlines. They’re shared with GetFlashed.')
+  expect(text('.exams-page')).toContain('Add your exams and coursework deadlines. They’re shared with GetFlashed and Blank.')
   expect(q('.exams-page h2')).toBeNull()
   expect(button('Show 0 past entries')).toBeUndefined()
   expect(button('Add entry')).toBeTruthy()
@@ -165,7 +165,7 @@ test('with no entries at all it says what the page is for; with only past ones t
   resetStoreForTests()
   await open({ exams: exams.filter((e) => e.id === 'Past paper') })
   expect(q('.exams-page h2')).toBeNull()
-  expect(text('.exams-page')).not.toContain('shared with GetFlashed')
+  expect(text('.exams-page')).not.toContain('They’re shared with')
   expect(button('Show 1 past entry')).toBeTruthy()
 })
 
@@ -362,7 +362,7 @@ test('Delete entry asks first; Cancel goes back to the sheet with what was typed
   await click(button('Delete entry')!)
   const alert = q('[role="alertdialog"]')!
   expect(alert.querySelector('h2')?.textContent).toBe('Delete “Algorithms”?')
-  expect(alert.querySelector('p')?.textContent).toBe('It’s removed from GetFlashed too.')
+  expect(alert.querySelector('p')?.textContent).toBe('It’s removed from GetFlashed and Blank too.')
   await click([...alert.querySelectorAll('button')].find((b) => b.textContent === 'Cancel')!)
   expect(q('[role="alertdialog"]')).toBeNull()
   expect(field('Name').value).toBe('Changed')

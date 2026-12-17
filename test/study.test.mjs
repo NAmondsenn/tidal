@@ -1,9 +1,11 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import crypto from 'node:crypto'
 import fs from 'node:fs'
+import { APP_NAMES } from '../server/config.mjs'
 import {
   emptyState, normaliseState, addSubject, updateSubject, deleteSubject, reconcile, reconcileExams, createExam, updateExam, deleteExam,
-  addManualSession, updateSession, deleteSession, timerAction, noteActivity, canIdlePause, pauseIfIdle, appTimerState, appTimerAction, updateSettings, publicState,
+  addManualSession, updateSession, deleteSession, timerAction, noteActivity, canIdlePause, pauseIfIdle, appTimerState, appTimerAction, blankStudy, updateSettings, publicState,
 } from '../server/study.mjs'
 
 test('start then stop records the elapsed time', () => {
@@ -670,6 +672,38 @@ test('canIdlePause is true only for a running timer from an app with pausing whe
   }
 })
 
+test('a timer Blank started pauses when idle like one from Notes: as of the last activity, activity moves the clock on and carries it on', () => {
+  const { s, subject } = withSubject()
+  appTimerAction(s, 'blank', { action: 'start', subjectId: subject.id }, 0)   // autoPauseMins is 10
+  assert.equal(canIdlePause(s), true)
+  assert.equal(pauseIfIdle(s, 10 * MIN - 1), false)
+  assert.equal(noteActivity(s, 4 * MIN), true)                   // Blank passing activity on moves the idle clock (and the checked point)
+  assert.equal(pauseIfIdle(s, 14 * MIN - 1), false)
+  assert.equal(pauseIfIdle(s, 14 * MIN), true)
+  assert.deepEqual([s.timer.paused, s.timer.idle, s.timer.runningSince, s.timer.accumulated, s.timer.source], [true, true, null, 4 * MIN, 'blank'])
+  assert.equal(canIdlePause(s), false, 'already paused')
+  assert.equal(noteActivity(s, 20 * MIN), true)
+  assert.deepEqual([s.timer.paused, s.timer.idle, s.timer.runningSince], [false, false, 20 * MIN])
+  appTimerAction(s, 'blank', { action: 'stop' }, 21 * MIN)
+  assert.equal(s.sessions[0].duration, 5 * 60, '4 minutes before the pause and 1 after; the idle minutes are not counted')
+  assert.equal(s.sessions[0].source, 'blank')
+  updateSettings(s, { autoPauseMins: 0 }, 22 * MIN)
+  appTimerAction(s, 'blank', { action: 'start', subjectId: subject.id }, 22 * MIN)
+  assert.equal(canIdlePause(s), false, 'switched off'); assert.equal(pauseIfIdle(s, 9 * HOUR), false)
+})
+
+test('canIdlePause is true for every app that signs in through Tidal and runs the timer, and for no other source', () => {
+  const running = (source) => {
+    const s = emptyState(0)
+    Object.assign(s.timer, { active: true, paused: false, runningSince: 0, source })
+    return s
+  }
+  // The apps are config.mjs's list, so a fourth app that signs in has to be added to the timer's list in study.mjs too.
+  assert.deepEqual(Object.keys(APP_NAMES), ['notes', 'flashcards', 'blank'])
+  for (const source of Object.keys(APP_NAMES)) assert.equal(canIdlePause(running(source)), true, source)
+  for (const source of [null, undefined, '', 'manual', 'tidal', 'mail', 'Blank', 'BLANK', 5]) assert.equal(canIdlePause(running(source)), false, String(source))
+})
+
 test('noteActivity does nothing without a timer, and only ends a pause that was made for idleness', () => {
   const { s, subject } = withSubject()
   assert.equal(noteActivity(s, 5), false); assert.equal(s.timer.lastActivity, null)
@@ -800,6 +834,156 @@ test('what was open in the app is tidied, cut to 120 characters, and null when t
     assert.equal(s.timer.detail, expected, String(detail).slice(0, 20))
     appTimerAction(s, 'notes', { action: 'stop' }, 0)
   }
+})
+
+/* ---------- The timer as Blank sees it ---------- */
+
+// Blank has no notebooks or decks, so it names a subject by Tidal's own id and is sent nothing of the other apps' links.
+const NO_SUBJECT = 'That isn’t a subject in Tidal yet. Try again in a few seconds.'
+const fingerprint = (x) => crypto.createHash('sha256').update(JSON.stringify(x)).digest('hex')
+
+test('appTimerState gives Blank its subjects as id, name and colour: no notebook, no deck, no Flashcards address, and otherwise the same answer as GetFlashed\'s', () => {
+  const { s, maths, physics } = linked()
+  const blank = appTimerState(s, 'blank', URLS, 0)
+  assert.deepEqual(blank.subjects, [
+    { id: maths.id, name: 'Maths', color: '#007aff' },
+    { id: physics.id, name: 'Physics', color: '#34c759' },
+  ])
+  assert.equal(blank.url, URLS.publicUrl); assert.equal('flashcardsUrl' in blank, false)
+  assert.equal(appTimerState(s, 'blank', NO_URLS, 0).url, null)
+  assert.deepEqual(Object.keys(blank), Object.keys(appTimerState(s, 'flashcards', URLS, 0)), 'the same answer as GetFlashed\'s, apart from the ids')
+  deleteSubject(s, physics.id, 1)
+  assert.deepEqual(appTimerState(s, 'blank', URLS, 0).subjects.map((x) => x.name), ['Maths'])
+})
+
+test('appTimerState shows a timer Blank started on its subject as id, name and colour, with who started it and what it was doing', () => {
+  const { s, maths } = linked()
+  assert.deepEqual(appTimerState(s, 'blank', NO_URLS, 5000).timer, { active: false, paused: false, idle: false, elapsedMs: 0, source: null, detail: null, subject: null })
+  appTimerAction(s, 'blank', { action: 'start', subjectId: maths.id, detail: ' Topic  one ' }, 10_000)
+  const seen = appTimerState(s, 'blank', NO_URLS, 70_000)
+  assert.deepEqual(seen.timer, { active: true, paused: false, idle: false, elapsedMs: 60_000, source: 'blank', detail: 'Topic one', subject: { id: maths.id, name: 'Maths', color: '#007aff' } })
+  assert.deepEqual(Object.keys(seen.timer), ['active', 'paused', 'idle', 'elapsedMs', 'source', 'detail', 'subject'])
+  // The same timer is Blank's to Notes and GetFlashed too, on their own ids.
+  const notes = appTimerState(s, 'notes', NO_URLS, 70_000).timer
+  assert.deepEqual([notes.source, notes.subject.id, notes.subject.itemId], ['blank', maths.id, 'nb-maths'])
+  assert.equal(appTimerState(s, 'flashcards', NO_URLS, 70_000).timer.subject.itemId, 'deck-maths')
+})
+
+test('Blank starts the timer by the subject id Tidal gave it, with what it was doing', () => {
+  const { s, maths } = linked()
+  appTimerAction(s, 'blank', { action: 'start', subjectId: maths.id, detail: '  Week   3 ' }, 1000)
+  assert.deepEqual([s.timer.active, s.timer.subjectId, s.timer.source, s.timer.detail, s.timer.startedAt], [true, maths.id, 'blank', 'Week 3', 1000])
+  appTimerAction(s, 'blank', { action: 'stop' }, 61_000)
+  assert.equal(s.sessions.length, 1); assert.equal(s.sessions[0].duration, 60)
+  assert.deepEqual([s.sessions[0].source, s.sessions[0].detail, s.sessions[0].subjectId], ['blank', 'Week 3', maths.id])
+  appTimerAction(s, 'blank', { action: 'start', subjectId: maths.id }, 70_000)
+  assert.deepEqual([s.timer.source, s.timer.detail], ['blank', null])
+  // What is sent back of the sessions is as for the others: the name and colour added, what only Tidal keeps left out.
+  for (const sent of appTimerState(s, 'blank', NO_URLS, 80_000).sessions) assert.deepEqual(Object.keys(sent).sort(), ['color', 'detail', 'duration', 'endTime', 'id', 'name', 'source', 'startTime', 'subjectId'])
+  assert.equal(appTimerState(s, 'blank', NO_URLS, 80_000).sessions[0].name, 'Maths')
+})
+
+test('Blank starting on a subject that is missing, deleted or no subject id is refused in the words the apps show, and nothing changes', () => {
+  const { s, maths, physics } = linked()
+  deleteSubject(s, physics.id, 1)
+  for (const running of [false, true]) {
+    if (running) appTimerAction(s, 'blank', { action: 'start', subjectId: maths.id }, 2)
+    const before = fingerprint(s)
+    for (const subjectId of ['nope', physics.id, undefined, null, '', 7, {}, ['x'], 'nb-maths', 'deck-maths']) {
+      assert.throws(() => appTimerAction(s, 'blank', { action: 'start', subjectId }, 3), refuse(404, NO_SUBJECT), `${running ? 'running: ' : ''}${JSON.stringify(subjectId)}`)
+    }
+    assert.equal(fingerprint(s), before)
+    // Another app's way of naming a subject means nothing to Blank, and Blank's way nothing to them.
+    assert.throws(() => appTimerAction(s, 'blank', { action: 'start', itemId: 'nb-maths' }, 3), refuse(404, NO_SUBJECT))
+    assert.throws(() => appTimerAction(s, 'notes', { action: 'start', subjectId: maths.id }, 3), refuse(404, NO_SUBJECT))
+    assert.throws(() => appTimerAction(s, 'flashcards', { action: 'start', subjectId: maths.id }, 3), refuse(404, NO_SUBJECT))
+    assert.equal(fingerprint(s), before)
+  }
+  assert.deepEqual([s.timer.active, s.timer.subjectId, s.timer.startedAt], [true, maths.id, 2])
+})
+
+test('Blank starting the same subject again carries on (resuming if paused), and a different subject ends the running session first', () => {
+  const { s, maths, physics } = linked()
+  appTimerAction(s, 'blank', { action: 'start', subjectId: maths.id }, 0)
+  appTimerAction(s, 'blank', { action: 'pause' }, 30 * SEC)
+  appTimerAction(s, 'blank', { action: 'start', subjectId: maths.id }, 40 * SEC)             // resumes: no new session
+  assert.deepEqual([s.timer.paused, s.timer.startedAt, s.timer.runningSince, s.sessions.length], [false, 0, 40 * SEC, 0])
+  appTimerAction(s, 'blank', { action: 'start', subjectId: maths.id, detail: 'Other' }, 50 * SEC)   // already running: nothing changes
+  assert.deepEqual([s.timer.runningSince, s.timer.detail], [40 * SEC, null])
+  appTimerAction(s, 'blank', { action: 'start', subjectId: physics.id, detail: 'Waves' }, 100 * SEC)
+  assert.equal(s.sessions.length, 1); assert.equal(s.sessions[0].subjectId, maths.id); assert.equal(s.sessions[0].duration, 90); assert.equal(s.sessions[0].source, 'blank')
+  assert.deepEqual([s.timer.subjectId, s.timer.startedAt, s.timer.source, s.timer.detail], [physics.id, 100 * SEC, 'blank', 'Waves'])
+})
+
+test('Blank starting the subject a timer from another app is on carries that timer on as the other app\'s, so Blank never takes it over', () => {
+  const { s, maths, physics } = linked()
+  startFromNotes(s, maths, 0)
+  appTimerAction(s, 'blank', { action: 'start', subjectId: maths.id, detail: 'Topic' }, 10 * SEC)
+  assert.deepEqual([s.timer.source, s.timer.detail, s.timer.startedAt, s.sessions.length], ['notes', 'Week 3', 0, 0])
+  appTimerAction(s, 'blank', { action: 'pause' }, 20 * SEC)
+  appTimerAction(s, 'blank', { action: 'start', subjectId: maths.id }, 30 * SEC)
+  assert.deepEqual([s.timer.paused, s.timer.source], [false, 'notes'])
+  // On another subject it ends that session first, and the new one is Blank's.
+  appTimerAction(s, 'blank', { action: 'start', subjectId: physics.id }, 60 * SEC)
+  assert.deepEqual([s.sessions.length, s.sessions[0].source], [1, 'notes']); assert.equal(s.timer.source, 'blank')
+})
+
+test('pause, resume, stop and snooze from Blank act on the timer as they do from the others, and an unknown action is refused', () => {
+  const { s, maths } = linked()
+  appTimerAction(s, 'blank', { action: 'start', subjectId: maths.id }, 0)
+  appTimerAction(s, 'blank', { action: 'pause' }, 20 * SEC); assert.equal(s.timer.paused, true)
+  appTimerAction(s, 'blank', { action: 'resume' }, 30 * SEC); assert.equal(s.timer.paused, false)
+  appTimerAction(s, 'blank', { action: 'snooze' }, 35 * SEC)
+  assert.equal(s.promptSnoozedUntil, 35 * SEC + 30 * MIN); assert.deepEqual([s.timer.active, s.timer.paused], [true, false])
+  appTimerAction(s, 'blank', { action: 'stop' }, 50 * SEC)
+  assert.equal(s.timer.active, false); assert.equal(s.sessions[0].duration, 40); assert.equal(s.sessions[0].subjectId, maths.id)
+  for (const action of ['dance', undefined, null, 'activity']) assert.throws(() => appTimerAction(s, 'blank', { action }, 0), refuse(400, 'Unknown timer action.'), String(action))
+})
+
+test('Blank has no links: a state keeps links, removals and ignored items for Notes and GetFlashed alone', () => {
+  const { s, maths } = linked()
+  appTimerAction(s, 'blank', { action: 'start', subjectId: maths.id }, 0)
+  for (const field of [s.links, s.removing, s.ignored]) assert.deepEqual(Object.keys(field), ['notes', 'flashcards'])
+  const loaded = normaliseState(JSON.parse(JSON.stringify(s)), 0)
+  for (const field of [loaded.links, loaded.removing, loaded.ignored]) assert.deepEqual(Object.keys(field), ['notes', 'flashcards'])
+})
+
+/* ---------- What Blank reads ---------- */
+
+test('blankStudy gives Blank the subjects and the exams that are not deleted, with the time as Tidal stores it', () => {
+  const { s, maths, physics } = linked()
+  const gone = addSubject(s, 'Gone', '#ff3b30', 0)
+  const at = NOW + 3 * DAY + 123                                 // not a whole number of seconds
+  createExam(s, { kind: 'exam', name: 'Maths final', subjectId: maths.id, at, location: 'Hall A', notes: 'Bring a calculator', durationMin: 90 }, 1)
+  createExam(s, { kind: 'coursework', name: 'Essay', subjectId: physics.id, at: at + DAY, notes: 'Draft' }, 2)
+  createExam(s, { name: 'No subject', at: at + 2 * DAY }, 3)
+  createExam(s, { name: 'Dead', at }, 4); deleteExam(s, s.exams[3].id, 5)
+  deleteSubject(s, gone.id, 6)
+  const before = fingerprint(s)
+  const study = blankStudy(s)
+  assert.deepEqual(Object.keys(study), ['subjects', 'exams'])
+  assert.deepEqual(study.subjects, [{ id: maths.id, name: 'Maths', color: '#007aff' }, { id: physics.id, name: 'Physics', color: '#34c759' }])
+  assert.deepEqual(study.exams.map((e) => e.name), ['Maths final', 'Essay', 'No subject'])
+  assert.deepEqual(study.exams[0], { id: s.exams[0].id, kind: 'exam', name: 'Maths final', subjectId: maths.id, at, location: 'Hall A', notes: 'Bring a calculator', durationMin: 90 })
+  assert.deepEqual(study.exams[1], { id: s.exams[1].id, kind: 'coursework', name: 'Essay', subjectId: physics.id, at: at + DAY, location: '', notes: 'Draft', durationMin: null })
+  assert.deepEqual(study.exams[2], { id: s.exams[2].id, kind: 'exam', name: 'No subject', subjectId: null, at: at + 2 * DAY, location: '', notes: '', durationMin: null })
+  for (const exam of study.exams) assert.deepEqual(Object.keys(exam).sort(), ['at', 'durationMin', 'id', 'kind', 'location', 'name', 'notes', 'subjectId'])
+  for (const subject of study.subjects) assert.deepEqual(Object.keys(subject).sort(), ['color', 'id', 'name'])
+  assert.equal(study.exams[0].at, at)
+  // A read: it changes nothing, and what it gives is a copy that changing leaves Tidal's own state alone.
+  assert.equal(fingerprint(s), before)
+  study.subjects[0].name = 'Changed'; study.exams[0].name = 'Changed'
+  assert.equal(fingerprint(s), before)
+})
+
+test('blankStudy gives an exam whose subject has since been deleted no subject, as the page does, and an empty state nothing', () => {
+  const { s, maths, physics } = linked()
+  createExam(s, { name: 'Maths final', subjectId: maths.id, at: NOW + DAY }, 1)
+  createExam(s, { name: 'Physics paper', subjectId: physics.id, at: NOW + 2 * DAY }, 2)
+  deleteSubject(s, physics.id, 3)
+  assert.deepEqual(blankStudy(s).exams.map((e) => [e.name, e.subjectId]), [['Maths final', maths.id], ['Physics paper', null]])
+  assert.equal(s.exams[1].subjectId, physics.id, 'Tidal keeps what it stored')
+  assert.deepEqual(blankStudy(emptyState(0)), { subjects: [], exams: [] })
 })
 
 /* ---------- Settings ---------- */
@@ -1031,7 +1215,7 @@ test('normaliseState gives a timer saved before the checks nothing checked, and 
 test('study.mjs exports the functions the server works with, and nothing else', async () => {
   const names = Object.keys(await import('../server/study.mjs')).sort()
   assert.deepEqual(names, [
-    'addManualSession', 'addSubject', 'appTimerAction', 'appTimerState', 'canIdlePause', 'clearSessions', 'createExam', 'deleteExam', 'deleteSession',
+    'addManualSession', 'addSubject', 'appTimerAction', 'appTimerState', 'blankStudy', 'canIdlePause', 'clearSessions', 'createExam', 'deleteExam', 'deleteSession',
     'deleteSubject', 'emptyState', 'noteActivity', 'normaliseState', 'pauseIfIdle', 'publicState', 'reconcile', 'reconcileExams', 'timerAction', 'updateExam',
     'updateSession', 'updateSettings', 'updateSubject',
   ].sort())

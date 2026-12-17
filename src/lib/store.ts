@@ -63,7 +63,7 @@ function set(patch: Partial<AppState>): void {
 
 /**
  * Whether the study data was confirmed by the server since the page last became visible. While a tab is hidden the polls stop but
- * the timer's checked point can move (Notes, GetFlashed), so on coming back what the page holds may be behind: anything that
+ * the timer's checked point can move (Notes, GetFlashed, Blank), so on coming back what the page holds may be behind: anything that
  * would act on "the timer is past its limit" waits for a fresh reply.
  */
 export function isFresh(app: AppState): boolean {
@@ -338,7 +338,7 @@ async function poll(): Promise<void> {
   }
 }
 
-/** Tells the server the person is here, so a session from Notes or GetFlashed does not pause, and an idle one carries on. */
+/** Tells the server the person is here, so a session from Notes, GetFlashed or Blank does not pause, and an idle one carries on. */
 async function activity(): Promise<void> {
   const t = state.study?.timer
   if (state.phase !== 'ready' || !t?.active || (t.paused && !t.idle)) return

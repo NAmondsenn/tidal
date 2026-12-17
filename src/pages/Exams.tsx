@@ -29,7 +29,7 @@ export function Exams() {
     <>
       <div className="exams-page">
         <PageHead title="Exams and coursework" />
-        {study.exams.length === 0 && <p className="page-sub">Add your exams and coursework deadlines. They’re shared with GetFlashed.</p>}
+        {study.exams.length === 0 && <p className="page-sub">Add your exams and coursework deadlines. They’re shared with GetFlashed and Blank.</p>}
         <Card className="exams-group exams-upcoming">
           {upcoming.length > 0 && <h2>Upcoming</h2>}
           {upcoming.map((e) => (

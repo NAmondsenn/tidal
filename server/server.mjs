@@ -18,8 +18,10 @@
  * island journey from /api/preview (worked out in stats.mjs and journey.mjs), and the page asks /api/auth-options whether to
  * offer Google. Each account's state carries its own island journey too. Notes (notebooks) and GetFlashed (top-level decks)
  * keep their own lists in step with each account's subjects through /internal/reconcile; GetFlashed does the same for exams
- * through /internal/exams/flashcards. Notes, GetFlashed and Blank send people to /connect to sign in here: a signed cookie holds the
- * request while the person signs in, and approving it sends the browser back to the app with a one-time code (connect.mjs).
+ * through /internal/exams/flashcards. Blank keeps no lists to match: it reads each account's subjects and exams from
+ * /internal/study/blank. All three run the account's timer through /internal/timer (Blank starts it on a subject by Tidal's own
+ * id). Notes, GetFlashed and Blank send people to /connect to sign in here: a signed cookie holds the request while the person
+ * signs in, and approving it sends the browser back to the app with a one-time code (connect.mjs).
  * The app swaps the code at /internal/connect/token, with its own key, for the account and a grant; its later /internal calls
  * send the key and the grant (X-Tidal-Grant) and act for that grant's account only. A grant ends, and the app is told at its
  * next check, when the account's password is changed or reset, when the person signs out everywhere, and when the account is
@@ -36,7 +38,7 @@ import fs from 'node:fs'
 import fsp from 'node:fs/promises'
 import path from 'node:path'
 import crypto from 'node:crypto'
-import { loadConfig, canSignIn } from './config.mjs'
+import { loadConfig, canSignIn, APP_NAMES } from './config.mjs'
 import { openDatabase, inTransaction, getSetting, setSetting } from './db.mjs'
 import { fail, HttpError } from './errors.mjs'
 import { serveStatic } from './static.mjs'
@@ -59,13 +61,11 @@ import { islandTable, journeyOf } from './journey.mjs'
 import { createStore } from './store.mjs'
 import {
   emptyState, normaliseState, addSubject, updateSubject, deleteSubject, reconcile, reconcileExams, createExam, updateExam, deleteExam,
-  addManualSession, updateSession, deleteSession, clearSessions, timerAction, noteActivity, canIdlePause, pauseIfIdle, appTimerState, appTimerAction, updateSettings, publicState,
+  addManualSession, updateSession, deleteSession, clearSessions, timerAction, noteActivity, canIdlePause, pauseIfIdle, appTimerState, appTimerAction, blankStudy, updateSettings, publicState,
 } from './study.mjs'
 
-// The apps that sign in through Tidal and hold grants, in the order they are listed everywhere (config.mjs has the same list).
-const APPS = ['notes', 'flashcards', 'blank']
-// The apps whose timer Tidal runs through /internal/timer. Blank is left out until its timer routes are added.
-const TIMER_APPS = ['notes', 'flashcards']
+// The apps that sign in through Tidal and hold grants, in the order they are listed everywhere: config.mjs's list, so there is one.
+const APPS = Object.keys(APP_NAMES)
 const COOKIE = 'tidal'
 const COOKIE_SECS = SESSION_DAYS * 24 * 60 * 60
 const HOUR = 60 * 60 * 1000
@@ -173,7 +173,7 @@ function stopFirstStart(reason) {
 
 /* ---------- Pausing when idle ---------- */
 
-// Every 20 seconds, any timer from Notes or GetFlashed that has gone idle is paused (see pauseIfIdle in study.mjs). Only a
+// Every 20 seconds, any timer from Notes, GetFlashed or Blank that has gone idle is paused (see pauseIfIdle in study.mjs). Only a
 // running timer that was started from one of those apps can go idle (canIdlePause), so a change is queued for those accounts
 // alone. A state that has no timer is skipped, since this runs outside any request and an error here would end the server.
 setInterval(() => {
@@ -1023,8 +1023,10 @@ function callerOf(req) {
 }
 
 const WRONG_KEY = { error: 'Wrong key.' }
-// What the old sync key can still reach: the routes that act on an account's study data, as they did before accounts.
+// What the old sync key can still reach: the routes that act on an account's study data, as they did before accounts, for the apps
+// that had them then. Blank has never used it: it comes in with its own key and a grant, so the old key can't name it.
 const OLD_ROUTE = /^\/(timer|reconcile\/(notes|flashcards)|exams\/flashcards)$/
+const OLD_APPS = ['notes', 'flashcards']
 
 /**
  * Notes, GetFlashed and Blank call /internal with their own key, and for anything of an account's own also send the grant Tidal gave
@@ -1043,7 +1045,7 @@ async function internal(req, res, route) {
     // The old key must never be mixed with a grant: whose account would the request be for?
     if (grant !== undefined) return send(res, 400, { error: 'The sync key takes no grant.' })
     if (!OLD_ROUTE.test(route)) return send(res, 401, WRONG_KEY)
-    return accountRoutes(req, res, route, adminId)
+    return accountRoutes(req, res, route, adminId, undefined, OLD_APPS)
   }
 
   if (route === '/connect/token' && req.method === 'POST') return swapCode(req, res, caller.app)
@@ -1069,6 +1071,8 @@ async function internal(req, res, route) {
     wanted = reconciling[1]
   } else if (route === '/exams/flashcards' && req.method === 'POST') {
     wanted = 'flashcards'
+  } else if (route === '/study/blank' && req.method === 'GET') {
+    wanted = 'blank'
   } else {
     return send(res, 404, { error: 'Not found.' })
   }
@@ -1084,7 +1088,7 @@ async function internal(req, res, route) {
   const checked = checkGrant(db, { app: caller.app, grant, now: Date.now() })
   if (!checked.user) return send(res, checked.status, checked.body)
   if (bodyError) throw bodyError
-  return accountRoutes(req, res, route, checked.user.id, body)
+  return accountRoutes(req, res, route, checked.user.id, body, APPS)
 }
 
 /**
@@ -1102,25 +1106,28 @@ async function swapCode(req, res, app) {
 }
 
 /**
- * The timer, reconcile and exams routes, on the study data of `userId`: the admin for the old sync key, the grant's account for an
- * app. `given` is the body of a POST that has already been read (the timer's, to see which app it is for; the others, so that the
- * grant is checked after it).
+ * The timer, study, reconcile and exams routes, on the study data of `userId`: the admin for the old sync key, the grant's account for
+ * an app. `given` is the body of a POST that has already been read (the timer's, to see which app it is for; the others, so that the
+ * grant is checked after it). `timerApps` is the apps whose timer the caller may name: for an app's own key all of them (internal()
+ * has matched the app to the key by now), for the old sync key only the ones it knew before Blank.
  */
-async function accountRoutes(req, res, route, userId, given) {
+async function accountRoutes(req, res, route, userId, given, timerApps) {
   if (route === '/timer') {
     const app = req.method === 'GET' ? new URL(req.url, 'http://tidal').searchParams.get('app') : null
     if (req.method === 'GET') {
-      if (!TIMER_APPS.includes(app)) return send(res, 400, { error: 'Unknown app.' })
+      if (!timerApps.includes(app)) return send(res, 400, { error: 'Unknown app.' })
       return send(res, 200, appTimerState(store.get(userId), app, config, Date.now()))
     }
     if (req.method === 'POST') {
       const body = given ?? (await readJson(req, 10_000)) ?? {}
-      if (!TIMER_APPS.includes(body.app)) return send(res, 400, { error: 'Unknown app.' })
+      if (!timerApps.includes(body.app)) return send(res, 400, { error: 'Unknown app.' })
       if (body.action === 'activity') await activity(userId)
       else await store.change(userId, (s) => appTimerAction(s, body.app, body, Date.now()))
       return send(res, 200, appTimerState(store.get(userId), body.app, config, Date.now()))
     }
   }
+  // Blank's read of the account's subjects and exams. Only Blank's own key and grant get here: OLD_ROUTE leaves it out.
+  if (route === '/study/blank' && req.method === 'GET') return send(res, 200, blankStudy(store.get(userId)))
   const match = route.match(/^\/reconcile\/(notes|flashcards)$/)
   if (match && req.method === 'POST') {
     const body = given ?? (await readJson(req, 2_000_000)) ?? {}

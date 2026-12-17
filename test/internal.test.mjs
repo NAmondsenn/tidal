@@ -39,7 +39,7 @@ describe('who may call', () => {
 
   test('a request that came through the tunnel is refused on every internal route, whatever it carries', async () => {
     const headers = { 'cf-connecting-ip': '203.0.113.9' }
-    const routes = [['POST', '/connect/token'], ['GET', '/account'], ['GET', '/timer?app=notes'], ['POST', '/reconcile/notes'], ['GET', '/deleted-accounts'], ['GET', '/nothing']]
+    const routes = [['POST', '/connect/token'], ['GET', '/account'], ['GET', '/timer?app=notes'], ['GET', '/timer?app=blank'], ['POST', '/timer'], ['GET', '/study/blank'], ['POST', '/reconcile/notes'], ['GET', '/deleted-accounts'], ['GET', '/nothing']]
     for (const [method, route] of routes) {
       for (const [name, key] of [['the app key', NOTES_KEY], ["Blank's key", BLANK_KEY], ['the sync key', SYNC_KEY], ['a wrong key', 'x'.repeat(40)], ['no key', null]]) {
         for (const withGrant of [false, true]) {
@@ -72,6 +72,13 @@ describe('who may call', () => {
     // Blank has no reconcile or exams route: it is not sent actions, it reads.
     for (const route of ['/reconcile/blank', '/exams/blank']) {
       assert.equal((await t.internalCall('POST', route, { key: BLANK_KEY, grant, body: {} })).status, 404, route)
+    }
+    // Its one study route is a read of its own: no other method, and no such route for the other apps.
+    assert.equal((await t.internalCall('POST', '/study/blank', { key: BLANK_KEY, grant, body: {} })).status, 404)
+    for (const key of [NOTES_KEY, FLASHCARDS_KEY, BLANK_KEY]) {
+      for (const route of ['/study', '/study/', '/study/notes', '/study/flashcards', '/study/blank/', '/study/Blank']) {
+        assert.equal((await t.internalCall('GET', route, { key, grant })).status, 404, route)
+      }
     }
   })
 })
@@ -337,6 +344,305 @@ describe('what a grant lets an app do', () => {
       const res = await t.internalCall(method, route, { grant })
       assert.equal(res.status, 403, route); assert.deepEqual(res.body, { error: 'grant_ended', reason: 'declined' })
     }
+  })
+})
+
+// What Blank reads and runs through Tidal: its subjects and exams, and the timer, for the grant's account. Sign-ups are limited to
+// five an hour per server and this group makes four.
+describe("Blank's subjects, exams and timer", () => {
+  const PUBLIC = 'https://tidal.example'
+  const AT = 1_900_000_123_456                  // not a whole number of seconds, so any rounding shows
+  const NO_SUBJECT = { error: 'That isn’t a subject in Tidal yet. Try again in a few seconds.' }
+  let t, sam, lee, samBlank, leeBlank, samNotes, samFlash
+  let maths, physics, chemistry, leeOnly, biology, adminOnly, mathsFinal, essay, mock
+
+  /** A call to /internal as Blank, with Sam's Blank grant unless `grant` says otherwise. */
+  const asBlank = (method, route, options = {}) => t.internalCall(method, route, { key: BLANK_KEY, grant: samBlank, ...options })
+  const timerAs = (body, options = {}) => asBlank('POST', '/timer', { body: { app: 'blank', ...body }, ...options })
+  const stateOf = async (cookie = sam.cookie) => (await t.apiAs(cookie, 'GET', '/state')).body
+  /** Stops Sam's timer through the page, so a test starts with none running whatever the one before it did. */
+  const reset = async () => assert.equal((await t.apiAs(sam.cookie, 'POST', '/timer', { action: 'stop' })).status, 200)
+  const subjectsOf = (state) => Object.fromEntries(state.subjects.map((s) => [s.name, s]))
+  const examsOf = (state) => Object.fromEntries(state.exams.map((e) => [e.name, e]))
+
+  // Changes an account's saved state in tidal.db (the server has to be stopped, since it keeps states in memory).
+  function editState(userId, change) {
+    const db = new DatabaseSync(path.join(t.dir, 'tidal.db'))
+    try {
+      const state = JSON.parse(db.prepare('SELECT json FROM user_state WHERE user_id = ?').get(userId).json)
+      change(state)
+      db.prepare('UPDATE user_state SET json = ? WHERE user_id = ?').run(JSON.stringify(state), userId)
+    } finally {
+      db.close()
+    }
+  }
+
+  before(async () => {
+    t = await startServer({ env: { TIDAL_PUBLIC_URL: PUBLIC } })
+    sam = await t.approved('sam')
+    lee = await t.approved('lee')
+    samBlank = (await t.signInApp(sam.cookie, 'blank')).grant
+    leeBlank = (await t.signInApp(lee.cookie, 'blank')).grant
+    samNotes = (await t.signInApp(sam.cookie, 'notes')).grant
+    samFlash = (await t.signInApp(sam.cookie, 'flashcards')).grant
+
+    // Sam: three subjects and three exams, one of each deleted. Lee and the admin: one of each of their own.
+    for (const name of ['Maths', 'Physics', 'Chemistry']) await t.apiAs(sam.cookie, 'POST', '/subjects', { name })
+    let state = await stateOf()
+    ;[maths, physics, chemistry] = ['Maths', 'Physics', 'Chemistry'].map((name) => subjectsOf(state)[name])
+    await t.apiAs(sam.cookie, 'POST', '/exams', { kind: 'exam', name: 'Maths final', subjectId: maths.id, at: AT, location: 'Hall A', notes: 'Bring a calculator', durationMin: 90 })
+    await t.apiAs(sam.cookie, 'POST', '/exams', { kind: 'coursework', name: 'Essay', subjectId: physics.id, at: AT + 86_400_000, notes: 'Draft' })
+    await t.apiAs(sam.cookie, 'POST', '/exams', { kind: 'exam', name: 'Mock', subjectId: chemistry.id, at: AT + 2 * 86_400_000 })
+    state = await stateOf()
+    ;[mathsFinal, essay, mock] = ['Maths final', 'Essay', 'Mock'].map((name) => examsOf(state)[name])
+    assert.equal((await t.apiAs(sam.cookie, 'DELETE', `/subjects/${chemistry.id}`)).status, 200)
+    assert.equal((await t.apiAs(sam.cookie, 'DELETE', `/exams/${mock.id}`)).status, 200)
+    // Lee also has an exam on a subject that was deleted after it was made.
+    for (const name of ['Lee only', 'Biology']) await t.apiAs(lee.cookie, 'POST', '/subjects', { name })
+    state = await stateOf(lee.cookie)
+    leeOnly = subjectsOf(state)['Lee only']; biology = subjectsOf(state).Biology
+    await t.apiAs(lee.cookie, 'POST', '/exams', { name: 'Lee exam', at: AT })
+    await t.apiAs(lee.cookie, 'POST', '/exams', { name: 'Biology test', subjectId: biology.id, at: AT })
+    assert.equal((await t.apiAs(lee.cookie, 'DELETE', `/subjects/${biology.id}`)).status, 200)
+    await t.api('POST', '/subjects', { name: 'Admin only' })
+    adminOnly = subjectsOf((await t.api('GET', '/state')).body)['Admin only']
+    await t.api('POST', '/exams', { name: 'Admin exam', at: AT })
+  })
+  after(() => t.stop())
+
+  test("GET /internal/study/blank gives the grant's account its subjects and exams that are not deleted, with each time as Tidal stores it", async () => {
+    const rev = (await stateOf()).rev
+    const res = await asBlank('GET', '/study/blank')
+    assert.equal(res.status, 200)
+    assert.equal((await stateOf()).rev, rev, 'a read saves nothing')
+    assert.deepEqual(Object.keys(res.body), ['subjects', 'exams'])
+    assert.deepEqual(res.body.subjects.map((s) => s.name), ['Maths', 'Physics'], 'Chemistry was deleted')
+    assert.deepEqual(res.body.subjects.map((s) => s.id), [maths.id, physics.id])
+    for (const subject of res.body.subjects) assert.deepEqual(Object.keys(subject).sort(), ['color', 'id', 'name'])
+    assert.deepEqual(res.body.subjects.map((s) => s.color), [maths.color, physics.color])
+    assert.deepEqual(res.body.exams.map((e) => e.name), ['Maths final', 'Essay'], 'Mock was deleted')
+    assert.deepEqual(res.body.exams[0], { id: mathsFinal.id, kind: 'exam', name: 'Maths final', subjectId: maths.id, at: AT, location: 'Hall A', notes: 'Bring a calculator', durationMin: 90 })
+    assert.deepEqual(res.body.exams[1], { id: essay.id, kind: 'coursework', name: 'Essay', subjectId: physics.id, at: AT + 86_400_000, location: '', notes: 'Draft', durationMin: null })
+    for (const exam of res.body.exams) assert.deepEqual(Object.keys(exam).sort(), ['at', 'durationMin', 'id', 'kind', 'location', 'name', 'notes', 'subjectId'])
+  })
+
+  test("it never gives one account another's subjects or exams, the admin's included", async () => {
+    const mine = await asBlank('GET', '/study/blank')
+    const lees = await asBlank('GET', '/study/blank', { grant: leeBlank })
+    assert.equal(lees.status, 200)
+    assert.deepEqual(lees.body.subjects.map((s) => s.name), ['Lee only']); assert.deepEqual(lees.body.exams.map((e) => e.name), ['Lee exam', 'Biology test'])
+    const everything = JSON.stringify([mine.body, lees.body])
+    assert.ok(!everything.includes('Admin only') && !everything.includes('Admin exam'), "the admin's")
+    assert.ok(!JSON.stringify(mine.body).includes('Lee') && !JSON.stringify(mine.body).includes('Biology'), "Lee's is not Sam's")
+    assert.ok(!JSON.stringify(lees.body).includes('Maths') && !JSON.stringify(lees.body).includes('Essay'), "Sam's is not Lee's")
+    assert.ok(![...mine.body.subjects, ...mine.body.exams].some((x) => x.id === leeOnly.id || x.id === adminOnly.id))
+  })
+
+  test('an exam on a subject that has since been deleted is on no subject, though Tidal keeps what it stored', async () => {
+    const res = await asBlank('GET', '/study/blank', { grant: leeBlank })
+    const biologyTest = res.body.exams.find((e) => e.name === 'Biology test')
+    assert.equal(biologyTest.subjectId, null)
+    assert.ok(!res.body.subjects.some((s) => s.id === biology.id), 'the subject is not listed either')
+    assert.equal((await stateOf(lee.cookie)).exams.find((e) => e.name === 'Biology test').subjectId, biology.id)
+    assert.equal(res.body.exams.find((e) => e.name === 'Lee exam').subjectId, null, 'an exam made with no subject')
+  })
+
+  test("Notes' or GetFlashed's key on it is 403 Not for this app, with or without a grant; Blank's key needs Blank's own grant", async () => {
+    for (const [name, key, own] of [['Notes', NOTES_KEY, samNotes], ['GetFlashed', FLASHCARDS_KEY, samFlash]]) {
+      for (const [what, grant] of [[`${name}'s own grant`, own], ['a Blank grant', samBlank], ['no grant', undefined], ['a made-up grant', 'made-up']]) {
+        const res = await t.internalCall('GET', '/study/blank', { key, grant })
+        assert.equal(res.status, 403, `${name}'s key with ${what}`); assert.deepEqual(res.body, WRONG_APP, `${name}'s key with ${what}`)
+      }
+    }
+    for (const [what, grant] of [['no grant', undefined], ['an empty grant', ''], ['a made-up grant', 'made-up'], ["Notes' grant", samNotes], ["GetFlashed's grant", samFlash]]) {
+      const res = await t.internalCall('GET', '/study/blank', { key: BLANK_KEY, grant })
+      assert.equal(res.status, 401, what); assert.deepEqual(res.body, UNKNOWN, what)
+    }
+    for (const key of ['x'.repeat(40), null]) assert.equal((await t.internalCall('GET', '/study/blank', { key, grant: samBlank })).status, 401)
+  })
+
+  test("a waiting or declined account's Blank grant is 403 with the reason, and the old sync key reaches no study route", async () => {
+    const wendy = await t.signup('wendy', 'Wendy-password-1')
+    const waiting = (await t.signInApp(wendy.cookie, 'blank')).grant
+    const pending = await asBlank('GET', '/study/blank', { grant: waiting })
+    assert.equal(pending.status, 403); assert.deepEqual(pending.body, { error: 'grant_ended', reason: 'pending' })
+    const dee = await t.approved('dee')
+    const deeGrant = (await t.signInApp(dee.cookie, 'blank')).grant
+    assert.equal((await asBlank('GET', '/study/blank', { grant: deeGrant })).status, 200)
+    assert.equal((await t.api('POST', `/admin/accounts/${dee.id}/decline`, {})).status, 200)
+    const declined = await asBlank('GET', '/study/blank', { grant: deeGrant })
+    assert.equal(declined.status, 403); assert.deepEqual(declined.body, { error: 'grant_ended', reason: 'declined' })
+    const old = await t.internalCall('GET', '/study/blank', { key: SYNC_KEY })
+    assert.equal(old.status, 401); assert.deepEqual(old.body, { error: 'Wrong key.' })
+  })
+
+  test("GET /internal/timer?app=blank answers as for the others, with the subjects as id, name and colour and no notebook, deck or Flashcards address", async () => {
+    await reset()
+    const res = await asBlank('GET', '/timer?app=blank')
+    assert.equal(res.status, 200)
+    assert.deepEqual(Object.keys(res.body).sort(), ['goalSecs', 'prompt', 'sessions', 'subjects', 'timer', 'url'])
+    assert.deepEqual(res.body.timer, { active: false, paused: false, idle: false, elapsedMs: 0, source: null, detail: null, subject: null })
+    assert.deepEqual(res.body.subjects, [{ id: maths.id, name: 'Maths', color: maths.color }, { id: physics.id, name: 'Physics', color: physics.color }])
+    assert.equal(res.body.url, PUBLIC); assert.equal(res.body.goalSecs, 7200)
+    assert.deepEqual({ ...res.body.prompt, snoozedUntil: 0 }, { enabled: true, afterMins: 2, snoozedUntil: 0 })
+    // Notes' own answer still has its extras.
+    const notes = await t.internalCall('GET', '/timer?app=notes', { key: NOTES_KEY, grant: samNotes })
+    assert.deepEqual(Object.keys(notes.body.subjects[0]).sort(), ['color', 'deckId', 'id', 'itemId', 'name'])
+    assert.ok('flashcardsUrl' in notes.body)
+    // Another account's timer shows its own subjects only.
+    const lees = await asBlank('GET', '/timer?app=blank', { grant: leeBlank })
+    assert.ok(lees.body.subjects.some((s) => s.id === leeOnly.id) && !lees.body.subjects.some((s) => s.id === maths.id))
+  })
+
+  test("Blank starts the timer on a Tidal subject id, with what it was doing, and Tidal says it is Blank's, on that subject", async () => {
+    await reset()
+    const adminBefore = sha256hex(t.readStateText())
+    const started = await timerAs({ action: 'start', subjectId: maths.id, detail: '  Topic   one ' })
+    assert.equal(started.status, 200)
+    const { elapsedMs, ...timer } = started.body.timer
+    assert.ok(elapsedMs >= 0 && elapsedMs < 10_000)
+    assert.deepEqual(timer, { active: true, paused: false, idle: false, source: 'blank', detail: 'Topic one', subject: { id: maths.id, name: 'Maths', color: maths.color } })
+    assert.deepEqual(started.body.subjects.map((s) => Object.keys(s).sort()), [['color', 'id', 'name'], ['color', 'id', 'name']])
+    // Blank decides whether a timer is its own by what a read of it says: who started it, and the subject's Tidal id.
+    const read = await asBlank('GET', '/timer?app=blank')
+    assert.equal(read.body.timer.source, 'blank'); assert.equal(read.body.timer.subject.id, maths.id); assert.equal(read.body.timer.active, true)
+    const page = (await stateOf()).timer
+    assert.deepEqual([page.active, page.subjectId, page.source, page.detail], [true, maths.id, 'blank', 'Topic one'])
+    // Other accounts' timers, and the admin's, are not touched.
+    assert.equal((await asBlank('GET', '/timer?app=blank', { grant: leeBlank })).body.timer.active, false)
+    assert.equal(sha256hex(t.readStateText()), adminBefore, "the admin's state is untouched")
+    const stopped = await timerAs({ action: 'stop' })
+    assert.equal(stopped.body.timer.active, false); assert.equal(stopped.body.timer.subject, null); assert.equal(stopped.body.timer.source, null)
+  })
+
+  test('starting the same subject again carries on: a paused timer is resumed, a running one is left alone', async () => {
+    await reset()
+    await timerAs({ action: 'start', subjectId: maths.id })
+    const startedAt = (await stateOf()).timer.startedAt
+    const paused = await timerAs({ action: 'pause' })
+    assert.equal(paused.body.timer.paused, true)
+    const resumed = await timerAs({ action: 'start', subjectId: maths.id, detail: 'Other' })
+    assert.equal(resumed.status, 200); assert.equal(resumed.body.timer.paused, false)
+    assert.deepEqual([resumed.body.timer.source, resumed.body.timer.detail], ['blank', null])
+    assert.equal((await stateOf()).timer.startedAt, startedAt, 'the same session')
+    const again = await timerAs({ action: 'start', subjectId: maths.id })
+    assert.equal(again.body.timer.active, true); assert.equal(again.body.timer.paused, false)
+    assert.equal((await stateOf()).timer.startedAt, startedAt)
+    await reset()
+  })
+
+  test("starting another subject ends the running session first, and saves it as Blank's", async () => {
+    await reset()
+    // The page can't make five minutes pass, so Sam's timer is saved as already five minutes old, and the server started again.
+    await t.halt()
+    const fiveMinutesAgo = Date.now() - 5 * 60_000
+    editState(sam.id, (state) => {
+      Object.assign(state.timer, { active: true, paused: false, subjectId: maths.id, startedAt: fiveMinutesAgo, runningSince: fiveMinutesAgo, accumulated: 0, source: 'blank', detail: 'Topic one', lastActivity: fiveMinutesAgo, idle: false, checkedMs: 0 })
+    })
+    await t.restart()
+    const switched = await timerAs({ action: 'start', subjectId: physics.id, detail: 'Waves' })
+    assert.equal(switched.status, 200)
+    assert.deepEqual([switched.body.timer.active, switched.body.timer.subject.id, switched.body.timer.source, switched.body.timer.detail], [true, physics.id, 'blank', 'Waves'])
+    const state = await stateOf()
+    const saved = state.sessions.filter((s) => s.source === 'blank')
+    assert.equal(saved.length, 1)
+    assert.deepEqual([saved[0].subjectId, saved[0].detail], [maths.id, 'Topic one'])
+    assert.ok(saved[0].duration >= 300 && saved[0].duration < 400, `five minutes, not ${saved[0].duration} seconds`)
+    assert.equal(state.timer.subjectId, physics.id)
+    // What a read of the sessions says of it is as for the others: the subject's name and colour, and nothing only Tidal keeps.
+    const seen = (await asBlank('GET', '/timer?app=blank')).body.sessions.find((s) => s.id === saved[0].id)
+    assert.deepEqual(Object.keys(seen).sort(), ['color', 'detail', 'duration', 'endTime', 'id', 'name', 'source', 'startTime', 'subjectId'])
+    assert.deepEqual([seen.name, seen.color], ['Maths', maths.color])
+    await reset()
+  })
+
+  test("a start on a subject that is missing, deleted or another account's is 404, and nothing changes whether a timer runs or not", async () => {
+    for (const running of [false, true]) {
+      await reset()
+      if (running) assert.equal((await timerAs({ action: 'start', subjectId: maths.id })).status, 200)
+      const before = await stateOf()
+      for (const [what, subjectId] of [['a deleted one', chemistry.id], ["another account's", leeOnly.id], ["the admin's", adminOnly.id], ['an unknown one', 'no-such-subject'],
+        ['none', undefined], ['null', null], ['a number', 7], ['an object', { id: maths.id }]]) {
+        const res = await timerAs({ action: 'start', subjectId, detail: 'Nope' })
+        assert.equal(res.status, 404, `${running ? 'running: ' : ''}${what}`); assert.deepEqual(res.body, NO_SUBJECT, what)
+      }
+      const after = await stateOf()
+      assert.equal(after.rev, before.rev, 'nothing was saved')
+      assert.deepEqual([after.timer.active, after.timer.subjectId, after.timer.startedAt, after.timer.source], [before.timer.active, before.timer.subjectId, before.timer.startedAt, before.timer.source])
+      assert.equal(after.sessions.length, before.sessions.length)
+    }
+    // Lee's and the admin's own timers were not started by any of it.
+    assert.equal((await asBlank('GET', '/timer?app=blank', { grant: leeBlank })).body.timer.active, false)
+    assert.equal((await t.api('GET', '/state')).body.timer.active, false)
+    await reset()
+  })
+
+  test('Blank starts by subjectId only, and the others by their own ids only', async () => {
+    await reset()
+    const itemId = await timerAs({ action: 'start', itemId: maths.id })
+    assert.equal(itemId.status, 404); assert.deepEqual(itemId.body, NO_SUBJECT)
+    for (const [app, key, grant] of [['notes', NOTES_KEY, samNotes], ['flashcards', FLASHCARDS_KEY, samFlash]]) {
+      const res = await t.internalCall('POST', '/timer', { key, grant, body: { app, action: 'start', subjectId: maths.id } })
+      assert.equal(res.status, 404, app); assert.deepEqual(res.body, NO_SUBJECT, app)
+    }
+    assert.equal((await stateOf()).timer.active, false)
+  })
+
+  test('pause, resume, stop, activity and snooze act on the timer as they do for the others, and an unknown action is 400', async () => {
+    await reset()
+    await timerAs({ action: 'start', subjectId: maths.id })
+    assert.equal((await timerAs({ action: 'pause' })).body.timer.paused, true)
+    const whilePaused = await timerAs({ action: 'activity' })
+    assert.equal(whilePaused.status, 200); assert.equal(whilePaused.body.timer.paused, true, 'activity does not undo a pause made by hand')
+    assert.equal((await timerAs({ action: 'resume' })).body.timer.paused, false)
+    const active = await timerAs({ action: 'activity' })
+    assert.equal(active.status, 200); assert.deepEqual([active.body.timer.active, active.body.timer.paused, active.body.timer.source], [true, false, 'blank'])
+    const snoozed = await timerAs({ action: 'snooze' })
+    assert.equal(snoozed.status, 200); assert.ok(snoozed.body.prompt.snoozedUntil > Date.now() + 29 * 60_000)
+    assert.deepEqual([snoozed.body.timer.active, snoozed.body.timer.paused], [true, false], 'a snooze leaves the timer alone')
+    for (const action of ['dance', undefined]) {
+      const refused = await timerAs({ action })
+      assert.equal(refused.status, 400, String(action)); assert.deepEqual(refused.body, { error: 'Unknown timer action.' })
+    }
+    const stopped = await timerAs({ action: 'stop' })
+    assert.deepEqual([stopped.body.timer.active, stopped.body.timer.subject], [false, null])
+    // With nothing running, activity and the rest are answered with the idle timer.
+    for (const action of ['activity', 'pause', 'resume', 'stop']) assert.equal((await timerAs({ action })).body.timer.active, false, action)
+  })
+
+  test("a Notes or GetFlashed key can't start Blank's timer, nor Blank's key theirs: 403 before the grant, and nothing changes", async () => {
+    await reset()
+    const before = await stateOf()
+    for (const [key, own] of [[NOTES_KEY, samNotes], [FLASHCARDS_KEY, samFlash]]) {
+      for (const grant of [own, samBlank, undefined]) {
+        for (const body of [{ app: 'blank', action: 'start', subjectId: maths.id }, { app: 'blank', action: 'snooze' }, { app: 'blank', action: 'stop' }]) {
+          const res = await t.internalCall('POST', '/timer', { key, grant, body })
+          assert.equal(res.status, 403, `${body.action}`); assert.deepEqual(res.body, WRONG_APP)
+        }
+      }
+    }
+    for (const [app, body] of [['notes', { action: 'start', itemId: 'x' }], ['flashcards', { action: 'start', itemId: 'x' }], ['notes', { action: 'snooze' }]]) {
+      const res = await t.internalCall('POST', '/timer', { key: BLANK_KEY, grant: samBlank, body: { app, ...body } })
+      assert.equal(res.status, 403, app); assert.deepEqual(res.body, WRONG_APP)
+    }
+    const after = await stateOf()
+    assert.equal(after.rev, before.rev); assert.equal(after.timer.active, false)
+  })
+
+  test('the old sync key still names only Notes and GetFlashed: app=blank is 400 Unknown app, and the admin is never given a Blank timer', async () => {
+    const before = sha256hex(t.readStateText())
+    for (const res of [
+      await t.internalCall('GET', '/timer?app=blank', { key: SYNC_KEY }),
+      await t.internalCall('POST', '/timer', { key: SYNC_KEY, body: { app: 'blank', action: 'start', subjectId: adminOnly.id } }),
+      await t.internalCall('POST', '/timer', { key: SYNC_KEY, body: { app: 'blank', action: 'activity' } }),
+      await t.internalCall('POST', '/timer', { key: SYNC_KEY, body: { app: 'blank', action: 'snooze' } }),
+    ]) {
+      assert.equal(res.status, 400); assert.deepEqual(res.body, { error: 'Unknown app.' })
+    }
+    assert.equal(sha256hex(t.readStateText()), before, "the admin's state is untouched")
+    assert.equal((await t.api('GET', '/state')).body.timer.active, false)
+    // Notes' and GetFlashed's timers are still the old key's, as before.
+    for (const app of ['notes', 'flashcards']) assert.equal((await t.internalCall('GET', `/timer?app=${app}`, { key: SYNC_KEY })).status, 200, app)
   })
 })
 

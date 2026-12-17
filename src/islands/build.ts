@@ -43,10 +43,12 @@ const build3: Record<string, number> = {
   mushhouse: 32, castle: 74, palace: 52, tower: 72, villa: 18, portal: 38,
 }
 for (const [name, height] of Object.entries(build3)) GROWTH[name] = { stages: 3, how: 'build', height }
-const build2: Record<string, number> = { jetty: 2, gate: 25, tent: 18, obelisk: 35, fountain: 23, goldarch: 33, cupcake_big: 46 }
+const build2: Record<string, number> = { jetty: 2, gate: 25, tent: 18, obelisk: 35, fountain: 23, goldarch: 33, cupcake_big: 46, starpillar: 31 }
 for (const [name, height] of Object.entries(build2)) GROWTH[name] = { stages: 2, how: 'build', height }
 // The buildings much wider or narrower than 28 px: their poles just outside their walls (from their drawings).
-const halves: Record<string, number> = { castle: 20, candycastle: 20, palace: 25, pyramid: 31, pyramid_s: 16, mushhouse: 17, sandcastle: 11 }
+const halves: Record<string, number> = {
+  castle: 20, candycastle: 20, palace: 25, pyramid: 31, pyramid_s: 16, mushhouse: 17, sandcastle: 11, starpillar: 8,
+}
 for (const [name, half] of Object.entries(halves)) GROWTH[name].half = half
 
 /**

@@ -332,3 +332,79 @@ sprite('glowbells', (c, x, y) => {
     }
   }
 })
+
+// ----- Aether Isle's new pieces -----
+
+// A rune stone: a standing slab of violet stone with a rune glowing pale blue on its face.
+sprite('runestone', (c, x, y) => {
+  c.shadow(x + 3, y + 1, 6.5, 2)
+  c.glow(x, y - 8, 8, '#7cf0ff', 0.14)
+  c.poly([[x - 4.4, y], [x - 4.8, y - 13], [x - 1.6, y - 16.4], [x + 2.6, y - 15.2], [x + 2.6, y + 0.4]], '#8f72e0')
+  c.poly([[x + 2.6, y + 0.4], [x + 2.6, y - 15.2], [x + 4.6, y - 13.4], [x + 4.6, y - 0.4]], '#6447b3')
+  c.path(`M${f1(x - 4.8)} ${f1(y - 13)} L${f1(x - 1.6)} ${f1(y - 16.4)} L${f1(x + 2.6)} ${f1(y - 15.2)}`, { stroke: '#b9a0ff', sw: 0.9 })
+  c.path(
+    `M${f1(x - 1.4)} ${f1(y - 3)} V${f1(y - 12)} M${f1(x - 1.4)} ${f1(y - 9.5)} L${f1(x + 1.4)} ${f1(y - 12)} M${f1(x - 1.4)} ${f1(y - 7)} L${f1(x + 1.4)} ${f1(y - 4.4)}`,
+    { stroke: '#b6f6ff', sw: 1.1 },
+  )
+})
+
+// A star pillar: a slim pale column on a round step, a gold star glowing on its top.
+sprite('starpillar', (c, x, y) => {
+  c.shadow(x + 3, y + 1, 6, 2)
+  c.cylinder(x, y, 4.8, 2.4, '#e6dcff', '#b9a0ff')
+  c.cylinder(x, y - 2.4, 2.4, 17, '#e6dcff', '#b9a0ff')
+  c.cylinder(x, y - 19.4, 3.6, 1.8, '#f3edff', '#c9b3ff')
+  const sy = y - 26.5
+  c.glow(x, sy, 8, '#fff3a0', 0.24)
+  const star: [number, number][] = []
+  for (let k = 0; k < 10; k++) {
+    const a = -Math.PI / 2 + (k * Math.PI) / 5
+    const r = k % 2 ? 1.9 : 4.4
+    star.push([x + Math.cos(a) * r, sy + Math.sin(a) * r])
+  }
+  c.poly(star, '#ffd84f')
+  c.circ(x, sy, 1.5, '#fffbe0')
+})
+
+// Crystal shards: a few loose shards in the ground, leaning every way, catching the light.
+sprite('shards', (c, x, y, o) => {
+  const col: readonly [string, string] = o.c ?? ['#f0c6ff', '#c98af0']
+  c.shadow(x + 2, y + 1, 8, 2, 0.15)
+  for (const [dx, dy, h, w, tilt] of [[-5, 0.4, 6, 1.7, -2.6], [0.5, -0.6, 9.5, 2.1, 1.2], [5.2, 1, 5, 1.5, 2.6], [2.4, 1.8, 3.6, 1.3, -1]] as const) {
+    const bx = x + dx
+    const by = y + dy
+    const tx = bx + tilt
+    c.poly([[bx - w, by], [tx - w * 0.6, by - h + w], [tx, by - h - w * 0.6], [bx + w, by]], col[0])
+    c.poly([[bx, by + 0.4], [tx, by - h - w * 0.6], [bx + w, by]], col[1])
+  }
+  for (const [dx, dy] of [[1.6, -11], [-6.6, -6.5]] as const) {
+    c.line(x + dx - 1.6, y + dy, x + dx + 1.6, y + dy, '#ffffff', 0.6)
+    c.line(x + dx, y + dy - 1.6, x + dx, y + dy + 1.6, '#ffffff', 0.6)
+  }
+})
+
+// A wisp: a little flame of light hovering over the ground, its tail trailing behind it (`c` its colour).
+sprite('wisp', (c, x, y, o) => {
+  const col: string = o.c ?? '#b6f6ff'
+  const wy = y - 15
+  c.shadow(x, y, 4, 1.4, 0.12)
+  c.glow(x, wy, 9, col, 0.22)
+  c.path(`M${f1(x - 2.4)} ${f1(wy - 1.6)} Q${f1(x - 5.5)} ${f1(wy + 2)} ${f1(x - 8)} ${f1(wy + 1)} Q${f1(x - 4.6)} ${f1(wy + 5.4)} ${f1(x + 1.6)} ${f1(wy + 2.2)} Z`, { fill: col, extra: ' opacity="0.6"' })
+  c.circ(x, wy, 2.8, col)
+  c.circ(x - 0.7, wy - 0.7, 1.3, '#ffffff')
+})
+
+// Moon blooms: pale star-petalled flowers on slim stems, their hearts glowing gold.
+sprite('moonbloom', (c, x, y) => {
+  for (const a of [210, 330, 250]) c.leaf(x, y, a, 5, 1.3, '#5c9fd1', 0.05)
+  for (const [dx, dy, h] of [[-4, 0.5, 6], [3, -0.5, 8.5], [0.5, 1.5, 4.5], [6, 1.2, 5]] as const) {
+    const fx = x + dx
+    const fy = y + dy - h
+    c.line(fx, y + dy, fx, fy, '#7d9fd9', 0.8)
+    for (let k = 0; k < 5; k++) {
+      const a = -Math.PI / 2 + (k * 2 * Math.PI) / 5
+      c.ell(fx + Math.cos(a) * 1.4, fy + Math.sin(a) * 1, 1.2, 0.9, '#f3edff')
+    }
+    c.circ(fx, fy, 0.9, '#ffe98a')
+  }
+})

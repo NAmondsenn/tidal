@@ -191,5 +191,9 @@ describe('every upgrade shows', () => {
     keepsTheRules(d)
     everyUpgradeShows(d)
   })
-  it.todo('Frost Isle draws something new at every one of its upgrades')
+  it('Frost Isle has a step for each of its 60 upgrades, and each draws something new', () => {
+    const d = DESIGNS.find((x) => x.id === 'frost')!
+    keepsTheRules(d)
+    everyUpgradeShows(d)
+  })
 })

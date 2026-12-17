@@ -257,6 +257,120 @@ sprite('cabin', (c, x, y) => {
   })
 })
 
+// A wooden sled with curled red runners and a rope to pull it by.
+sprite('sled', (c, x, y) => {
+  c.shadow(x + 1, y + 1, 10, 2.2, 0.16)
+  for (const [dx, dy] of [[2, -2], [0, 0]] as const) {
+    c.path(`M${f1(x - 9 + dx)} ${f1(y + dy)} L${f1(x + 7 + dx)} ${f1(y + dy)} Q${f1(x + 10.5 + dx)} ${f1(y + dy)} ${f1(x + 10 + dx)} ${f1(y + dy - 3.5)}`, {
+      stroke: '#c2362c',
+      sw: 1.2,
+    })
+    for (const sx of [-6, 4]) c.line(x + sx + dx, y + dy, x + sx + dx, y + dy - 3, '#8c6538', 0.9)
+  }
+  c.poly([[x - 8, y - 3], [x + 7, y - 3], [x + 9.5, y - 5.5], [x - 5.5, y - 5.5]], '#c99a62')
+  for (const sx of [-3, 1, 5]) c.line(x + sx, y - 3, x + sx + 2.3, y - 5.5, '#8c6538', 0.6)
+  c.path(`M${f1(x + 10)} ${f1(y - 3.5)} Q${f1(x + 14)} ${f1(y - 3)} ${f1(x + 13)} ${f1(y + 1.5)}`, { stroke: '#e6d3a8', sw: 0.7 })
+})
+
+// Two pairs of skis and their poles leaning on a wooden rack in the snow.
+sprite('skirack', (c, x, y) => {
+  c.shadow(x + 3, y + 1, 9, 2.4, 0.16)
+  for (const dx of [-8, 8]) c.line(x + dx, y + 0.5, x + dx, y - 11, '#7a5230', 1.4)
+  c.line(x - 9.5, y - 10, x + 9.5, y - 10, '#8a5a33', 1.4)
+  for (const [dx, col] of [[-5.5, '#e5483e'], [-3.5, '#e5483e'], [1.5, '#2f6fd6'], [3.5, '#2f6fd6']] as const) {
+    c.line(x + dx, y + 1, x + dx + 1.6, y - 17, col, 1.5)
+    c.line(x + dx + 1.6, y - 17, x + dx + 2.6, y - 18, col, 1.5)
+  }
+  for (const dx of [6, 7.5]) {
+    c.line(x + dx, y + 1, x + dx - 1, y - 15, '#3a3a40', 0.6)
+    c.ell(x + dx - 0.1, y - 1, 1.2, 0.5, '#3a3a40')
+  }
+})
+
+// A snow fort: a wall of packed snow blocks with a red flag, and a pile of snowballs in front.
+sprite('snowfort', (c, x, y) => {
+  c.shadow(x + 3, y + 2, 13, 3.5, 0.14)
+  c.box(x, y - 11, 11, 8, ['#ffffff', '#eef4f9', '#c3d2df'], 3)
+  for (const bx of [-10, -3.5, 3, 9.5]) {
+    c.rect(x + bx - 1.8, y - 17.5, 3.6, 3.5, '#ffffff')
+    c.rect(x + bx + 0.9, y - 17.5, 0.9, 3.5, '#dfe8f0')
+  }
+  c.line(x - 11, y - 4, x + 11, y - 4, '#c3d2df', 0.6)
+  for (const bx of [-7, 0, 7]) c.line(x + bx, y - 8, x + bx, y - 4, '#c3d2df', 0.6)
+  for (const bx of [-3.5, 3.5]) c.line(x + bx, y - 4, x + bx, y, '#c3d2df', 0.6)
+  c.line(x + 9.5, y - 17.5, x + 9.5, y - 27, '#7a5230', 0.9)
+  c.poly([[x + 9.5, y - 27], [x + 15, y - 25], [x + 9.5, y - 23]], '#e5483e')
+  for (const [dx, dy] of [[-8, 3], [-5.4, 3.2], [-6.7, 1.3]] as const) {
+    c.circ(x + dx, y + dy, 1.5, '#ffffff')
+    c.circ(x + dx + 0.5, y + dy + 0.4, 0.9, '#dfe8f0')
+  }
+})
+
+// A fishing hole cut in the ice: dark water in a rim of snow, a rod propped over it and a fish caught beside it.
+sprite('fishhole', (c, x, y) => {
+  c.ell(x, y, 6.5, 3.6, '#eef8fd')
+  c.ell(x, y + 0.2, 5, 2.6, '#1f5f8a')
+  c.ell(x - 1.2, y - 0.5, 2.6, 0.8, '#4fa3d0', ' opacity="0.6"')
+  c.line(x + 6.5, y + 1.5, x + 5.5, y - 5, '#7a5230', 0.9)
+  c.line(x + 9.5, y + 1.2, x - 0.5, y - 12, '#7a5230', 0.9)
+  c.line(x - 0.5, y - 12, x - 0.5, y, '#ffffff', 0.5, ' opacity="0.85"')
+  c.poly([[x - 11.5, y + 2.3], [x - 13.5, y + 0.8], [x - 13.5, y + 3.8]], '#6f97b0')
+  c.ell(x - 8.8, y + 2.3, 3, 1.2, '#8fb3c9')
+  c.circ(x - 7, y + 2, 0.35, '#26262b')
+})
+
+// A polar bear ambling along, cream-white with a black nose and eye.
+sprite('polarbear', (c, x, y) => {
+  const fur = '#f6efdc'
+  const far = '#d8ccae'
+  c.shadow(x + 1, y + 1, 12, 2.6, 0.18)
+  for (const dx of [-5, 5]) c.rect(x + dx, y - 5, 2.8, 5.4, far)
+  c.ell(x - 1, y - 7.5, 9, 4.8, far)
+  c.ell(x - 1, y - 7.8, 8.5, 4.4, fur)
+  c.ell(x + 4.5, y - 8.6, 4.2, 4.2, fur)
+  for (const dx of [-8, 2.5]) {
+    c.rect(x + dx, y - 5.5, 3.2, 6, fur)
+    c.rect(x + dx, y - 0.4, 3.2, 0.9, far)
+  }
+  c.ell(x - 1, y - 4.6, 6.5, 1.2, far, ' opacity="0.5"')
+  c.circ(x + 8.4, y - 10.4, 1.2, far)
+  c.ell(x + 10, y - 7.8, 3.8, 2.8, fur)
+  c.ell(x + 13, y - 7, 2, 1.5, fur)
+  c.circ(x + 14.6, y - 7.3, 0.8, '#26262b')
+  c.circ(x + 10.8, y - 8.8, 0.55, '#26262b')
+})
+
+// A flat ice floe drifting on the sea; with `seal` a grey seal lies on it.
+sprite('icefloe', (c, x, y, o) => {
+  const s: number = o.s ?? 1
+  const top: [number, number][] = [[-12, -1], [-7, -4.5], [4, -5], [12, -2], [9, 1.5], [-6, 2]]
+  c.ell(x, y + 2.5 * s, 14 * s, 3.6 * s, '#ffffff', ' opacity="0.25"')
+  c.poly(top.map(([a, b]) => [x + a * s, y + b * s + 2.2]), '#9cc9e2')
+  c.poly(top.map(([a, b]) => [x + a * s, y + b * s]), '#f4fbff')
+  c.ell(x - 3 * s, y - 2.5 * s, 4 * s, 1 * s, '#ffffff')
+  if (o.seal) {
+    c.poly([[x - 6, y - 2.5], [x - 9, y - 4.5], [x - 9, y - 1]], '#5f6b78')
+    c.ell(x, y - 3.4, 6.5, 2.5, '#7d8a96')
+    c.ell(x, y - 2.6, 5, 1.2, '#a7b2bc')
+    c.circ(x + 6.2, y - 5.4, 2.3, '#7d8a96')
+    c.circ(x + 7, y - 6, 0.45, '#26262b')
+    c.circ(x + 8.4, y - 5, 0.45, '#26262b')
+    c.ell(x + 2.5, y - 1.4, 1.6, 0.7, '#5f6b78')
+  }
+})
+
+// A lamp post with a warm lantern, a cap of snow on its top.
+sprite('snowlamp', (c, x, y) => {
+  c.shadow(x + 2, y + 1, 4, 1.6, 0.16)
+  c.glow(x, y - 20, 7, '#ffd97a', 0.22)
+  c.rect(x - 0.9, y - 17, 1.8, 17, '#2f3640')
+  c.rect(x - 2, y - 1.4, 4, 1.4, '#2f3640')
+  c.rect(x - 2.6, y - 23, 5.2, 6, '#2f3640')
+  c.rect(x - 1.8, y - 22.2, 3.6, 4.4, '#ffd97a')
+  c.poly([[x - 3.6, y - 23], [x + 3.6, y - 23], [x, y - 26.5]], '#2f3640')
+  c.ell(x, y - 25.4, 3, 1.3, '#ffffff')
+})
+
 const AURORA_BANDS: readonly (readonly [string, number])[] = [
   ['#5cf2b0', 5], ['#b48cff', 4], ['#7cf0ff', 3], ['#ff9ad5', 3.5], ['#ffe66b', 3], ['#7aa8ff', 4],
 ]

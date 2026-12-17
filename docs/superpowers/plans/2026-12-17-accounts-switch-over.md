@@ -145,6 +145,7 @@ IFS= read -rsp 'Anthropic API key for Notes (not shown): ' key < /dev/tty; echo
 install -d -m 700 /root/backups
 cp -p "$f" "/root/backups/notes.env.before-ai-key-$(date +%Y%m%d-%H%M%S)"
 tmp=$(mktemp "$f.new.XXXXXX")
+trap 'rm -f "$tmp"' EXIT
 chown --reference="$f" "$tmp"; chmod --reference="$f" "$tmp"
 { grep -v '^ANTHROPIC_API_KEY=' "$f" || true; printf 'ANTHROPIC_API_KEY=%s\n' "$key"; } > "$tmp"
 mv -f "$tmp" "$f"; unset key
@@ -152,7 +153,7 @@ echo set
 systemctl restart notes; sleep 3; systemctl is-active notes
 EOF
 ```
-Check: `journalctl -u notes -n 15 --no-pager` is clean and shows no key; in Notes, Summary on a note makes a summary. To take the key away again: delete the `ANTHROPIC_API_KEY=` line from `/etc/notes.env` and `systemctl restart notes` (summaries go off, nothing else changes), and end the key in the Anthropic console.
+Check: `journalctl -u notes -n 15 --no-pager` is clean and shows no key; in Notes, Summary on a note makes a summary. To take the key away again: delete the `ANTHROPIC_API_KEY=` line from `/etc/notes.env` and `systemctl restart notes` (summaries go off, nothing else changes), and end the key in the Anthropic console. A failure part way leaves `/etc/notes.env` as it was and no `notes.env.new.*` beside it (the trap removes the temp file). Each run's backup `/root/backups/notes.env.before-ai-key-<stamp>` holds the key it replaced, so after a rotation, once the new key works, delete the older backups (`ls /root/backups/notes.env.before-ai-key-*`).
 
 ## Hardware note
 CT 105 has 512 MB. The new versions use about the same memory as the old ones, so no change is needed for the switch; the 30 to 90 MB per app headroom is thin, and 1 GB would give room for the previews or a second account's heavy use.

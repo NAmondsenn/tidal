@@ -54,10 +54,60 @@ Do it when no Tidal timer is running and he isn't mid-note. About 30 minutes. Th
 - **B8. Tidy.** Stop and remove the preview units on CT 109; keep `/root/backups/before-accounts-*` for 30 days.
 
 ### B9. The way back (per app, any time)
-- **Tidal:** stop; `runuser -u tidal -- env TIDAL_DATA=/var/lib/tidal /opt/node24/bin/node /opt/tidal/deploy/accounts-down.mjs`; restore the old code from the deploy backup; put `TIDAL_SYNC_KEY` back if B7 ran; start. Keeps every session and setting made since.
-- **Notes:** stop; copy `accounts/<his id>/{records,assets,summaries,index.jsonl,meta.json}` back over the originals; remove the drop-in, `daemon-reload`; restore the old code from the deploy backup and `NOTES_PASSWORD`/`TIDAL_SYNC_KEY` from the env backup; start. His devices keep working (same server id); other accounts' notes stay in `accounts/` untouched.
-- **GetFlashed:** stop; `runuser -u getflashed -- /opt/node24/bin/node -e` to `DELETE FROM auth_sessions` on `/var/lib/getflashed/data.db`; restore the old code from the deploy backup and the env backup; start. Signs in with the old password; his data is the same rows.
-- **Going forward again after a way back:** clear the apps' sessions and stored grants (GetFlashed `tidal_grant_enc` and `auth_sessions`; Notes `sessions.json` and the grants in `accounts.json`), then redo that app's step.
+Each app goes back on its own, as root on CT 105. Nothing here touches the other two apps' data. First, name the backups once per shell (check each `echo`: the code backup must be the one from that app's own deploy step, the newest unless a later deploy came after):
+
+```bash
+ENVB=$(ls -d /root/backups/env-before-accounts-* | tail -1); echo "$ENVB"          # the three env files as they were before B1 (tidal.env, notes.env, getflashed.env)
+CODE_TIDAL=$(ls -d /root/backups/pre-tidal-[0-9]* | tail -1); echo "$CODE_TIDAL"            # made by deploy.sh in B2
+CODE_NOTES=$(ls -d /root/backups/pre-notes-[0-9]* | tail -1); echo "$CODE_NOTES"            # B3
+CODE_GF=$(ls -d /root/backups/pre-getflashed-[0-9]* | tail -1); echo "$CODE_GF"             # B4
+```
+
+A helper that puts an old line back in an env file only if it is missing, printing nothing (the value never reaches the screen):
+
+```bash
+putback() { grep -q "^$2=" "$1" || grep "^$2=" "$ENVB/$3" >> "$1" || true; }
+```
+
+- **Tidal:**
+  ```bash
+  systemctl stop tidal
+  runuser -u tidal -- env TIDAL_DATA=/var/lib/tidal /opt/node24/bin/node /opt/tidal/deploy/accounts-down.mjs
+  (cd "$CODE_TIDAL" && cp -a ./. /opt/tidal/)
+  putback /etc/tidal.env TIDAL_SYNC_KEY tidal.env       # a no-op unless B7 removed it
+  systemctl start tidal; sleep 3; systemctl is-active tidal; journalctl -u tidal -n 15 --no-pager
+  ```
+  Keeps every account, session and setting made since. It drops only the grants, one-time codes and the deleted-accounts list. Notes and GetFlashed then sync only through `TIDAL_SYNC_KEY` (put back below for each).
+- **Notes:**
+  ```bash
+  systemctl stop notes
+  ID=$(grep '^TIDAL_ADMIN_ACCOUNT_ID=' /etc/notes.env | cut -d= -f2)
+  runuser -u notes -- sh -c 'cd /var/lib/notes/accounts/"$1" && for x in records assets summaries index.jsonl meta.json; do if [ -e "$x" ]; then cp -a "$x" /var/lib/notes/; fi; done' sh "$ID"
+  rm -f /etc/systemd/system/notes.service.d/accounts.conf; rmdir /etc/systemd/system/notes.service.d 2>/dev/null; systemctl daemon-reload
+  (cd "$CODE_NOTES" && rm -rf /opt/notes/dist && cp -a dist server deploy /opt/notes/)
+  putback /etc/notes.env NOTES_PASSWORD notes.env; putback /etc/notes.env TIDAL_SYNC_KEY notes.env
+  systemctl start notes; sleep 3; systemctl is-active notes; journalctl -u notes -n 15 --no-pager
+  ```
+  His edits since the switch are copied back over the originals first, so his devices carry on (same server id). Other accounts' notes stay in `/var/lib/notes/accounts/` untouched and unseen by the old version. Do the copy before the start, never after.
+- **GetFlashed:**
+  ```bash
+  systemctl stop getflashed
+  runuser -u getflashed -- /opt/node24/bin/node -e "const {DatabaseSync}=require('node:sqlite');const d=new DatabaseSync('/var/lib/getflashed/data.db');d.exec('DELETE FROM auth_sessions');d.close()"
+  (cd "$CODE_GF" && cp -a server.js lib public scripts package.json package-lock.json README.md .env.example /opt/getflashed/)
+  putback /opt/getflashed/.env TIDAL_SYNC_KEY getflashed.env
+  systemctl start getflashed; sleep 3; systemctl is-active getflashed; journalctl -u getflashed -n 15 --no-pager
+  ```
+  Run `cd /opt/getflashed && PATH=/opt/node24/bin:$PATH npm ci --omit=dev` before the start only if B4's deploy printed that it ran it (it does not when `package-lock.json` is unchanged). That restore also puts back `lib/passwords.js` and `scripts/reset-password.js`. He signs in with the old password; his data is the same rows.
+- **After any of them:** check the old app answers and he can use it, and that the other two still work. If Tidal went back but the apps did not, they sync through grants Tidal no longer knows, so go back or finish all three.
+- **Going forward again after a way back:** redo that app's step (B2 to B4), but first clear its sessions and stored grants so that everyone signs in again through Tidal. Run these as root on CT 105, with the app stopped:
+  ```bash
+  # GetFlashed (service getflashed stopped)
+  runuser -u getflashed -- /opt/node24/bin/node -e "const {DatabaseSync}=require('node:sqlite');const d=new DatabaseSync('/var/lib/getflashed/data.db');d.exec('UPDATE users SET tidal_grant_enc = NULL; DELETE FROM auth_sessions');d.close()"
+  # Notes (service notes stopped)
+  runuser -u notes -- /opt/node24/bin/node -e "const fs=require('fs');const d='/var/lib/notes/';const a=JSON.parse(fs.readFileSync(d+'accounts.json','utf8'));for(const e of Object.values(a.accounts))e.grant=null;fs.writeFileSync(d+'accounts.json',JSON.stringify(a),{mode:0o600});fs.writeFileSync(d+'sessions.json',JSON.stringify({sessions:[]}),{mode:0o600})"
+  ```
+  Tidal needs nothing: it brings a version-1 file up to version 2 itself on its next start.
+- **Whole-data fallback:** B0's copies in `/root/backups/before-accounts-<stamp>/` (`/var/lib/tidal`, `data.db`, `/var/lib/notes`) are the last resort: stop the app, restore from there as its owner, start it. Keep them 30 days (B8).
 
 ### B10. Numbers to check
 Tidal: his total hours and session count unchanged. Notes: 45 records, 102 pictures, fingerprint equal. GetFlashed: 5 decks, 29 cards, review rows equal, 9 exams, AI key present. (Re-read the live figures at B0: they may have grown since 15 Dec.)

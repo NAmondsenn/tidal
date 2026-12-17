@@ -231,3 +231,104 @@ sprite('eyes', (c, x, y) => {
   c.circ(x, y - 7, 4.8, '#241e33')
   for (const dx of [-2, 2]) c.ell(x + dx, y - 6, 1, 0.6, '#8dffb8')
 })
+
+// ----- Mushroom Grove's new pieces -----
+
+// A glow snail: a pale body under a teal shell whose spiral glows.
+sprite('glowsnail', (c, x, y) => {
+  c.shadow(x + 1, y + 1, 6, 1.8)
+  c.path(`M${f1(x - 6.5)} ${f1(y)} Q${f1(x - 7)} ${f1(y - 3.6)} ${f1(x - 4.6)} ${f1(y - 3.4)} L${f1(x + 4)} ${f1(y - 1.8)} Q${f1(x + 6.4)} ${f1(y - 1)} ${f1(x + 5)} ${f1(y + 0.4)} Z`, '#c8d6b4')
+  for (const dx of [-6.2, -4.6]) {
+    c.line(x + dx + 0.6, y - 3, x + dx - 0.6, y - 6.6, '#c8d6b4', 0.7)
+    c.circ(x + dx - 0.6, y - 6.8, 0.6, '#3d3557')
+  }
+  c.glow(x + 0.6, y - 5.4, 6.5, '#7ff7ef', 0.18)
+  c.circ(x + 0.6, y - 5.2, 4.4, '#1f9e93')
+  c.circ(x + 0.9, y - 5.5, 3.5, '#2fcfc0')
+  c.path(`M${f1(x + 0.9)} ${f1(y - 5.5)} m-1.2 0 a1.2 1.2 0 1 1 2.4 0 a2.2 2.2 0 1 1 -4.2 -0.4`, { stroke: '#b6fff8', sw: 0.8 })
+  c.circ(x - 0.8, y - 7.4, 0.8, '#ffffff', ' opacity="0.6"')
+})
+
+// Puffballs: three round cream fungi in the moss, the biggest puffing a little cloud of spores.
+sprite('puffballs', (c, x, y) => {
+  c.shadow(x + 3, y + 1, 9, 2.6)
+  for (const [dx, dy, r] of [[0.5, -1.2, 4.6], [-4.6, 0.6, 3.3], [4, 1, 2.6]] as const) {
+    const bx = x + dx
+    const by = y + dy - r * 0.85
+    c.circ(bx, by, r, '#efe4cc')
+    c.path(`M${f1(bx + r * 0.2)} ${f1(by - r * 0.98)} A${f1(r)} ${f1(r)} 0 0 1 ${f1(bx + r * 0.3)} ${f1(by + r * 0.95)} A${f1(r)} ${f1(r * 0.55)} 0 0 0 ${f1(bx + r)} ${f1(by)} Z`, '#d9caa8')
+    c.circ(bx - r * 0.4, by - r * 0.4, r * 0.28, '#ffffff', ' opacity="0.55"')
+    c.circ(bx + r * 0.15, by + r * 0.2, 0.45, '#b39d74')
+    c.circ(bx - r * 0.3, by + r * 0.35, 0.4, '#b39d74')
+  }
+  for (const [dx, dy, r, op] of [[1, -11.5, 1.5, 0.55], [2.6, -14.5, 2, 0.4], [1.2, -18, 2.5, 0.25]] as const) {
+    c.circ(x + dx, y + dy, r, '#f2e8d5', ` opacity="${op}"`)
+  }
+})
+
+// A fallen log furred with glow moss on its back, two tiny mushrooms growing out of it.
+sprite('mosslog', (c, x, y) => {
+  c.shadow(x + 3, y + 1.5, 12, 2.8)
+  c.rect(x - 10, y - 7.5, 19, 7.5, '#7a5238', ' rx="3.2"')
+  c.rect(x - 10, y - 3, 19, 3, '#5a3f2e', ' rx="1.5"')
+  c.line(x - 7, y - 4.6, x + 4, y - 4.6, '#5a3f2e', 0.6)
+  c.ell(x + 9, y - 3.75, 2.6, 3.75, '#c99a62')
+  ring(c, x + 9, y - 3.75, 1.5, 2.1, '#a07548', 0.6)
+  for (const [dx, rx, col] of [[-6, 4.6, '#2fae9f'], [0, 4.2, '#38c2b1'], [5, 3.8, '#2fae9f']] as const) c.ell(x + dx, y - 7.4, rx, 1.9, col)
+  for (const dx of [-7.5, -1.5, 4]) c.circ(x + dx, y - 8, 0.6, '#b6fff8')
+  mushroom(c, x - 3, y - 8, 4.5, 2.6, '#e8434b', false)
+  mushroom(c, x + 2.5, y - 8.4, 3.4, 2.1, '#3ff0e0', false, '#7ff7ef')
+})
+
+// An old stump with shelf fungi stepping up its sides, orange and teal, and a pad of moss on top.
+sprite('stump', (c, x, y) => {
+  c.shadow(x + 3, y + 1, 8, 2.4)
+  for (const k of [-1, 1]) c.path(`M${f1(x + 4.2 * k)} ${f1(y - 3)} q${f1(2 * k)} 2 ${f1(3.6 * k)} 2.6`, { stroke: '#5a3f2e', sw: 1.6 })
+  c.cylinder(x, y, 5.2, 11, '#c99a62', '#7a5238')
+  ring(c, x, y - 11, 3, 1.9, '#a07548', 0.6, 0.8)
+  c.ell(x - 1.4, y - 11.2, 2.4, 1, '#2fae9f')
+  for (const [dx, dy, rx, col] of [[5.6, -3.4, 3.4, '#ff9f45'], [6, -7.6, 2.6, '#ffb86b'], [-4.8, -6, 2.6, '#3ff0e0']] as const) {
+    c.ell(x + dx, y + dy, rx, 1.3, shade(col, -0.25))
+    c.ell(x + dx, y + dy - 0.5, rx * 0.9, 0.9, col)
+  }
+  c.glow(x - 4.8, y - 6.4, 3.6, '#7ff7ef', 0.16)
+})
+
+// A glow fern: arching fronds of teal leaflets, the young ones still curled and glowing at their tips.
+sprite('glowfern', (c, x, y) => {
+  for (const [a, L] of [[200, 11], [228, 13], [262, 14], [296, 13], [330, 11]] as const) {
+    const rad = (a * Math.PI) / 180
+    const ex = x + Math.cos(rad) * L
+    const ey = y - 1 + Math.sin(rad) * L * 0.75 + L * 0.25
+    const mx = x + Math.cos(rad) * L * 0.5
+    const my = y - 1 + Math.sin(rad) * L * 0.5
+    c.path(`M${f1(x)} ${f1(y)} Q${f1(mx)} ${f1(my - 2)} ${f1(ex)} ${f1(ey)}`, { stroke: '#1d7a63', sw: 0.9 })
+    for (let k = 1; k <= 4; k++) {
+      const t = k / 5
+      const px = x + (ex - x) * t
+      const py = y + (ey - y) * t - 2 * t * (1 - t) * 2
+      for (const s of [-1, 1]) c.leaf(px, py, a + s * 55, 3.2 * (1 - t * 0.5), 0.9, k % 2 ? '#28a080' : '#1f8a6e', 0.05)
+    }
+  }
+  for (const dx of [-2.5, 2]) {
+    c.path(`M${f1(x + dx * 0.4)} ${f1(y)} Q${f1(x + dx)} ${f1(y - 8)} ${f1(x + dx * 1.6)} ${f1(y - 10)}`, { stroke: '#28a080', sw: 0.9 })
+    c.circ(x + dx * 1.6 + 0.6, y - 10.4, 1.2, '#7ff7ef')
+    c.circ(x + dx * 1.6 + 0.6, y - 10.4, 2.6, '#7ff7ef', ' opacity="0.25"')
+  }
+})
+
+// Glow bells: arching stems hung with little bell flowers that glow lilac and teal.
+sprite('glowbells', (c, x, y) => {
+  for (const a of [215, 325]) c.leaf(x, y, a, 6, 1.4, '#1d7a63', 0.05)
+  for (const [dx, h, lean, col] of [[-3, 13, -5, '#c9a6ff'], [1, 16, 5, '#7ff7ef'], [3.5, 10, 5.5, '#c9a6ff']] as const) {
+    const bx = x + dx
+    const tx = bx + lean
+    c.path(`M${f1(bx)} ${f1(y)} Q${f1(bx + lean * 0.2)} ${f1(y - h - 3)} ${f1(tx)} ${f1(y - h + 2)}`, { stroke: '#1d7a63', sw: 1 })
+    for (const [t, s] of [[1, 1], [0.62, 0.8]] as const) {
+      const fx = bx + lean * t * t
+      const fy = y - h + 2 + (1 - t) * -1.5 + (t < 1 ? 1.4 : 0)
+      c.glow(fx, fy + 1.6, 3.4 * s, col, 0.2)
+      c.path(`M${f1(fx - 1.5 * s)} ${f1(fy + 2.8 * s)} Q${f1(fx - 1.5 * s)} ${f1(fy)} ${f1(fx)} ${f1(fy)} Q${f1(fx + 1.5 * s)} ${f1(fy)} ${f1(fx + 1.5 * s)} ${f1(fy + 2.8 * s)} Z`, col)
+    }
+  }
+})

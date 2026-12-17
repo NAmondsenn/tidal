@@ -209,4 +209,9 @@ describe('every upgrade shows', () => {
     keepsTheRules(d)
     everyUpgradeShows(d)
   })
+  it('Mushroom Grove has a step for each of its 40 upgrades, and each draws something new', () => {
+    const d = DESIGNS.find((x) => x.id === 'mushroom')!
+    keepsTheRules(d)
+    everyUpgradeShows(d)
+  })
 })

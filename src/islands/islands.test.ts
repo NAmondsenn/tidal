@@ -234,9 +234,11 @@ describe('drawIsland', () => {
     expect([...stagesAt(design, total).values()].filter((s) => s.lastStep >= 8)).toHaveLength(3)
     expect(count(m, '<g class="piece-new piece-d')).toBe(3)
     for (const d of [0, 1, 2]) expect(count(m, `<g class="piece-new piece-d${d}">`)).toBe(1)
-    // each halo comes just before its piece's group, with the same delay, so the glow sits under the piece
-    expect(count(m, '<ellipse class="piece-halo')).toBe(3)
-    for (const d of [0, 1, 2]) expect(m).toMatch(new RegExp(`<ellipse class="piece-halo piece-d${d}"[^>]*/><g class="piece-new piece-d${d}">`))
+    // each halo comes just before its piece's group, with the same delay, so the glow sits under the piece (none in the sky)
+    const inner = (d: number) => m.split(`<g class="piece-new piece-d${d}">`)[1].split('</g>')[0]
+    const sky = [0, 1, 2].filter((d) => inner(d).includes('>sky<'))
+    expect(count(m, '<ellipse class="piece-halo')).toBe(3 - sky.length)
+    for (const d of [0, 1, 2].filter((d) => !sky.includes(d))) expect(m).toMatch(new RegExp(`<ellipse class="piece-halo piece-d${d}"[^>]*/><g class="piece-new piece-d${d}">`))
     // the drop-in only wraps: take away the groups and the halos and the drawing is the plain one
     const bare = (s: string) => s.replace(/<ellipse class="piece-halo[^>]*\/>/g, '').replace(/<\/?g[^>]*>/g, '')
     const plain = draw({ progress: 1 })
@@ -268,6 +270,38 @@ describe('drawIsland', () => {
     expect(part.map(([dd]) => dd).sort()).toEqual([0, 1, 2])
     expect(part.find(([dd]) => dd === 0)?.[1]).toBe(labelOf(7))
     expect(part.find(([dd]) => dd === 2)?.[1]).toBe(labelOf(9))
+  })
+  it('lets a piece already standing grow in place (piece-grown) rather than drop in again', () => {
+    // a two-stage labelled piece: its first stage before `fresh`, its second after
+    const d: IslandDesign = { ...design, id: 'grown', objects: [...design.objects, ['test-label', 3, 2, { label: 'tall', stages: 2 }]] }
+    const tall = piecesOf(d).findIndex((p) => p.spec[3]?.label === 'tall')
+    const steps = buildList(d).flatMap((s, k) => (s.piece === tall ? [k] : []))
+    expect(steps).toHaveLength(2)
+    const groups = (m: string) => [...m.matchAll(/<g class="(piece-new|piece-grown) piece-d\d+">.*?>(\w+)<\/text>/g)].map((x) => [x[1], x[2]] as const)
+    const total = stepsTotal(d)
+    // fresh from its second stage: it was standing, so it grows; the steps after it bring new pieces
+    const later = groups(draw({ progress: 1, fresh: steps[1] }, d))
+    expect(later.filter(([, l]) => l === 'tall')).toEqual([['piece-grown', 'tall']])
+    expect(later.filter(([cls]) => cls === 'piece-grown')).toHaveLength(1)
+    // fresh from its first stage: it was not there before, so both stages are one drop-in
+    const both = groups(draw({ progress: 1, fresh: steps[0] }, d))
+    expect(both.filter(([, l]) => l === 'tall')).toEqual([['piece-new', 'tall']])
+    expect(both.some(([cls]) => cls === 'piece-grown')).toBe(false)
+    // the grown piece has its glow too
+    const m = draw({ progress: 1, fresh: steps[1] }, d)
+    expect(m).toMatch(/<ellipse class="piece-halo (piece-d\d+)"[^>]*\/><g class="piece-grown \1">/)
+    expect(total).toBe(stepsTotal(design) + 2)
+  })
+  it('puts no glow under a sky piece; the sea pieces keep theirs', () => {
+    const m = draw({ progress: 1, fresh: 0 })
+    const groups = count(m, '<g class="piece-new')
+    expect(groups).toBe(stepsTotal(design))
+    expect(count(m, '<ellipse class="piece-halo')).toBe(groups - 1)
+    // the sky thing's group follows no halo; the sea at the front and back are each just after one
+    expect(m).toMatch(/<g class="piece-new piece-d\d+"><text[^>]*>sky</)
+    expect(m).not.toMatch(/<ellipse class="piece-halo[^>]*\/><g class="piece-new piece-d\d+"><text[^>]*>sky</)
+    expect(m).toMatch(/<ellipse class="piece-halo[^>]*\/><g class="piece-new piece-d\d+"><text[^>]*>front</)
+    expect(m).toMatch(/<ellipse class="piece-halo[^>]*\/><g class="piece-new piece-d\d+"><text[^>]*>back</)
   })
   it('has no drop-in without `fresh`, with `fresh` at or past the upgrades drawn, or for an island drawn whole', () => {
     const total = stepsTotal(design)

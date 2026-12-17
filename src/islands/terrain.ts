@@ -86,8 +86,9 @@ export interface DrawOpts {
   extras?: readonly FeatureLayer[]
   /**
    * The build list's steps from this index (from 0) on are new since the picture was last shown: the pieces they changed are
-   * drawn for the drop-in, each in a `piece-new` group with a delay class (`piece-d0` to `piece-d11`, in the order their steps
-   * came) and a `piece-halo` glow under it, which the page's stylesheet animates. Only with `progress`; nothing else moves.
+   * drawn for the drop-in, each in a `piece-new` group (`piece-grown` for one already standing before them) with a delay class
+   * (`piece-d0` to `piece-d11`, in the order their steps came) and a `piece-halo` glow under it (not under a sky piece), which
+   * the page's stylesheet animates. Only with `progress`; nothing else moves.
    */
   fresh?: number
 }
@@ -330,10 +331,14 @@ function drawIslandBody(c: Canvas, design: IslandDesign, cx: number, cy: number,
   const reached = progress === undefined ? null : stagesAt(design, upgradesFor(design, progress))
   const stageOf = (k: number) => (reached ? (reached.get(k)?.stage ?? 0) : pieces[k].stages)
   // The drop-in: each piece a fresh step changed, by its delay, the order of its last step among them (the last few share one).
+  // A piece already standing before the fresh steps has grown, not come: it stays and pulses rather than dropping in again.
   const delayOf = new Map<number, number>()
+  let grown = new Set<number>()
   if (reached && opts.fresh !== undefined) {
     const fresh = [...reached].filter(([, s]) => s.lastStep >= opts.fresh!).sort((a, b) => a[1].lastStep - b[1].lastStep)
     fresh.forEach(([k], m) => delayOf.set(k, Math.min(m, FRESH_DELAYS - 1)))
+    const before = stagesAt(design, opts.fresh)
+    grown = new Set([...delayOf.keys()].filter((k) => (before.get(k)?.stage ?? 0) > 0))
   }
   const built = (o: ObjectSpec) => land.has(key(o[1], o[2]))
   const layers = extras.flat().filter((o) => o[3]?.air || built(o))
@@ -347,7 +352,7 @@ function drawIslandBody(c: Canvas, design: IslandDesign, cx: number, cy: number,
   const shown = [...objs, ...layers]
   // One thing drawn: a piece of the build list at the stage it has got to, anything else as it is. The options that are not
   // the sprite's (z, dx, dy, air, over, stages) stay out of what the sprite is given.
-  const put = (o: ObjectSpec, h?: number) => {
+  const put = (o: ObjectSpec, h?: number, halo = true) => {
     const opt = o[3] ?? {}
     const { z: _z, dx: _dx, dy: _dy, air: _air, over: _over, stages: _stages, ...args } = opt
     const [x, y] = at(o[1], o[2], h, opt)
@@ -357,17 +362,18 @@ function drawIslandBody(c: Canvas, design: IslandDesign, cx: number, cy: number,
       return
     }
     const delay = delayOf.get(k)
-    // A fresh piece: a warm glow on the ground under it, then the piece in a group of its own, both with its delay. The group has
-    // no transform attribute, so the stylesheet's drop (a CSS transform) takes the place of nothing.
+    // A fresh piece: a warm glow on the ground under it (not under a thing in the sky), then the piece in a group of its own
+    // (piece-new, or piece-grown for one that was already there), both with its delay. The group has no transform attribute,
+    // so the stylesheet's movement (a CSS transform) takes the place of nothing.
     if (delay !== undefined) {
-      c.emit(`<ellipse class="piece-halo piece-d${delay}" cx="${f1(x)}" cy="${f1(y)}" rx="${f1(HALO_RX)}" ry="${f1(HALO_RX * K)}" fill="#fff2b0" fill-opacity="0.8"/>`)
-      c.emit(`<g class="piece-new piece-d${delay}">`)
+      if (halo) c.emit(`<ellipse class="piece-halo piece-d${delay}" cx="${f1(x)}" cy="${f1(y)}" rx="${f1(HALO_RX)}" ry="${f1(HALO_RX * K)}" fill="#fff2b0" fill-opacity="0.8"/>`)
+      c.emit(`<g class="${grown.has(k) ? 'piece-grown' : 'piece-new'} piece-d${delay}">`)
     }
     drawStaged(c, o[0], x, y, args, stageOf(k), pieces[k].stages, pieces[k].how, GROWTH[o[0]]?.height ?? 0)
     if (delay !== undefined) c.emit('</g>')
   }
-  const sea = (list: readonly ObjectSpec[] | undefined) => {
-    for (const o of list ?? []) if (pieceOf.has(o) && stageOf(pieceOf.get(o)!) > 0) put(o, 0)
+  const sea = (list: readonly ObjectSpec[] | undefined, halo = true) => {
+    for (const o of list ?? []) if (pieceOf.has(o) && stageOf(pieceOf.get(o)!) > 0) put(o, 0, halo)
   }
   sea(design.seaBack)
   const rows = new Map<number, ObjectSpec[]>()
@@ -402,7 +408,7 @@ function drawIslandBody(c: Canvas, design: IslandDesign, cx: number, cy: number,
     for (const o of [...(rows.get(j) ?? [])].sort((a, b) => a[1] - b[1])) put(o)
   }
   sea(design.seaFront)
-  sea(design.sky)
+  sea(design.sky, false)
   c.emit('</g>')
   return { ox, oy, n, scale, cx, cy }
 }

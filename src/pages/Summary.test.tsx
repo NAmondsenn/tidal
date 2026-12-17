@@ -239,7 +239,7 @@ test('a running timer moves "next in" and the upgrades live and says where it co
   expect(q('.island-next')?.textContent).toBe('next in 30 min')
   // The upgrade's new piece drops in live, then the island is drawn plainly once the drop-in has played.
   expect(q('.pieces-tag')?.textContent).toBe('+1 piece')
-  expect(q('.island-picture')?.innerHTML).toContain('piece-new')
+  expect(q('.island-picture')?.innerHTML).toMatch(/piece-(new|grown)/)
   expect(draw).toHaveBeenCalledTimes(2)
   await advance(60_000)
   expect(q('.island-next')?.textContent).toBe('next in 29 min')

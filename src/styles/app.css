@@ -259,8 +259,9 @@ button {
 
 /* The drop-in (IslandCard): the pieces new since the card last showed the island drop 26px one after another, 0.12s apart, and
    land with a small bounce; a warm glow under each fades out; "+N pieces" sits on the picture's top left (the picture is the
-   card's top left on any screen) and fades in and out over the 3.5s the drop-in plays. Each piece's group has no transform of
-   its own, so the drop moves it whole; fill-box puts the bounce's origin at the piece's own foot. */
+   card's top left on any screen) and fades in and out over the 3.5s the drop-in plays. A piece that was already there and has
+   grown a stage stays put and pulses from its foot instead (piece-grown: never hidden, so it waits its turn as it was). Each
+   piece's group has no transform of its own, so the movement moves it whole; fill-box puts the origin at the piece's own foot. */
 .pieces-tag {
   position: absolute;
   top: 14px;
@@ -286,6 +287,12 @@ button {
   transform-box: fill-box;
   transform-origin: 50% 100%;
   animation: piece-drop 0.6s both;
+}
+
+.piece-grown {
+  transform-box: fill-box;
+  transform-origin: 50% 100%;
+  animation: piece-grow 0.6s ease-out;
 }
 
 .piece-halo {
@@ -363,6 +370,18 @@ button {
   }
 }
 
+@keyframes piece-grow {
+  0% {
+    transform: scale(1, 0.9);
+  }
+  50% {
+    transform: scale(1.03);
+  }
+  100% {
+    transform: none;
+  }
+}
+
 @keyframes piece-glow {
   0% {
     opacity: 0;
@@ -397,10 +416,14 @@ button {
   }
 }
 
-/* Reduced motion: the new pieces fade in together, no drop and no glow; the tag fades as it does anyway. */
+/* Reduced motion: the new pieces fade in together, no drop and no glow; a grown one is simply there; the tag fades as it does anyway. */
 @media (prefers-reduced-motion: reduce) {
   .piece-new {
     animation: piece-fade 0.4s ease-out both;
+  }
+
+  .piece-grown {
+    animation: none;
   }
 
   .piece-halo {

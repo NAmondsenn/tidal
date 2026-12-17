@@ -61,7 +61,8 @@ describe('the island card scene', () => {
   })
 
   it('drops in the pieces of the steps from `fresh` on, and only while the island has steps left to show', () => {
-    const newPieces = (m: string) => count(m, '<g class="piece-new')
+    // a piece that comes drops in (piece-new); one that was standing and grows a stage pulses (piece-grown)
+    const newPieces = (m: string) => count(m, '<g class="piece-new') + count(m, '<g class="piece-grown')
     const lastSteps = [...stagesAt(DESIGNS[3], 12).values()].map((s) => s.lastStep)
     const m = islandCard(FROST, figures(), 9)
     expect(newPieces(m)).toBe(lastSteps.filter((s) => s >= 9).length)

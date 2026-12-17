@@ -92,6 +92,13 @@ export function IslandCard({ journey, figures, onMap, onReplay, preview = false,
     const played = setTimeout(() => setDrop((d) => (d === now ? { ...d, fresh: undefined, gained: 0 } : d)), DROP_MS)
     return () => clearTimeout(played)
   }, [now])
+  // The tag's pill comes one tick after the card mounts, so the live region is already on the page when it appears and a
+  // screen reader says it (one opened with its words already in it is not read out).
+  const [mounted, setMounted] = useState(false)
+  useEffect(() => {
+    const tick = setTimeout(() => setMounted(true), 0)
+    return () => clearTimeout(tick)
+  }, [])
   const key = cardKey(journey, figures, now.fresh)
   // The key holds everything the picture shows, so the journey and figures of the render that made it are as good as these.
   const markup = useMemo(() => islandCard(journey, figures, now.fresh), [key]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -105,7 +112,7 @@ export function IslandCard({ journey, figures, onMap, onReplay, preview = false,
       {/* Always there with an account, so a screen reader hears what appears in it; each drop-in's pill is new, so its fade starts again. */}
       {userId && (
         <span className="pieces-tag" aria-live="polite">
-          {now.gained > 0 && <span key={`${now.island}|${now.upgrades}`}>{now.gained === 1 ? '+1 piece' : `+${now.gained} pieces`}</span>}
+          {mounted && now.gained > 0 && <span key={`${now.island}|${now.upgrades}`}>{now.gained === 1 ? '+1 piece' : `+${now.gained} pieces`}</span>}
         </span>
       )}
       <div className="island-info">

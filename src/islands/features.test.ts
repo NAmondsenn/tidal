@@ -5,6 +5,7 @@ import { DESIGNS } from './designs'
 import { FEATURE_CAPS, featureLayer, featureLayerFor, featureLevel } from './features'
 import { Canvas, drawSprite, hasSprite } from './svg'
 import { builtAt, drawIsland, type IslandDesign } from './terrain'
+import { sameIds } from './testUtils'
 
 const figures = (over: Partial<FeatureFigures> = {}): FeatureFigures => ({
   totalHours: 0,
@@ -306,8 +307,7 @@ describe('the islands drawn with their features', () => {
   const draw = (k: number, extras: ReturnType<typeof featureLayerFor>[], progress?: number) => {
     const c = new Canvas()
     drawIsland(c, DESIGNS[k], 300, 280, { progress, extras })
-    // clip ids are numbered afresh on every drawing
-    return c.markup().replace(/(id="|url\(#)[^")]+/g, '$1clip')
+    return sameIds(c.markup())
   }
   it('draw more with a feature than without, cleanly, at every island and level', () => {
     const grand = table.islands[9].unlockMins * 60 + 1000 * 3600

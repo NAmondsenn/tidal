@@ -15,7 +15,8 @@ import type { FeatureFigures } from '../src/lib/types'
 //   tools/shoot.sh $DIR
 //
 // ISLAND_SHOTS is the island id, a colon, then the upgrade counts (comma separated) or `all`; several islands go space
-// separated ("frost:all sandbar:0,60"). A count past the island's steps is drawn as its last step.
+// separated ("frost:all sandbar:0,60"). A count past the island's steps is drawn as its last step; one that is not a number
+// stops the run with an error, and a count given twice is drawn once.
 // ISLAND_SHOTS_SHEET=1 writes one contact sheet per island instead, <dir>/<id>-sheet.svg: every count asked for (use `all`)
 // in a grid six across, each 220 by 170 with its count in the corner, so one PNG shows them all.
 // ISLAND_SHOTS_FIGURES is the living features' figures as JSON over zeros (say '{"weeksActive":8}'); ISLAND_SHOTS_SECS the
@@ -40,8 +41,13 @@ function asked(spec: string): { index: number; id: string; counts: number[] }[] 
       const counts =
         list === 'all'
           ? Array.from({ length: total + 1 }, (_, u) => u)
-          : list.split(',').map((u) => Math.max(0, Math.min(total, Math.trunc(Number(u)))))
-      return { index, id, counts }
+          : list.split(',').map((u) => {
+              const v = Number(u)
+              if (u.trim() === '' || !Number.isFinite(v)) throw new Error(`"${u}" in "${part}" is not an upgrade count`)
+              return Math.max(0, Math.min(total, Math.trunc(v)))
+            })
+      // A count asked for twice (or two past the end) is drawn once.
+      return { index, id, counts: [...new Set(counts)] }
     })
 }
 

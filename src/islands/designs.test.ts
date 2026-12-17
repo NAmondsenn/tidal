@@ -5,6 +5,7 @@ import { featureLayer } from './features'
 import { Canvas, hasSprite } from './svg'
 import { KINDS, WATER, builtAt, drawIsland, type IslandDesign, type ObjectSpec } from './terrain'
 import { DESIGNS } from './designs'
+import { sameIds } from './testUtils'
 
 const names = (d: IslandDesign) =>
   [...d.objects, ...(d.seaFront ?? []), ...(d.seaBack ?? []), ...(d.sky ?? [])].map((o) => o[0])
@@ -68,7 +69,7 @@ describe('the ten island designs', () => {
 const drawn = (d: IslandDesign, opts: Parameters<typeof drawIsland>[4] = {}) => {
   const c = new Canvas()
   drawIsland(c, d, 300, 250, opts)
-  return c.markup().replace(/(id="|url\(#)[^")]+/g, '$1clip')
+  return sameIds(c.markup())
 }
 /** Every upgrade from 0 to the whole draws something new. */
 function everyUpgradeShows(d: IslandDesign) {

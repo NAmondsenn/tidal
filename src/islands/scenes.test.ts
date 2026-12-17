@@ -3,12 +3,11 @@ import { placeAt } from '../lib/journey'
 import { NEW_JOURNEY } from '../lib/journeyFixture'
 import type { FeatureFigures, Journey } from '../lib/types'
 import { cardKey, celebrationScene, islandCard, islandFrame, journeyStrip, mapKey, mapScene, stripKey } from './scenes'
+import { sameIds } from './testUtils'
 
 const count = (s: string, sub: string) => s.split(sub).length - 1
 /** The islands drawn: each is one scaled group (drawIsland's wrapper; a growing piece's group has a class after its transform). */
 const islandsIn = (m: string) => (m.match(/scale\([^)]*\) translate\([^)]*\)"(?: opacity="0\.92")?>/g) ?? []).length
-/** Clip ids are numbered afresh on every drawing, so they are set aside before two drawings are compared. */
-const sameIds = (m: string) => m.replace(/(id="|url\(#)[^")]+/g, '$1clip')
 const lockedIn = (m: string) => (m.match(/scale\([^)]*\) translate\([^)]*\)" opacity="0\.92"/g) ?? []).length
 /** The planks of the map's built bridges (one deck each, 16 wide at the middle). */
 const decks = (m: string) => (m.match(/<rect x="192\.0" [^>]*width="16\.0"[^>]*fill="#c99a62"/g) ?? []).length

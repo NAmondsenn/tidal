@@ -4,7 +4,7 @@
  * (a clip path cuts off the rest), with a thin pole either side and a plank across at the line. At its last stage a piece is
  * exactly the sprite as it is drawn everywhere else.
  */
-import type { Growth } from './build'
+import { GROWTH, type Growth } from './build'
 import { drawSprite, f1, type Canvas, type SpriteOpts } from './svg'
 
 /** How big a growing thing is drawn at each stage before its last, by its number of stages. */
@@ -14,11 +14,10 @@ const REVEAL: Readonly<Record<number, readonly number[]>> = { 2: [0.5], 3: [0.4,
 const POLE = '#8a6236'
 const PLANK = '#c99a62'
 /**
- * How far either side of a building its poles stand when its options give no half-width `w`: 14 px, or for the wider ones
- * just outside their walls (from their drawings), so the poles do not cut across them.
+ * How far either side of a building its poles stand when its options give no half-width `w` and its GROWTH entry no `half`
+ * (the wider buildings', so the poles do not cut across them).
  */
 const HALF_WIDTH = 14
-const WIDE: Readonly<Record<string, number>> = { castle: 20, candycastle: 20, palace: 25, pyramid: 31, pyramid_s: 16, mushhouse: 17 }
 
 /**
  * Draws sprite `name` on the ground point (x, y) at `stage` of `stages` (counted from 1), growing or being built as `how` says.
@@ -35,7 +34,8 @@ export function drawStaged(
   how: Growth,
   height: number,
 ): void {
-  const at = Math.trunc(stage) - 1
+  // A stage out of range is kept to 1..stages: below the first it is the first, past the last it is the whole sprite.
+  const at = Math.max(1, Math.min(stages, Math.trunc(stage) || 1)) - 1
   const scale = (how === 'grow' ? GROW : REVEAL)[stages]?.[at]
   if (scale === undefined) {
     drawSprite(c, name, x, y, opts)
@@ -54,7 +54,7 @@ export function drawStaged(
   c.emit(`<g clip-path="url(#${id})">`)
   drawSprite(c, name, x, y, opts)
   c.emit('</g>')
-  const w = Number(opts.w) > 0 ? Number(opts.w) : (WIDE[name] ?? HALF_WIDTH)
+  const w = Number(opts.w) > 0 ? Number(opts.w) : (GROWTH[name]?.half ?? HALF_WIDTH)
   c.emit('<g class="scaffold">')
   for (const px of [x - w, x + w]) c.line(px, y + 3, px, top - 3, POLE, 1.2)
   c.rect(x - w - 1.5, top - 0.8, 2 * w + 3, 1.6, PLANK)

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import './sprites'
+import { GROWTH } from './build'
 import { drawStaged } from './growth'
 import { Canvas, drawSprite, f1, grey } from './svg'
 
@@ -61,7 +62,8 @@ describe('a piece that is built', () => {
     expect(Math.min(...narrow)).toBeCloseTo(X - 9, 1)
     expect(Math.max(...narrow)).toBeCloseTo(X + 9, 1)
     const castle = poles(staged('castle', 1, 3, 'build', 74))
-    expect(Math.min(...castle)).toBeCloseTo(X - 20, 1)
+    expect(GROWTH.castle.half).toBe(20)
+    expect(Math.min(...castle)).toBeCloseTo(X - GROWTH.castle.half!, 1)
     expect(wide.length).toBeGreaterThanOrEqual(2)
     expect(wide.length).toBeLessThanOrEqual(3)
   })
@@ -93,6 +95,12 @@ describe('a piece that is built', () => {
 })
 
 describe('any stage', () => {
+  it('is kept in range: below the first is the first, past the last is the whole sprite', () => {
+    expect(staged('bush', 0, 2, 'grow')).toBe(staged('bush', 1, 2, 'grow'))
+    expect(staged('bush', -3, 2, 'grow')).toBe(staged('bush', 1, 2, 'grow'))
+    expect(staged('bush', 5, 2, 'grow')).toBe(plain('bush'))
+    expect(staged('cabin', 4, 3, 'build')).toBe(plain('cabin'))
+  })
   it('never writes style', () => {
     for (const how of ['grow', 'build'] as const) {
       for (let s = 1; s <= 3; s++) expect(staged('cabin', s, 3, how)).not.toMatch(/style[=>]/)

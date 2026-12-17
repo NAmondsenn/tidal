@@ -53,7 +53,7 @@ test('takes a version-2 database back to version 1, dropping only the three new 
   await t.halt()
   const run = await accountsDown(t.dir)
   assert.equal(run.code, 0, run.output)
-  assert.match(run.output, /tidal\.db is back at version 1, for the Tidal before accounts in Notes and GetFlashed\./)
+  assert.match(run.output, /tidal\.db is back at version 1, for the Tidal before accounts in Notes, GetFlashed and Blank\./)
   assert.deepEqual(tables(t.dir), ['config', 'identities', 'login_sessions', 'user_state', 'users'])
   assert.equal(version(t.dir), 1)
   const indexes = read(t.dir, (db) => db.prepare("SELECT name FROM sqlite_master WHERE name = 'grants_by_account'").all())

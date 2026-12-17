@@ -38,7 +38,7 @@ const grow2 = 'palm palml tree jtree jtree2 pine snowpine bush fern reeds mush_b
 for (const name of grow2.split(' ')) GROWTH[name] = { stages: 2, how: 'grow' }
 const build3: Record<string, number> = {
   cabin: 28, igloo: 21, hut: 20, sandcastle: 22, pyramid: 40, pyramid_s: 21, sphinx: 16, candycastle: 59, gingerbread: 31,
-  mushhouse: 43, castle: 74, palace: 52, tower: 72, villa: 18, portal: 45,
+  mushhouse: 32, castle: 74, palace: 52, tower: 72, villa: 18, portal: 38,
 }
 for (const [name, height] of Object.entries(build3)) GROWTH[name] = { stages: 3, how: 'build', height }
 const build2: Record<string, number> = { jetty: 2, gate: 25, tent: 18, obelisk: 35, fountain: 23, goldarch: 33, cupcake_big: 46 }
@@ -83,7 +83,7 @@ export function stepsTotal(design: IslandDesign): number {
   return piecesOf(design).reduce((sum, p) => sum + p.stages, 0)
 }
 
-const MEMO = new Map<string, { design: IslandDesign; steps: Step[] }>()
+const MEMO = new Map<string, { design: IslandDesign; steps: readonly Step[] }>()
 
 /**
  * The order the steps go in. At upgrade u of the total the island is built to `builtAt(n, u / total)`, and the step is, first
@@ -92,10 +92,12 @@ const MEMO = new Map<string, { design: IslandDesign; steps: Step[] }>()
  *  2. else the first piece on the land (list order) not yet placed whose tile is inside the built square;
  *  3. else the first sea or sky piece not yet placed;
  *  4. else the started piece with the earliest due, whatever its due.
- * If nothing is left the list is simply shorter than the total. It is kept per design id (and worked out again if the design
- * given is not the one kept).
+ * If none applies (land pieces are left but none of their tiles is built yet) that upgrade is skipped and the walk goes on, past
+ * the total if it must (by then the whole square is built), so every stage of every piece is in the list once. Only a design
+ * with too few pieces near its middle skips; its later steps then wait for their tiles when drawn. It is kept per design id (and
+ * worked out again if the design given is not the one kept).
  */
-export function buildList(design: IslandDesign): Step[] {
+export function buildList(design: IslandDesign): readonly Step[] {
   const hit = MEMO.get(design.id)
   if (hit && hit.design === design) return hit.steps
   const pieces = piecesOf(design)
@@ -105,11 +107,12 @@ export function buildList(design: IslandDesign): Step[] {
   const pending: { piece: number; next: number; due: number }[] = []
   const steps: Step[] = []
   const byDue = (a: { piece: number; due: number }, b: { piece: number; due: number }) => a.due - b.due || a.piece - b.piece
-  for (let u = 1; u <= total; u++) {
-    const { start, size } = builtAt(n, u / total)
+  for (let u = 1; steps.length < total; u++) {
+    const { start, size } = builtAt(n, Math.min(1, u / total))
+    // From the last upgrade on the island is whole: every piece is ready (one placed off the tiles too, so the walk ends).
     const ready = (p: Piece) => {
       const [, i, j] = p.spec
-      return i >= start && i < start + size && j >= start && j < start + size
+      return u >= total || (i >= start && i < start + size && j >= start && j < start + size)
     }
     let piece = -1
     let stage = 1
@@ -128,7 +131,7 @@ export function buildList(design: IslandDesign): Step[] {
         }
       }
     }
-    if (piece < 0) break
+    if (piece < 0) continue
     steps.push({ piece, stage })
     placed.add(piece)
     const at = pending.findIndex((q) => q.piece === piece)

@@ -5,8 +5,10 @@ import type { FeatureFigures, Journey } from '../lib/types'
 import { cardKey, celebrationScene, islandCard, islandFrame, journeyStrip, mapKey, mapScene, stripKey } from './scenes'
 
 const count = (s: string, sub: string) => s.split(sub).length - 1
-/** The islands drawn: each is one scaled group (drawIsland's wrapper). */
-const islandsIn = (m: string) => count(m, 'scale(')
+/** The islands drawn: each is one scaled group (drawIsland's wrapper; a growing piece's group has a class after its transform). */
+const islandsIn = (m: string) => (m.match(/scale\([^)]*\) translate\([^)]*\)"(?: opacity="0\.92")?>/g) ?? []).length
+/** Clip ids are numbered afresh on every drawing, so they are set aside before two drawings are compared. */
+const sameIds = (m: string) => m.replace(/(id="|url\(#)[^")]+/g, '$1clip')
 const lockedIn = (m: string) => (m.match(/scale\([^)]*\) translate\([^)]*\)" opacity="0\.92"/g) ?? []).length
 /** The planks of the map's built bridges (one deck each, 16 wide at the middle). */
 const decks = (m: string) => (m.match(/<rect x="192\.0" [^>]*width="16\.0"[^>]*fill="#c99a62"/g) ?? []).length
@@ -43,9 +45,13 @@ describe('the island card scene', () => {
     expect(later.length).toBeGreaterThan(early.length)
   })
 
-  it('grows the living feature with the figures once the island is far enough along', () => {
+  it('grows the living feature with the figures, from the very start of the island', () => {
     const nearlyDone = at((1800 + 1770) * 60)
     expect(islandCard(nearlyDone, figures({ weeksActive: 12 })).length).toBeGreaterThan(islandCard(nearlyDone, figures({ weeksActive: 0 })).length)
+    // The aurora floats over the back of Frost Isle, so it shows while the island is still a small floe.
+    expect(islandFrame(3, 0.02, figures({ weeksActive: 8 })).length).toBeGreaterThan(islandFrame(3, 0.02, figures({ weeksActive: 0 })).length)
+    const early = at((1800 + 30) * 60)
+    expect(islandCard(early, figures({ weeksActive: 8 })).length).toBeGreaterThan(islandCard(early, figures({ weeksActive: 0 })).length)
   })
 
   it('draws the Grand Isle too', () => {
@@ -160,7 +166,7 @@ describe('the map scene', () => {
   it('draws no feature on a locked island and the features of the others', () => {
     const base = mapScene(FROST, figures()).markup
     // Shadow Isle (lanterns) is locked here: its exams change nothing; Sandbar (the lighthouse) is finished: its hours do.
-    expect(mapScene(FROST, figures({ examsPassed: 10 })).markup).toBe(base)
+    expect(sameIds(mapScene(FROST, figures({ examsPassed: 10 })).markup) === sameIds(base)).toBe(true)
     expect(mapScene(FROST, figures({ totalHours: 100 })).markup.length).toBeGreaterThan(base.length)
   })
 
@@ -186,7 +192,8 @@ describe('the walkthrough and celebration scenes', () => {
   })
 
   it('the card scene is the frame of the current island at its fraction', () => {
-    expect(islandCard(FROST, figures())).toBe(islandFrame(3, placeAt(FROST.countedSecs).fraction, figures(), FROST.countedSecs))
+    const frame = islandFrame(3, placeAt(FROST.countedSecs).fraction, figures(), FROST.countedSecs)
+    expect(sameIds(islandCard(FROST, figures())) === sameIds(frame)).toBe(true)
   })
 
   it('the celebration has the finished island, the bridge and the next island as a floe, in groups the page can animate', () => {

@@ -110,7 +110,7 @@ describe('the build list', () => {
   })
   it('goes straight on with the next stage when nothing else is left', () => {
     const lone = synthetic('lone', [['hut', 6, 6]])
-    const only: Step[] = buildList({ ...lone, seaFront: [], sky: [] })
+    const only: readonly Step[] = buildList({ ...lone, seaFront: [], sky: [] })
     expect(only).toEqual([{ piece: 0, stage: 1 }, { piece: 0, stage: 2 }, { piece: 0, stage: 3 }])
   })
   it('takes the sea and the sky only when no land piece is ready', () => {
@@ -126,6 +126,14 @@ describe('the build list', () => {
       }
       if (s.stage === 1) placed.add(s.piece)
     })
+  })
+  it('skips an upgrade at which nothing is ready, and still takes every piece', () => {
+    // ten rocks on the far corner and no sea or sky: at the first upgrade the floe is 8 wide and the corner not yet built
+    const corner = { ...synthetic('corners', Array.from({ length: 10 }, (): ObjectSpec => ['rock', 0, 0])), seaFront: [], sky: [] }
+    expect(inSquare(N, 1 / 10, 0, 0)).toBe(false)
+    const steps = buildList(corner)
+    expect(steps).toHaveLength(10)
+    expect(new Set(steps.map((s) => s.piece)).size).toBe(10)
   })
   it('is the same on two calls and for a fresh copy of the design', () => {
     expect(buildList(design)).toEqual(list)

@@ -142,6 +142,9 @@ export interface TextOpts {
   extra?: string
 }
 
+// Counts the ids handed out by `Canvas.uid`, for the whole page session.
+let uids = 0
+
 export class Canvas {
   /** The markup so far, one element per entry. */
   readonly out: string[] = []
@@ -154,6 +157,16 @@ export class Canvas {
 
   markup(): string {
     return this.out.join('')
+  }
+
+  /**
+   * An id no other drawing in this page session has (`tp3-7` for prefix `tp3`): several pictures sit in one page, and an id
+   * (a clip path's) must name one element only. Ids are the one part of the markup that differs between two drawings of the
+   * same thing.
+   */
+  uid(prefix: string): string {
+    uids += 1
+    return `${prefix}-${uids}`
   }
 
   /** A colour as drawn: through the filter if there is one (names such as 'none' pass unchanged). */

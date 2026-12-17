@@ -15,9 +15,9 @@
  * address (those with Google are not) and stop at the account limit, and starts of a sign-in with Google are limited per
  * address too. The first start makes the admin's account and gives it the data the earlier Tidal kept in tidal.json.
  * Visitors who aren't signed in see a made-up example on Candy Isle (numbers and island journey, built in example.mjs; nothing
- * of the admin's) from /api/preview, and the page asks /api/auth-options whether to offer Google. Each account's state carries its own island journey too. Notes (notebooks) and GetFlashed (top-level decks)
- * keep their own lists in step with the admin's subjects through /internal/reconcile; GetFlashed does the same for exams
- * through /internal/exams/flashcards.
+ * of the admin's) from /api/preview, and the page asks /api/auth-options whether to offer Google. Each account's state
+ * carries its own island journey too. Notes (notebooks) and GetFlashed (top-level decks) keep their own lists in step with
+ * the admin's subjects through /internal/reconcile; GetFlashed does the same for exams through /internal/exams/flashcards.
  *
  * No dependencies beyond Node 22.13+. The settings are environment variables, listed in config.mjs. The data is one
  * SQLite file, tidal.db, in TIDAL_DATA; tidal.json is read on the first start and never written, and auth.json is left
@@ -45,7 +45,7 @@ import { createLockout, createRateLimit, lockoutMessage, addressKey } from './li
 import { notifySignup } from './notify.mjs'
 import { dayKey } from './stats.mjs'
 import { examplePreview } from './example.mjs'
-import { islandTable, journeyOf } from './journey.mjs'
+import { islandTable } from './journey.mjs'
 import { createStore } from './store.mjs'
 import {
   emptyState, normaliseState, addSubject, updateSubject, deleteSubject, reconcile, reconcileExams, createExam, updateExam, deleteExam,
@@ -449,7 +449,7 @@ async function change(req, res, userId, fn) {
 }
 
 // The last example made, with the day it was made for. The example is worked out from the day alone (example.mjs), so it is
-// the same until the day turns over, and a crowd of visitors costs a lookup instead of a pass over a made-up year of sessions.
+// the same until the day turns over, and a crowd of visitors costs a lookup instead of a pass over ten weeks of made-up sessions.
 let previewCache = null
 
 /**

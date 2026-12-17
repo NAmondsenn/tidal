@@ -37,7 +37,7 @@ const studyState = {
 }
 
 const WAITING_COPY =
-  'Thanks for signing up, Sam. New sign-ups require admin approval. You will be signed in automatically once your account has been approved. In the meantime, you can view the live preview.'
+  'Thanks for signing up, Sam. New sign-ups require admin approval. You will be signed in automatically once your account has been approved. In the meantime, you can view the example.'
 
 /* ---------- Helpers ---------- */
 

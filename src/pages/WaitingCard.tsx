@@ -63,7 +63,7 @@ export function WaitingCard({ user }: { user: User }) {
       <Announced>
         <p className="status-lead">Thanks for signing up, {name}.</p>{' '}
         <p className="status-body">
-          New sign-ups require admin approval. You will be signed in automatically once your account has been approved. In the meantime, you can view the live preview.
+          New sign-ups require admin approval. You will be signed in automatically once your account has been approved. In the meantime, you can view the example.
         </p>
       </Announced>
       <div className="status-foot">

@@ -150,8 +150,9 @@ test("the island card, the boost line, the islands finished and the journey stri
   const paths = fetchMock.mock.calls.map(([url]) => url as string).sort()
   expect(paths).toEqual(['/api/auth-options', '/api/preview'])
   const text = host.textContent ?? ''
-  // "Exam " with its space: the eyebrow's "Example" is not an exam.
-  for (const word of ['CSC', 'Exam ', 'Timer', 'Counts towards', 'Replay']) expect(text).not.toContain(word)
+  for (const word of ['CSC', 'Timer', 'Counts towards', 'Replay']) expect(text).not.toContain(word)
+  // "Exam" alone, but not the eyebrow's "Example".
+  expect(text).not.toMatch(/Exam(?!ple)/)
   expect(host.querySelectorAll('.journey-card svg text, .island-card svg text')).toHaveLength(0)
 })
 

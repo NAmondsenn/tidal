@@ -34,10 +34,13 @@ Two parts. **Part A** is preparation on CT 109 only: nothing on CT 105 changes. 
 Fix GetFlashed's README way-back commands (full Node path, live data path, `systemctl stop`/`start`, `runuser -u getflashed`, `TIDAL_SYNC_KEY` back) and write the three apps' way back into this plan's section B9 with exact commands.
 
 ### A5. Full rehearsal on CT 109
-A script that builds a stand-in for CT 105 under a temp folder from a fresh copy of live data (`preview/fetch-live.sh`), runs **today's live versions** (origin/main) on it, then performs Part B's steps with the real scripts (keys script against the temp env files, deploys as copies), checks every number in B10, makes edits as an approved second account and as `nathaniel`, then runs the way back for each app and checks: his data identical to before, his post-switch edits carried back, the old versions start and sign in with the old passwords. Output: a short pass/fail report. Run once, niced, single process at a time.
+A script that builds a stand-in for CT 105 under a temp folder from a fresh copy of live data (`preview/fetch-live.sh`), runs **today's live versions** (origin/main) on it, then performs Part B's steps with the real scripts (keys script against the temp env files, deploys as copies), checks every number in B10, makes edits as an approved second account and as `nathaniel`, then runs the way back for each app and checks: his data identical to before, his post-switch edits carried back, the old versions start and sign in with the old passwords. Output: a short pass/fail report. Run once, niced, single process at a time. Written as `deploy/rehearse-switch.sh` (with `deploy/rehearse-helper.mjs`) in the tidal checkout; its report is `.superpowers/sdd/rehearsal-report.md`. It stops the previews for the run and starts them again at the end, and takes the three way-back blocks from section B9 of this file, so a change to B9 is rehearsed by running it again.
 
 ### A6. Merge to main (needs his go-ahead, not live)
 Merge `accounts` into `main` in tidal, notes, getflashed and study-bench and push, so deploys run from `main` without `--branch-ok`. Not live by itself; asked separately because it is a push to the main branch.
+
+### A7. Keep his new app icons (needs his go-ahead, before the switch)
+Another session made three local, unpushed "New app icon" commits: Tidal `8ed1513` (in `~/work/tidal-rebuild`, branch `rebuild`), Notes `6c612af` (`~/work/notes-src`, branch `study-upgrade`) and GetFlashed `329a4ec` (`~/work/getflashed`, branch `study-upgrade`). The switch copies the `accounts` branches' files over live, so an `accounts` branch without its icon commit would put the old icon back (and the plan's checks would not notice). On his word, before B0: bring each icon commit into that app's `accounts` branch (`git cherry-pick <commit>` in `~/work/accounts/<app>`, or merge `accounts` into the icon branch instead if he prefers; the commits touch only icon files, `index.html`, `Brand.tsx` and `app.css` in Tidal, so conflicts are unlikely), rebuild Tidal's and Notes' `dist`, and redo each app's `deploy.sh --dry-run` to see the icon files listed as changed. If anything other than icon files had to be merged by hand, rerun the A5 rehearsal. Nothing is pushed or deployed by this step.
 
 ## Part B: the switch on CT 105 (each step on his word)
 
@@ -50,7 +53,7 @@ Do it when no Tidal timer is running and he isn't mid-note. About 30 minutes. Th
 - **B4. GetFlashed.** `deploy.sh getflashed` (runs `npm ci` if the lock file changed; removes the two old files), restart. Check: log "Upgrading the database"; schema v10; his row linked; deck, card, review and exam counts as before.
 - **B5. His sign-ins.** He opens Notes on each device and signs in with Tidal (his old page may ask for the old password once: press "Not now", the page updates itself). Then GetFlashed. Check: his notes all there without a re-download; GetFlashed decks there; Tidal timer reachable from both; folders and decks still match Tidal's subjects.
 - **B6. Google (optional now).** "Continue with Google" from Notes and from GetFlashed, end to end.
-- **B7. Finish.** `accounts-keys.sh --finish`, restart all three. Check: sync still works (now on grants only); journal clean.
+- **B7. Finish.** `ssh websites 'bash -s -- --finish' < deploy/accounts-keys.sh` (from the tidal checkout, as in B1), then restart all three. Check: sync still works (now on grants only); journal clean.
 - **B8. Tidy.** Stop and remove the preview units on CT 109; keep `/root/backups/before-accounts-*` for 30 days.
 
 ### B9. The way back (per app, any time)
@@ -109,12 +112,15 @@ Which backups it picks: the env files come from the **oldest** `/root/backups/en
   systemctl stop getflashed
   runuser -u getflashed -- /opt/node24/bin/node -e "const {DatabaseSync}=require('node:sqlite');const d=new DatabaseSync('/var/lib/getflashed/data.db');d.exec('DELETE FROM auth_sessions');d.close()"
   cd "${CODE:?}"
+  cmp -s "${CODE:?}/package-lock.json" /opt/getflashed/package-lock.json && LOCK=same || LOCK=differs
   cp -a server.js lib public scripts package.json package-lock.json README.md .env.example /opt/getflashed/
+  echo "package-lock.json: $LOCK"
+  if [ "$LOCK" = differs ]; then (cd /opt/getflashed && PATH=/opt/node24/bin:$PATH npm ci --omit=dev); fi
   putback /opt/getflashed/.env TIDAL_SYNC_KEY getflashed.env
   systemctl start getflashed; sleep 3; systemctl is-active getflashed; journalctl -u getflashed -n 15 --no-pager
   EOF
   ```
-  Run `cd /opt/getflashed && PATH=/opt/node24/bin:$PATH npm ci --omit=dev` before the start only if B4's deploy printed that it ran it (it does not when `package-lock.json` is unchanged). That restore also puts back `lib/passwords.js` and `scripts/reset-password.js`. He signs in with the old password; his data is the same rows.
+  If B4's deploy ran `npm ci --omit=dev` (it does only when `package-lock.json` differs from live), the way back must run `cd /opt/getflashed && PATH=/opt/node24/bin:$PATH npm ci --omit=dev` before the start, with the restored lock file. The block does that itself: it compares the backup's lock file with the live one before restoring, prints `package-lock.json: same` or `differs`, and runs the `npm ci --omit=dev` before the start when it differs. Run it by hand only if that line is missing. That restore also puts back `lib/passwords.js` and `scripts/reset-password.js`. He signs in with the old password; his data is the same rows.
 - **After any of them:** check the old app answers and he can use it, and that the other two still work. If Tidal went back but the apps did not, they sync through grants Tidal no longer knows, so go back or finish all three.
 - **Going forward again after a way back:** redo that app's step (B2 to B4), but first clear its sessions and stored grants so that everyone signs in again through Tidal. Run these as root on CT 105, with the app stopped:
   ```bash

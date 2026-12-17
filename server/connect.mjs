@@ -12,6 +12,7 @@
  */
 import crypto from 'node:crypto'
 import { findUser } from './accounts.mjs'
+import { APP_NAMES } from './config.mjs'
 
 /** How long a code can be swapped for after it is made. */
 export const CODE_MS = 60_000
@@ -146,19 +147,19 @@ export function deletedAccounts(db, now) {
 }
 
 /**
- * For each account, the apps it has a live grant for, in the order 'notes', 'flashcards', 'blank'; an account with none is not in the map.
+ * For each account, the apps it has a live grant for, in the order the apps are listed everywhere (config.mjs's APP_NAMES: 'notes',
+ * 'flashcards', 'blank'), whatever order the grants were made in; an account with none is not in the map.
  * @returns {Map<string, ('notes' | 'flashcards' | 'blank')[]>}
  */
 export function appsSignedIn(db) {
   const apps = new Map()
-  const rows = db.prepare(`
-    SELECT DISTINCT user_id, app FROM grants WHERE revoked_at IS NULL
-    ORDER BY user_id, CASE app WHEN 'notes' THEN 0 WHEN 'flashcards' THEN 1 ELSE 2 END
-  `).all()
+  const rows = db.prepare('SELECT DISTINCT user_id, app FROM grants WHERE revoked_at IS NULL ORDER BY user_id').all()
   for (const { user_id: id, app } of rows) {
     if (apps.has(id)) apps.get(id).push(app)
     else apps.set(id, [app])
   }
+  const order = Object.keys(APP_NAMES)
+  for (const list of apps.values()) list.sort((a, b) => order.indexOf(a) - order.indexOf(b))
   return apps
 }
 

@@ -4,6 +4,7 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { APP_NAMES } from '../server/config.mjs'
 import { openDatabase } from '../server/db.mjs'
 import { createUser, setStatus } from '../server/accounts.mjs'
 import {
@@ -311,6 +312,18 @@ test('appsSignedIn lists Blank after Notes and GetFlashed, whatever order the gr
   revokeGrants(db, kim.id, 'revoked', T0 + 5)
   assert.equal(appsSignedIn(db).has(kim.id), false)
   assert.equal(appsSignedIn(db).size, 2)
+})
+
+test("appsSignedIn lists the apps in the order APP_NAMES has them, whichever order the grants were made in", () => {
+  const order = Object.keys(APP_NAMES)
+  const permutations = (apps) => (apps.length < 2 ? [apps] : apps.flatMap((app, i) => permutations([...apps.slice(0, i), ...apps.slice(i + 1)]).map((rest) => [app, ...rest])))
+  const all = permutations(order)
+  assert.equal(all.length, 6)
+  all.forEach((made, n) => {
+    const user = approved(`user${n}`)
+    made.forEach((app, i) => issueGrant(db, { app, userId: user.id, now: T0 + i }))
+    assert.deepEqual(appsSignedIn(db).get(user.id), order, `made in the order ${made.join(', ')}`)
+  })
 })
 
 test("Blank has codes and grants of its own: the tables take 'blank', and no other app can swap or use them", () => {

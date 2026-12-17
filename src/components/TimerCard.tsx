@@ -1,4 +1,5 @@
 import { useState, type CSSProperties } from 'react'
+import { APP_NAMES } from '../lib/connect'
 import { fmtClock } from '../lib/dates'
 import { timerCounts, timerCountsNow } from '../lib/journey'
 import { elapsedSecs, isFresh, selectSubject, timer as timerAction, useApp } from '../lib/store'
@@ -6,7 +7,7 @@ import { Card } from './Card'
 import { usePhone } from './usePhone'
 
 /** Where a timer started elsewhere runs, as the note says it ("Studying · in Notes"). Tidal's own timer adds nothing. */
-const SOURCES: Record<string, string> = { notes: 'in Notes', flashcards: 'in GetFlashed', blank: 'in Blank' }
+const SOURCES: Record<string, string> = Object.fromEntries(Object.entries(APP_NAMES).map(([id, name]) => [id, `in ${name}`]))
 
 /**
  * The timer: what it is doing ("Counts towards" the island named `island` while idle or counting), the time, the subject

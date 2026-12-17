@@ -6,6 +6,9 @@ const CONNECT_APPS = ['notes', 'flashcards', 'blank'] as const
 export type ConnectAppId = (typeof CONNECT_APPS)[number]
 const isApp = (id: unknown): id is ConnectAppId => CONNECT_APPS.some((app) => app === id)
 
+/** What each app is called wherever the page names one. A fourth app is no id above until it has its name here, or this does not compile. */
+export const APP_NAMES: Record<ConnectAppId, string> = { notes: 'Notes', flashcards: 'GetFlashed', blank: 'Blank' }
+
 export interface ConnectRequest {
   app: { id: ConnectAppId; name: string }
   via: 'password' | 'google' | 'signup'

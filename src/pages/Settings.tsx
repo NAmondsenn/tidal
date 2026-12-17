@@ -579,8 +579,8 @@ function SettingsPage({ study, user }: { study: StudyState; user: User }) {
         <Section
           title="Auto-pause"
           foot={[
-            'A session started in Notes, GetFlashed or Blank pauses when there’s been no typing, clicking or scrolling in Notes, GetFlashed, Blank or Tidal for this long. The idle time isn’t counted, and it carries on by itself when you’re back. Sessions you start here never pause on their own, so you can study away from the screen.',
-            'When a timer has run this long with no typing, clicking or scrolling in Tidal, Notes, GetFlashed or Blank, Tidal asks whether you’re still studying. Until you answer, the time after that doesn’t count towards your islands.',
+            'A session started in Notes, GetFlashed or Blank pauses when there’s been no typing, clicking or scrolling in Notes, GetFlashed or Tidal, or in a Blank sitting on that subject, for this long. The idle time isn’t counted, and it carries on by itself when you’re back. Sessions you start here never pause on their own, so you can study away from the screen.',
+            'When a timer has run this long with no typing, clicking or scrolling in Tidal, Notes or GetFlashed, or in a Blank sitting on that subject, Tidal asks whether you’re still studying. Until you answer, the time after that doesn’t count towards your islands.',
           ]}
         >
           <Row icon={<Pause size={16} />} tone="orange" title="Pause when idle" detail={shown.autoPauseMins === 0 ? 'Off' : `after ${shown.autoPauseMins} min`}>

@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { CalendarDays, ChevronLeft, ChevronRight, Clock, Flame, Plus, Timer } from 'lucide-react'
 import { Card } from '../components/Card'
 import { PageHead } from '../components/PageHead'
+import { APP_NAMES } from '../lib/connect'
 import { addDays, dayKey, fmtLongDate, fmtMonth, fmtShort, fmtWeekRange, monthStart, parseDayKey, weekStart } from '../lib/dates'
 import { allWeeks, bestStreak, byWeekday, dayMap, daysStudied, goalSecs, longestSession, month, subjectOf, subjectTotals, totalSecs, week } from '../lib/stats'
 import { useApp, useNow } from '../lib/store'
@@ -12,7 +13,8 @@ import { WeekSheet } from '../sheets/WeekSheet'
 
 const DAY_NAMES = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
 const LETTERS = ['M', 'T', 'W', 'T', 'F', 'S', 'S']
-const SOURCE_WORDS: Record<string, string> = { notes: 'Notes', flashcards: 'GetFlashed', blank: 'Blank' }
+// What a session's source is called: the apps' names, as connect.ts has them.
+const SOURCE_WORDS: Record<string, string> = APP_NAMES
 
 const pad = (n: number) => String(n).padStart(2, '0')
 const days = (n: number) => (n === 1 ? '1 day' : `${n} days`)

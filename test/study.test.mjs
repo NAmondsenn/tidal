@@ -836,6 +836,25 @@ test('what was open in the app is tidied, cut to 120 characters, and null when t
   }
 })
 
+test('what was open is cut to 120 characters by code points, so an emoji at the cut is kept whole or left out, for every app', () => {
+  const { s, maths } = linked()
+  const kept = (app, detail) => {
+    const start = app === 'blank' ? { subjectId: maths.id } : { itemId: app === 'notes' ? 'nb-maths' : 'deck-maths' }
+    appTimerAction(s, app, { action: 'start', ...start, detail }, 0)
+    const { detail: saved } = s.timer
+    appTimerAction(s, app, { action: 'stop' }, 0)
+    return saved
+  }
+  for (const app of ['notes', 'flashcards', 'blank']) {
+    const across = kept(app, `${'x'.repeat(119)}😀tail`)                  // the emoji is the 120th character
+    assert.equal(across, `${'x'.repeat(119)}😀`, app); assert.equal(across.isWellFormed(), true, app); assert.equal([...across].length, 120, app)
+    assert.equal(kept(app, `${'x'.repeat(120)}😀`), 'x'.repeat(120), `${app}: the cut falls just before it`)
+    const many = kept(app, '😀'.repeat(200))
+    assert.equal(many, '😀'.repeat(120), app); assert.equal(many.isWellFormed(), true, app)
+    assert.equal(kept(app, `  ${'y'.repeat(150)}`), 'y'.repeat(120), `${app}: the spaces go first, then the cut`)
+  }
+})
+
 /* ---------- The timer as Blank sees it ---------- */
 
 // Blank has no notebooks or decks, so it names a subject by Tidal's own id and is sent nothing of the other apps' links.

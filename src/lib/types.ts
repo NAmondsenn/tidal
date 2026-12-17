@@ -112,7 +112,7 @@ export interface Timer {
   detail: string | null
   /** Paused because nobody was active in any app. */
   idle: boolean
-  /** How much of the running timer has been confirmed (ms of its time): by activity in Tidal, Notes, GetFlashed or Blank, or an answer to "Still studying?". 0 when no timer runs. */
+  /** How much of the running timer has been confirmed (ms of its time): by activity in Tidal, Notes or GetFlashed (or in a Blank sitting on that subject), or an answer to "Still studying?". 0 when no timer runs. */
   checkedMs: number
   /** How far past the checked point the timer's time still counts towards the islands (ms), which is the Check long sessions setting. */
   checkEveryMs: number

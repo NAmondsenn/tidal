@@ -556,6 +556,33 @@ describe("Blank's subjects, exams and timer", () => {
     await reset()
   })
 
+  test("a Blank timer that Tidal paused for idleness is woken by Blank's next activity, and the idle time is not counted", async () => {
+    await reset()
+    // Saved as paused for idleness (the pause itself is the 20-second sweep's, which a test cannot wait for): five minutes into a
+    // sitting that had run for three seconds, and the server started again.
+    await t.halt()
+    const fiveMinutesAgo = Date.now() - 5 * 60_000
+    editState(sam.id, (state) => {
+      Object.assign(state.timer, { active: true, paused: true, idle: true, subjectId: maths.id, startedAt: fiveMinutesAgo, runningSince: null, accumulated: 3000, source: 'blank', detail: 'Topic one', lastActivity: fiveMinutesAgo + 3000, checkedMs: 0 })
+    })
+    await t.restart()
+    // What Blank reads while it waits: the timer is Blank's, on the subject, and not running.
+    const asleep = (await asBlank('GET', '/timer?app=blank')).body.timer
+    assert.deepEqual([asleep.active, asleep.paused, asleep.idle, asleep.source, asleep.subject.id, asleep.elapsedMs], [true, true, true, 'blank', maths.id, 3000])
+    // Its activity ping wakes the timer, and the answer says it runs: that is what keeps the sitting counting.
+    const woken = await timerAs({ action: 'activity' })
+    assert.equal(woken.status, 200)
+    const timer = woken.body.timer
+    assert.deepEqual([timer.active, timer.paused, timer.idle, timer.source, timer.subject.id, timer.detail], [true, false, false, 'blank', maths.id, 'Topic one'])
+    assert.ok(timer.elapsedMs >= 3000 && timer.elapsedMs < 10_000, `the five idle minutes are not counted: ${timer.elapsedMs} ms`)
+    const page = (await stateOf()).timer
+    assert.deepEqual([page.active, page.paused, page.idle], [true, false, false])
+    // Now it runs, so another ping changes nothing about that.
+    const again = await timerAs({ action: 'activity' })
+    assert.deepEqual([again.body.timer.paused, again.body.timer.idle], [false, false])
+    await reset()
+  })
+
   test("a start on a subject that is missing, deleted or another account's is 404, and nothing changes whether a timer runs or not", async () => {
     for (const running of [false, true]) {
       await reset()

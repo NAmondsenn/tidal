@@ -57,7 +57,7 @@ const CHECK_SAVE_MS = 60_000
 const idleTimer = () => ({
   active: false, paused: false, subjectId: null, startedAt: null, runningSince: null, accumulated: 0,
   source: null, detail: null,
-  // When someone last typed, clicked or scrolled in Tidal, Notes, GetFlashed or Blank; `idle` marks a pause made for them.
+  // When someone last typed, clicked or scrolled in Tidal, Notes or GetFlashed, or in a Blank sitting on this subject; `idle` marks a pause made for them.
   lastActivity: null, idle: false,
   // The checked point: how much of the timer's time (ms, as elapsedMs counts it) the person has shown they were there for, by
   // activity or by answering "Still studying?". Time counts towards islands up to this plus the check interval.
@@ -611,8 +611,9 @@ export function publicState(s, now, journeyOptions = {}) {
 
 /*
  * A session started in Notes, GetFlashed or Blank pauses once nobody has typed, clicked or
- * scrolled in any of the four apps for settings.autoPauseMins. It pauses as of the last
- * activity, so the idle minutes aren't counted, and carries on by itself at the next
+ * scrolled in Tidal, Notes or GetFlashed, or in a Blank sitting on that subject (Blank passes
+ * activity on only for the subject it is timing), for settings.autoPauseMins. It pauses as of
+ * the last activity, so the idle minutes aren't counted, and carries on by itself at the next
  * activity. Sessions started in Tidal never pause on their own (study away from the screen).
  */
 
@@ -665,7 +666,8 @@ export function pauseIfIdle(s, now) {
 
 /* ---------- Timer for Notes, GetFlashed and Blank, and what Blank reads ---------- */
 
-const cleanDetail = (d) => (typeof d === 'string' ? d.replace(/\s+/g, ' ').trim().slice(0, 120) || null : null)
+// Cut by code points, so that an emoji at the cut is kept whole or left out and never half of a surrogate pair.
+const cleanDetail = (d) => (typeof d === 'string' ? [...d.replace(/\s+/g, ' ').trim()].slice(0, 120).join('') || null : null)
 
 function subjectForItem(s, app, itemId) {
   for (const [subjectId, linked] of Object.entries(s.links[app] ?? {})) {
@@ -680,7 +682,7 @@ function subjectForItem(s, app, itemId) {
 /**
  * The timer as another app sees it: Notes' and GetFlashed's subjects carry that app's own ids (notebook or deck). Blank has
  * none, so its subjects are only { id, name, color }, and it is told nothing of the others' links.
- * `publicUrl` and `flashcardsUrl` are the addresses of Tidal and of GetFlashed, blank when not set.
+ * `publicUrl` and `flashcardsUrl` are the addresses of Tidal and of GetFlashed, empty when not set.
  */
 export function appTimerState(s, app, { publicUrl, flashcardsUrl }, now) {
   const t = s.timer

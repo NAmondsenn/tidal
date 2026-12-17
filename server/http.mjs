@@ -82,3 +82,20 @@ export const addressOf = (req) => String(req.headers['cf-connecting-ip'] ?? req.
 export function isHttps(req) {
   return req.headers['x-forwarded-proto'] === 'https' || String(req.headers['cf-visitor'] ?? '').includes('https')
 }
+
+/**
+ * Whether a browser made this request from another site. A browser always sends `Origin` with a POST, PUT, PATCH or DELETE, so
+ * one that names neither this server (as the request reached it) nor `publicUrl`'s origin is cross-site. A request with no
+ * `Origin` is not from a browser page (a script, a test), and is let through.
+ */
+export function crossSite(req, publicUrl) {
+  const origin = req.headers.origin
+  if (origin === undefined) return false
+  const own = `${isHttps(req) ? 'https' : 'http'}://${req.headers.host}`.toLowerCase()
+  let publicOrigin = null
+  try {
+    if (publicUrl) publicOrigin = new URL(publicUrl).origin
+  } catch { /* an address that is not one names no origin */ }
+  const given = String(origin).toLowerCase()
+  return given !== own && given !== publicOrigin
+}

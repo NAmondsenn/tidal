@@ -5,7 +5,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { DatabaseSync } from 'node:sqlite'
-import { loadConfig } from '../server/config.mjs'
+import { loadConfig, canSignIn } from '../server/config.mjs'
 import { openDatabase, getSetting, setSetting } from '../server/db.mjs'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
@@ -102,6 +102,36 @@ test('loadConfig refuses an admin username that is not an allowed username, with
   assert.equal(loadConfig({ TIDAL_ADMIN_USERNAME: 'Boss.1_x-y' }).adminUsername, 'Boss.1_x-y')
 })
 
+test('loadConfig reads the two apps, their addresses without trailing slashes', () => {
+  const c = loadConfig({ TIDAL_NOTES_URL: 'https://notes.example/', TIDAL_NOTES_KEY: 'n'.repeat(40),
+    TIDAL_FLASHCARDS_URL: 'https://flashcards.example', TIDAL_FLASHCARDS_KEY: 'f'.repeat(40) })
+  assert.deepEqual(c.apps.notes, { id: 'notes', name: 'Notes', url: 'https://notes.example', key: 'n'.repeat(40) })
+  assert.deepEqual(c.apps.flashcards, { id: 'flashcards', name: 'GetFlashed', url: 'https://flashcards.example', key: 'f'.repeat(40) })
+  assert.equal(canSignIn(c.apps.notes), true)
+})
+
+test('an app with no address or no key cannot sign in, and nothing set means neither can', () => {
+  assert.equal(canSignIn(loadConfig({ TIDAL_NOTES_KEY: 'n'.repeat(40) }).apps.notes), false)
+  assert.equal(canSignIn(loadConfig({ TIDAL_NOTES_URL: 'https://notes.example' }).apps.notes), false)
+  assert.deepEqual(loadConfig({}).apps.flashcards, { id: 'flashcards', name: 'GetFlashed', url: '', key: '' })
+})
+
+test('loadConfig refuses a short app key, one key for both apps, or an app key that is the sync key', () => {
+  assert.throws(() => loadConfig({ TIDAL_NOTES_KEY: 'short' }), /TIDAL_NOTES_KEY must be at least 32 characters/)
+  assert.throws(() => loadConfig({ TIDAL_FLASHCARDS_KEY: 'short' }), /TIDAL_FLASHCARDS_KEY must be at least 32 characters/)
+  assert.throws(() => loadConfig({ TIDAL_NOTES_KEY: 'x'.repeat(40), TIDAL_FLASHCARDS_KEY: 'x'.repeat(40) }), /TIDAL_NOTES_KEY and TIDAL_FLASHCARDS_KEY must be different/)
+  assert.throws(() => loadConfig({ TIDAL_NOTES_KEY: 'x'.repeat(40), TIDAL_SYNC_KEY: 'x'.repeat(40) }), /TIDAL_NOTES_KEY must be different from TIDAL_SYNC_KEY/)
+  assert.throws(() => loadConfig({ TIDAL_FLASHCARDS_KEY: 'x'.repeat(40), TIDAL_SYNC_KEY: 'x'.repeat(40) }), /TIDAL_FLASHCARDS_KEY must be different from TIDAL_SYNC_KEY/)
+})
+
+test('loadConfig refuses an app address that is not http or https, or carries a query, a fragment or a sign-in', () => {
+  for (const TIDAL_NOTES_URL of ['notes.example', 'ftp://notes.example', 'https://notes.example/?a=1', 'https://notes.example/#x', 'https://', 'https://notes.example?', 'https://notes.example/#', 'https://notes.example/path?', 'https://user@notes.example', 'https://user:pass@notes.example', 'https://:pass@notes.example']) {
+    assert.throws(() => loadConfig({ TIDAL_NOTES_URL }), /TIDAL_NOTES_URL must be an http or https address with no query, fragment or sign-in/, TIDAL_NOTES_URL)
+  }
+})
+
+// This must be the first test in the file to load ./helpers.mjs: the module is cached, so an earlier import would read the
+// environment before the shell values below are set, and this test would no longer exercise the filter.
 test("a server under test takes none of Tidal's settings from the shell the tests run in", async () => {
   // As a shell might have them: another admin's username, and Tidal's and GetFlashed's public addresses. They are set before the
   // helpers are loaded, which is when the helpers read the environment.
@@ -122,6 +152,11 @@ test("a server under test takes none of Tidal's settings from the shell the test
   }
 })
 
+test('a server whose app keys are wrong does not start, and says why', async () => {
+  const { startServer } = await import('./helpers.mjs')
+  await assert.rejects(startServer({ env: { TIDAL_FLASHCARDS_KEY: 'n'.repeat(40) } }), /TIDAL_NOTES_KEY and TIDAL_FLASHCARDS_KEY must be different/)
+})
+
 /* ---------- Database ---------- */
 
 test('openDatabase creates the schema once and keeps data', () => {
@@ -129,14 +164,14 @@ test('openDatabase creates the schema once and keeps data', () => {
   const db = openDatabase(file); setSetting(db, 'account_limit', '100'); db.close()
   const again = openDatabase(file)
   assert.equal(getSetting(again, 'account_limit', '0'), '100')
-  assert.equal(again.prepare('PRAGMA user_version').get().user_version, 1)
+  assert.equal(again.prepare('PRAGMA user_version').get().user_version, 2)
   again.close()
 })
 
-test('openDatabase makes the five tables and turns on write-ahead logging and foreign keys', () => {
+test('openDatabase makes the eight tables and turns on write-ahead logging and foreign keys', () => {
   const db = openDatabase(tempFile())
   const tables = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name").all().map((row) => row.name)
-  assert.deepEqual(tables, ['config', 'identities', 'login_sessions', 'user_state', 'users'])
+  assert.deepEqual(tables, ['config', 'connect_codes', 'deleted_accounts', 'grants', 'identities', 'login_sessions', 'user_state', 'users'])
   assert.equal(db.prepare('PRAGMA journal_mode').get().journal_mode, 'wal')
   assert.equal(db.prepare('PRAGMA foreign_keys').get().foreign_keys, 1)
   db.close()
@@ -197,9 +232,20 @@ test('a set-up that fails part-way leaves nothing half made', () => {
 test('openDatabase refuses a file from a newer Tidal and leaves it as it was', () => {
   const file = tempFile()
   openDatabase(file).close()
-  const newer = new DatabaseSync(file); newer.exec('PRAGMA user_version = 2'); newer.close()
+  const newer = new DatabaseSync(file); newer.exec('PRAGMA user_version = 3'); newer.close()
   assert.throws(() => openDatabase(file), /newer Tidal/)
   const check = new DatabaseSync(file, { readOnly: true })
-  assert.equal(check.prepare('PRAGMA user_version').get().user_version, 2)
+  assert.equal(check.prepare('PRAGMA user_version').get().user_version, 3)
   check.close()
+})
+
+test('deleting an account takes its codes but keeps its grants', () => {
+  const db = openDatabase(tempFile())
+  db.prepare("INSERT INTO users (id, username, username_key, display_name, role, status, created_at) VALUES ('u1', 'Sam', 'sam', 'Sam', 'user', 'approved', 1)").run()
+  db.prepare("INSERT INTO connect_codes (code_hash, app, user_id, challenge, created_at, expires_at) VALUES ('c1', 'notes', 'u1', 'x', 1, 9)").run()
+  db.prepare("INSERT INTO grants (grant_hash, app, user_id, created_at, last_used_at) VALUES ('g1', 'notes', 'u1', 1, 1)").run()
+  db.prepare("DELETE FROM users WHERE id = 'u1'").run()
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM connect_codes').get().n, 0)
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM grants').get().n, 1)
+  db.close()
 })

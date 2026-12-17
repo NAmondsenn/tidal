@@ -66,6 +66,7 @@ fetchMock.mockImplementation(async (url: string, init: RequestInit = {}) => {
     return reply(200, { user: me })
   }
   if (path === '/logout') return reply(200, { ok: true })
+  if (path === '/me/sign-out-everywhere') return reply(200, { ok: true })
   if (path === '/settings' && method === 'PATCH') {
     if (gate) await gate
     bump({ settings: { ...server.settings, ...body } })
@@ -629,6 +630,41 @@ test('Sign out signs out', async () => {
   await settle()
   expect(sent('/logout')).toHaveLength(1)
   expect(q('.shell')).toBeNull()
+})
+
+test('Sign out everywhere asks first, then posts and shows the front page with the notice', async () => {
+  await open()
+  await click(button('Sign out everywhere', section('Account')!)!)
+  expect(text('[role="alertdialog"] h2')).toBe('Sign out everywhere?')
+  expect(text('[role="alertdialog"] p')).toBe('This signs you out of Tidal, Notes and GetFlashed on every device, this one too.')
+  expect(sent('/me/sign-out-everywhere')).toHaveLength(0)
+  await click(button('Sign out everywhere', alertDialog()!)!)
+  await settle()
+  expect(sent('/me/sign-out-everywhere')).toHaveLength(1)
+  expect(q('.shell')).toBeNull()
+  expect(host.textContent).toContain('You were signed out on every device.')
+})
+
+test('Cancel in the question sends nothing and stays in Settings', async () => {
+  await open()
+  await click(button('Sign out everywhere', section('Account')!)!)
+  await click(button('Cancel', alertDialog()!)!)
+  await settle()
+  expect(alertDialog()).toBeNull()
+  expect(sent('/me/sign-out-everywhere')).toHaveLength(0)
+  expect(q('.shell')).not.toBeNull()
+  expect(section('Account')).toBeTruthy()
+})
+
+test('a Sign out everywhere that fails keeps the person signed in and shows the message as a toast', async () => {
+  await open()
+  refusals['POST /me/sign-out-everywhere'] = { status: 500, error: 'Something broke on the server.' }
+  await click(button('Sign out everywhere', section('Account')!)!)
+  await click(button('Sign out everywhere', alertDialog()!)!)
+  await settle()
+  expect(sent('/me/sign-out-everywhere')).toHaveLength(1)
+  expect(q('.shell')).not.toBeNull()
+  expect(toast()).toBe('Something broke on the server.')
 })
 
 /* ---------- Data ---------- */

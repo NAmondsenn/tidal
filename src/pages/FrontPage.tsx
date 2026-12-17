@@ -21,13 +21,13 @@ const ADDRESS_MESSAGES: Record<string, string> = {
 }
 
 /** The line a Google sign-in left in the address (?signin=...), if any. */
-function messageFromAddress(): string | null {
+export function messageFromAddress(): string | null {
   const value = new URLSearchParams(window.location.search).get('signin')
   return value !== null && Object.hasOwn(ADDRESS_MESSAGES, value) ? ADDRESS_MESSAGES[value] : null
 }
 
 /** Takes ?signin= out of the address, keeping anything else in it. */
-function clearAddressMessage(): void {
+export function clearAddressMessage(): void {
   const url = new URL(window.location.href)
   if (!url.searchParams.has('signin')) return
   url.searchParams.delete('signin')

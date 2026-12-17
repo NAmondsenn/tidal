@@ -6,11 +6,17 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import crypto from 'node:crypto'
 import { DatabaseSync } from 'node:sqlite'
+import { newPkce } from '../server/google.mjs'
 
 const SERVER = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../server/server.mjs')
 export const PASSWORD = 'Test-password-1'
 export const SYNC_KEY = 'k'.repeat(40)
+export const NOTES_KEY = 'n'.repeat(40)
+export const FLASHCARDS_KEY = 'f'.repeat(40)
+export const NOTES_URL = 'https://notes.example'
+export const FLASHCARDS_URL = 'https://flashcards.example'
 
 // This machine's own environment, without any of Tidal's settings (every TIDAL_* and FLASHCARDS_* one): a server under test that
 // inherited them would use them, such as a real ntfy address, which would send a phone notification for every sign-up, or another
@@ -47,7 +53,8 @@ export async function startServer({ seed, env } = {}) {
   async function launch(settings) {
     output = ''
     child = spawn(process.execPath, [SERVER], {
-      env: { ...INHERITED_ENV, TIDAL_DATA: dir, TIDAL_PASSWORD: PASSWORD, TIDAL_SYNC_KEY: SYNC_KEY, PORT: String(port), HOST: '127.0.0.1', ...settings },
+      env: { ...INHERITED_ENV, TIDAL_DATA: dir, TIDAL_PASSWORD: PASSWORD, TIDAL_SYNC_KEY: SYNC_KEY,
+        TIDAL_NOTES_URL: NOTES_URL, TIDAL_NOTES_KEY: NOTES_KEY, TIDAL_FLASHCARDS_URL: FLASHCARDS_URL, TIDAL_FLASHCARDS_KEY: FLASHCARDS_KEY, PORT: String(port), HOST: '127.0.0.1', ...settings },
       stdio: ['ignore', 'pipe', 'pipe'],
     })
     child.stderr.on('data', (d) => (output += d))
@@ -158,7 +165,54 @@ export async function startServer({ seed, env } = {}) {
     return { id, cookie: signedUp.cookie }
   }
 
-  return { base, dir, cookie, post, signup, approved, api, apiAs, internal, exams, readState, readStateText, restart, halt, stop, logs }
+  /**
+   * What an app's browser sends Tidal to start a sign-in: GET /connect with a PKCE pair (made here unless `challenge` is given)
+   * and a random `state`, not followed. `query` replaces the whole query string, for bad input. Returns the status, the
+   * Location, the `tidal_connect=...` cookie it sets (null for none), and the state, verifier and challenge it used.
+   */
+  async function startConnect({ app = 'notes', via = 'password', state = crypto.randomBytes(32).toString('base64url'), challenge, query, headers } = {}) {
+    const pair = challenge === undefined ? newPkce() : { verifier: undefined, challenge }
+    const search = query ?? new URLSearchParams({ app, state, code_challenge: pair.challenge, via }).toString()
+    const res = await fetch(`${base}/connect?${search}`, { redirect: 'manual', headers })
+    const connectCookie = res.headers.getSetCookie().map((c) => c.split(';')[0]).find((c) => c.startsWith('tidal_connect=')) ?? null
+    return { status: res.status, location: res.headers.get('location'), connectCookie, state, verifier: pair.verifier, challenge: pair.challenge }
+  }
+
+  /**
+   * A call to /internal with an app's key (Notes' unless `key` says otherwise; `key: null` sends none) and, when `grant` is given, X-Tidal-Grant; `headers`
+   * adds or overrides any header. Returns { status, body }.
+   */
+  async function internalCall(method, route, { key = NOTES_KEY, grant, body, headers } = {}) {
+    const res = await fetch(`${base}/internal${route}`, {
+      method,
+      headers: {
+        ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+        ...(key === null ? {} : { Authorization: `Bearer ${key}` }),
+        ...(grant === undefined ? {} : { 'X-Tidal-Grant': grant }),
+        ...headers,
+      },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    })
+    return { status: res.status, body: await res.json() }
+  }
+
+  /** The first two steps of an app's sign-in: the person at `cookie` approves `app`. Returns the one-time code and the verifier to swap it with. */
+  async function codeFor(cookie, app = 'notes') {
+    const sent = await startConnect({ app })
+    const approved = await apiAs(`${cookie}; ${sent.connectCookie}`, 'POST', '/connect/approve', {})
+    if (approved.status !== 200) throw new Error(`approving ${app} failed: ${approved.status} ${JSON.stringify(approved.body)}`)
+    return { code: new URL(approved.body.redirect).searchParams.get('code'), verifier: sent.verifier }
+  }
+
+  /** A whole sign-in to `app` for the person at `cookie`: returns { account, grant }, and throws unless Tidal says 200. */
+  async function signInApp(cookie, app = 'notes') {
+    const { code, verifier } = await codeFor(cookie, app)
+    const swapped = await internalCall('POST', '/connect/token', { key: app === 'notes' ? NOTES_KEY : FLASHCARDS_KEY, body: { code, codeVerifier: verifier } })
+    if (swapped.status !== 200) throw new Error(`swapping the code failed: ${swapped.status} ${JSON.stringify(swapped.body)}`)
+    return swapped.body
+  }
+
+  return { base, dir, cookie, post, signup, approved, api, apiAs, internal, internalCall, codeFor, signInApp, exams, readState, readStateText, restart, halt, stop, logs, startConnect }
 }
 
 /* ---------- A stand-in for ntfy ---------- */

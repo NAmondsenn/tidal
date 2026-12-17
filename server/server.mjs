@@ -17,7 +17,15 @@
  * Visitors who aren't signed in see a made-up example on Candy Isle (numbers and island journey, built in example.mjs; nothing
  * of the admin's) from /api/preview, and the page asks /api/auth-options whether to offer Google. Each account's state
  * carries its own island journey too. Notes (notebooks) and GetFlashed (top-level decks) keep their own lists in step with
- * the admin's subjects through /internal/reconcile; GetFlashed does the same for exams through /internal/exams/flashcards.
+ * each account's subjects through /internal/reconcile; GetFlashed does the same for exams through /internal/exams/flashcards.
+ * Notes and GetFlashed send people to /connect to sign in here: a signed cookie holds the request while the person signs in,
+ * and approving it sends the browser back to the app with a one-time code (connect.mjs).
+ * The app swaps the code at /internal/connect/token, with its own key, for the account and a grant; its later /internal calls
+ * send the key and the grant (X-Tidal-Grant) and act for that grant's account only. A grant ends, and the app is told at its
+ * next check, when the account's password is changed or reset, when the person signs out everywhere, and when the account is
+ * declined or deleted (a deleted one is also listed at /internal/deleted-accounts, for the apps to tidy their own copies).
+ * The old shared TIDAL_SYNC_KEY, while set, still acts on the admin's account with no grant. Nothing under /internal is open to
+ * a request that came through the tunnel.
  *
  * No dependencies beyond Node 22.13+. The settings are environment variables, listed in config.mjs. The data is one
  * SQLite file, tidal.db, in TIDAL_DATA; tidal.json is read on the first start and never written, and auth.json is left
@@ -28,11 +36,11 @@ import fs from 'node:fs'
 import fsp from 'node:fs/promises'
 import path from 'node:path'
 import crypto from 'node:crypto'
-import { loadConfig } from './config.mjs'
+import { loadConfig, canSignIn } from './config.mjs'
 import { openDatabase, inTransaction, getSetting, setSetting } from './db.mjs'
 import { fail, HttpError } from './errors.mjs'
 import { serveStatic } from './static.mjs'
-import { send, readJson, cookieValue, setCookie, addressOf, SECURITY_HEADERS } from './http.mjs'
+import { send, readJson, cookieValue, setCookie, addressOf, crossSite, SECURITY_HEADERS } from './http.mjs'
 import { checkPassword, checkPasswordLength, hashPassword, verifyPassword, temporaryPassword as newTemporaryPassword, DUMMY_HASH } from './passwords.mjs'
 import {
   normaliseUsername, checkNewUser, createUser, findUser, findUserByUsername, passwordHashOf, listUsers, setStatus, deleteUser, setPasswordHash,
@@ -43,6 +51,9 @@ import { GoogleError, newPkce, startUrl, exchangeCode, verifyIdToken, signFlow, 
 import { SESSION_DAYS, startSession, sessionUser, signedInRecently, replaceToken, endSession, endAllSessions } from './login-sessions.mjs'
 import { createLockout, createRateLimit, lockoutMessage, addressKey } from './limits.mjs'
 import { notifySignup } from './notify.mjs'
+import {
+  createCode, takeCode, issueGrant, checkGrant, accountOf, revokeGrants, recordDeletion, deletedAccounts, appsSignedIn, pruneConnect,
+} from './connect.mjs'
 import { dayKey } from './stats.mjs'
 import { examplePreview } from './example.mjs'
 import { islandTable } from './journey.mjs'
@@ -173,6 +184,18 @@ setInterval(() => {
   })
 }, 20_000).unref()
 
+// Codes that have run out, grants that ended 90 days ago and old deletion records are dropped once at the start and then hourly.
+// It runs outside any request, so a failure is logged and the next hour tries again.
+function pruneNow() {
+  try {
+    pruneConnect(db, Date.now())
+  } catch (err) {
+    console.error(err)
+  }
+}
+pruneNow()
+setInterval(pruneNow, HOUR).unref()
+
 /**
  * Activity changes nothing on disk unless it ends an idle pause or moves the running timer's checked point by a minute or more
  * (noteActivity), so a stream of pings saves about once a minute.
@@ -236,11 +259,12 @@ async function signup(req, res) {
     signupLimit.giveBack(from, takenAt)
     throw err
   }
+  const connecting = connectRequest(req, now)
+  const token = startSession(db, user.id, now, 'password')
   // The admin's phone is told, but the reply doesn't wait for it. notifySignup never throws, and were it ever to, the catch
   // keeps that from ending the server.
-  notifySignup(config, { displayName: user.displayName, username: user.username, method: 'password' }).catch(() => {})
-  const token = startSession(db, user.id, now, 'password')
-  send(res, 200, { status: user.status, user: findUser(db, user.id) }, { 'Set-Cookie': signInCookie(req, token) })
+  notifySignup(config, { displayName: user.displayName, username: user.username, method: 'password', from: connecting ? connecting.app.name : null }).catch(() => {})
+  send(res, 200, { status: user.status, user: findUser(db, user.id) }, { 'Set-Cookie': [signInCookie(req, token), ...connectCookieAfterSignIn(req, connecting, token, now)] })
 }
 
 /**
@@ -278,8 +302,10 @@ async function login(req, res) {
   }
   addressLockout.forgiveOne(from, now)
   usernameLockout.clear(key)
-  const token = startSession(db, user.id, Date.now(), 'password')
-  send(res, 200, { status: user.status, user: findUser(db, user.id) }, { 'Set-Cookie': signInCookie(req, token) })
+  const signedInAt = Date.now()
+  const token = startSession(db, user.id, signedInAt, 'password')
+  const cookies = [signInCookie(req, token), ...connectCookieAfterSignIn(req, connectRequest(req, signedInAt), token, signedInAt)]
+  send(res, 200, { status: user.status, user: findUser(db, user.id) }, { 'Set-Cookie': cookies })
 }
 
 /* ---------- Signing in with Google ---------- */
@@ -322,22 +348,23 @@ const displayNameFrom = (name) => name?.trim().slice(0, 60).replace(/[\uD800-\uD
  * as the flow may: the state, the PKCE verifier, the nonce, and with ?link=1 the account signed in on this browser
  * (?link=1 without a sign-in is a plain sign-in). A link is for someone who has only just signed in, by either method, and
  * not for whoever finds a sign-in left behind: from one that began over ten minutes ago the browser goes straight back, to
- * /?google=stale, without going to Google. Past 30 starts in 15 minutes from one address, it goes to /?signin=failed instead.
+ * /?google=stale, without going to Google. Past 30 starts in 15 minutes from one address, it goes to /?signin=failed instead (with &connect=1 when an app's sign-in is waiting).
  */
 function googleStart(req, res) {
   const now = Date.now(), { flowMs } = config.google
   const address = addressOf(req)
+  const linking = new URL(req.url, 'http://tidal').searchParams.get('link') === '1'
   if (!googleStartLimit.take(addressKey(address), now)) {
     console.log(`Too many Google sign-in starts from ${address}`)
-    return redirect(res, '/?signin=failed')
+    // An app's sign-in waiting in this browser stays in progress (as with a failure on the way back); a link never is one.
+    return redirect(res, !linking && connectRequest(req, now) ? '/?signin=failed&connect=1' : '/?signin=failed')
   }
-  const linking = new URL(req.url, 'http://tidal').searchParams.get('link') === '1'
   const token = cookieValue(req, COOKIE)
   const link = linking ? sessionUser(db, token, now)?.id ?? null : null
   if (link && !signedInRecently(db, token, now)) return redirect(res, '/?google=stale')
   const { verifier, challenge } = newPkce()
   const state = crypto.randomBytes(32).toString('base64url'), nonce = crypto.randomBytes(32).toString('base64url')
-  const flow = signFlow(cookieSecret, { state, verifier, nonce, link, exp: now + flowMs })
+  const flow = signFlow(cookieSecret, { kind: 'google', state, verifier, nonce, link, exp: now + flowMs })
   redirect(res, startUrl(config.google, { redirectUri, state, challenge, nonce }), [setCookie(req, FLOW_COOKIE, flow, Math.ceil(flowMs / 1000), FLOW_PATH)])
 }
 
@@ -374,16 +401,23 @@ function linkGoogle(req, linkId, { sub, email, emailVerified }, now) {
  * Google account to the account signed in here (to /?google=linked); any other signs in, as the account the Google
  * account is linked to or as a new waiting one (to /). The answer is always a redirect, and it clears the flow cookie.
  * Anything wrong goes to /?signin=failed, or to /?google=failed once the cookie has shown a link, with the reason logged.
+ * When an app's connect request is waiting (connectRequest) and the flow is a sign-in, success goes to /?connect=resume and
+ * the failures add &connect=1, so the page goes on with the request; a link is the same as ever.
  */
 async function googleCallback(req, res) {
   const address = addressOf(req)
   const params = new URL(req.url, 'http://tidal').searchParams
   const cookies = [setCookie(req, FLOW_COOKIE, '', 0, FLOW_PATH)]
+  // An app that sent the person here (see connectStart) is waiting for the sign-in; the page is told, to go on with it.
+  const connecting = connectRequest(req, Date.now())
   let linking = false
+  const back = (to) => (connecting && !linking ? `${to}&connect=1` : to)
   try {
     const value = cookieValue(req, FLOW_COOKIE)
     const flow = readFlow(cookieSecret, value, Date.now())
     if (!flow) throw new GoogleError(value ? 'the flow cookie is not ours or has expired' : 'there is no flow cookie')
+    // Both flow cookies are signed with one secret, so which one this is must be said in it: a connect request is not a flow.
+    if (flow.kind !== 'google') throw new GoogleError('the flow cookie is not a Google flow')
     linking = Boolean(flow.link)
     if (params.get('state') !== flow.state) throw new GoogleError("the state is not the flow cookie's")
     // Used up before Google is asked anything, so that a copy sent meanwhile is refused too.
@@ -402,22 +436,24 @@ async function googleCallback(req, res) {
     const known = findUserByIdentity(db, 'google', googleAccount.sub)
     if (known?.status === 'declined') {
       console.log(`Google sign-in failed from ${address}: the account was declined`)
-      return redirect(res, '/?signin=declined', cookies)
+      return redirect(res, back('/?signin=declined'), cookies)
     }
     if (!known && signUpsClosed()) {
       console.log(`Google sign-in failed from ${address}: sign-ups are closed`)
-      return redirect(res, '/?signin=closed', cookies)
+      return redirect(res, back('/?signin=closed'), cookies)
     }
     const user = known ?? newGoogleAccount(googleAccount, now)
     // Only a new account is announced, and, as with a password sign-up, nothing waits for the admin's phone to be told.
-    if (!known) notifySignup(config, { displayName: user.displayName, username: user.username, method: 'google' }).catch(() => {})
-    redirect(res, '/', [...cookies, signInCookie(req, startSession(db, user.id, now, 'google'))])
+    if (!known) notifySignup(config, { displayName: user.displayName, username: user.username, method: 'google', from: connecting ? connecting.app.name : null }).catch(() => {})
+    // '/?connect=resume' is only a hint to the page: the hand-over without a tap is allowed by the connect cookie (see connectRequest).
+    const token = startSession(db, user.id, now, 'google')
+    redirect(res, connecting ? '/?connect=resume' : '/', [...cookies, signInCookie(req, token), ...connectCookieAfterSignIn(req, connecting, token, now)])
   } catch (err) {
     const what = linking ? 'Linking Google' : 'Google sign-in'
     // A refusal's words give the reason and nothing from the request or from Google; anything else is a fault in Tidal.
     if (err instanceof GoogleError || err instanceof HttpError) console.log(`${what} failed from ${address}: ${err.message}`)
     else console.error(`${what} failed from ${address}:`, err)
-    redirect(res, linking ? '/?google=failed' : '/?signin=failed', cookies)
+    redirect(res, linking ? '/?google=failed' : back('/?signin=failed'), cookies)
   }
 }
 
@@ -428,6 +464,111 @@ function googleRoutes(req, res, route) {
   if (route === '/start') return googleStart(req, res)
   if (route === '/callback') return googleCallback(req, res)
   send(res, 404, { error: 'Not found.' })
+}
+
+/* ---------- Signing in to Notes and GetFlashed ---------- */
+
+const CONNECT_COOKIE = 'tidal_connect'
+const CONNECT_SECS = 600
+// The state and the PKCE challenge are 32 random bytes in base64url.
+const CONNECT_SHAPE = /^[A-Za-z0-9_-]{43}$/
+const VIAS = ['password', 'google', 'signup']
+const NO_CONNECT = { error: 'No sign-in to continue.' }
+// How long after a sign-in made for a connect request the page may hand over without a tap.
+const AUTO_MS = 120_000
+const sha256hex = (text) => crypto.createHash('sha256').update(text).digest('hex')
+
+/**
+ * Where an app sends the browser to sign in (GET /connect?app&state&code_challenge&via). What is asked is kept in a signed
+ * cookie, not in the page's address, for as long as the person may take to sign in (CONNECT_SECS), and the browser goes on to
+ * the page, which asks /api/connect what it is for. Anything wrong, including an app that has no address or key set here, goes
+ * to /?connect=invalid with no cookie, so nothing is kept for a request that could never be answered.
+ */
+function connectStart(req, res) {
+  if (req.method !== 'GET') return send(res, 405, { error: 'Method not allowed.' }, { Allow: 'GET' })
+  const params = new URL(req.url, 'http://tidal').searchParams
+  // A parameter given twice is not guessed at.
+  const one = (name) => (params.getAll(name).length === 1 ? params.get(name) : null)
+  const app = one('app'), state = one('state'), challenge = one('code_challenge'), via = one('via')
+  const known = Object.hasOwn(config.apps, app) ? config.apps[app] : null
+  if (!known || !canSignIn(known) || !CONNECT_SHAPE.test(state) || !CONNECT_SHAPE.test(challenge) || !VIAS.includes(via)) {
+    return redirect(res, '/?connect=invalid')
+  }
+  const flow = signFlow(cookieSecret, { kind: 'connect', app, state, challenge, via, exp: Date.now() + CONNECT_SECS * 1000 })
+  redirect(res, '/?connect=1', [setCookie(req, CONNECT_COOKIE, flow, CONNECT_SECS)])
+}
+
+/**
+ * The sign-in an app asked for, from the request's connect cookie: the app's settings and the state, challenge and via it sent,
+ * or null when there is no cookie, it is not ours, it has run out, or the app can no longer sign in (its address or key was
+ * unset since). What is in the cookie is checked again, though only this server can sign one.
+ * It is a connect cookie only if its payload says `kind: 'connect'`, so the Google flow cookie, signed with the same secret,
+ * can never be taken for one. `auto` and `autoUntil` are in it only after a sign-in made while it was held (connectCookieAfterSignIn).
+ * @returns {{ app: import('./config.mjs').AppConfig, state: string, challenge: string, via: string, exp: number, auto: string | null, autoUntil: number }
+ *   | null}
+ */
+function connectRequest(req, now) {
+  const flow = readFlow(cookieSecret, cookieValue(req, CONNECT_COOKIE), now)
+  if (!flow || flow.kind !== 'connect') return null
+  const app = Object.hasOwn(config.apps, flow.app) ? config.apps[flow.app] : null
+  const shaped = (value) => typeof value === 'string' && CONNECT_SHAPE.test(value)
+  if (!app || !canSignIn(app) || !shaped(flow.state) || !shaped(flow.challenge) || !VIAS.includes(flow.via)) return null
+  return {
+    app, state: flow.state, challenge: flow.challenge, via: flow.via, exp: flow.exp,
+    auto: typeof flow.auto === 'string' ? flow.auto : null, autoUntil: Number.isFinite(flow.autoUntil) ? flow.autoUntil : 0,
+  }
+}
+
+/**
+ * The connect cookie to send back with a sign-in that has just started the session `token`, when `connecting` (from
+ * connectRequest) was waiting: the same request and expiry, marked with that session (a hash of its token) for AUTO_MS, which is
+ * what lets the page hand over without a tap (readConnect). Only a sign-in made here can set the mark, since only this server
+ * signs the cookie; a page that merely sends the browser to /?connect=resume cannot. Nothing when none was waiting.
+ * @returns {string[]}  Set-Cookie values
+ */
+function connectCookieAfterSignIn(req, connecting, token, now) {
+  if (!connecting) return []
+  const { app, state, challenge, via, exp } = connecting
+  const flow = signFlow(cookieSecret, { kind: 'connect', app: app.id, state, challenge, via, exp, auto: sha256hex(token), autoUntil: now + AUTO_MS })
+  return [setCookie(req, CONNECT_COOKIE, flow, Math.max(1, Math.ceil((exp - now) / 1000)))]
+}
+
+/**
+ * GET /api/connect: what the page is signing in to and how it was asked to, for anyone, signed in or not, and `auto`: whether
+ * the page may hand over without a tap. That is so only for the session that signed in while this request was held, and only for
+ * AUTO_MS after (connectCookieAfterSignIn); a connect request made by /connect, or a session that was already there, never has it.
+ */
+function readConnect(req, res) {
+  if (req.method !== 'GET') return send(res, 405, { error: 'Method not allowed.' }, { Allow: 'GET' })
+  const now = Date.now()
+  const connecting = connectRequest(req, now)
+  if (!connecting) return send(res, 404, NO_CONNECT)
+  const token = cookieValue(req, COOKIE)
+  const auto = connecting.auto !== null && now < connecting.autoUntil && token !== '' && sessionUser(db, token, now) !== null &&
+    sameSecret(sha256hex(token), connecting.auto)
+  send(res, 200, { app: { id: connecting.app.id, name: connecting.app.name }, via: connecting.via, auto })
+}
+
+/**
+ * POST /api/connect/approve: the signed-in person lets the app have them. A code for this account, the app and its
+ * challenge is made, the connect cookie is cleared (the request is answered), and the page is told where to send the browser.
+ * A declined account gets nothing; a waiting one gets a code, and the app is told it is waiting when it swaps it.
+ */
+function approveConnect(req, res, user) {
+  refuseDeclined(user)
+  const now = Date.now()
+  const connecting = connectRequest(req, now)
+  if (!connecting) return send(res, 404, NO_CONNECT)
+  const code = createCode(db, { app: connecting.app.id, userId: user.id, challenge: connecting.challenge, now })
+  const query = new URLSearchParams({ code, state: connecting.state })
+  send(res, 200, { redirect: `${connecting.app.url}/auth/callback?${query}` }, { 'Set-Cookie': setCookie(req, CONNECT_COOKIE, '', 0) })
+}
+
+/** POST /api/connect/cancel: the person turns the app down, signed in or not. The cookie is cleared and the browser goes back. */
+function cancelConnect(req, res) {
+  const connecting = connectRequest(req, Date.now())
+  if (!connecting) return send(res, 404, NO_CONNECT)
+  send(res, 200, { redirect: `${connecting.app.url}/?signin=cancelled` }, { 'Set-Cookie': setCookie(req, CONNECT_COOKIE, '', 0) })
 }
 
 /* ---------- The app's API ---------- */
@@ -477,6 +618,8 @@ function authOptions(req, res) {
 
 async function api(req, res, route) {
   const method = req.method
+  // A browser sends Origin with every change; one from another site is refused before anything is read.
+  if (method !== 'GET' && crossSite(req, config.publicUrl)) return send(res, 403, { error: 'Cross-site request refused.' })
   if (method !== 'GET' && !String(req.headers['content-type'] ?? '').startsWith('application/json')) {
     return send(res, 415, { error: 'Send JSON.' })
   }
@@ -484,6 +627,8 @@ async function api(req, res, route) {
   if (route === '/login' && method === 'POST') return login(req, res)
   if (route === '/preview') return preview(req, res)
   if (route === '/auth-options') return authOptions(req, res)
+  if (route === '/connect') return readConnect(req, res)
+  if (route === '/connect/cancel' && method === 'POST') return cancelConnect(req, res)
 
   // Who is signed in is read from the database on every request, so a change of status counts at once.
   const token = cookieValue(req, COOKIE)
@@ -497,6 +642,8 @@ async function api(req, res, route) {
   if (route === '/me' && method === 'PATCH') return changeOwnAccount(req, res, token, user)
   if (route === '/me' && method === 'DELETE') return deleteOwnAccount(req, res, token, user)
   if (route === '/me/google' && method === 'DELETE') return unlinkGoogle(req, res, token, user)
+  if (route === '/connect/approve' && method === 'POST') return approveConnect(req, res, user)
+  if (route === '/me/sign-out-everywhere' && method === 'POST') return signOutEverywhere(req, res, user)
   if (route === '/logout' && method === 'POST') {
     endSession(db, token)
     return send(res, 200, { ok: true }, { 'Set-Cookie': setCookie(req, COOKIE, '', 0) })
@@ -621,8 +768,8 @@ async function proveCurrentPassword(req, user, hash, currentPassword) {
  * A request that is refused changes nothing. What can be checked without a password's hash is checked first, so a refusal
  * costs no hashing and counts no guess. Then come the awaits (the current password checked, the new one hashed), and once
  * the last is over the hash is read again and everything is saved in one step. A new password ends the account's other
- * sign-ins. The device that asked stays signed in, its sign-in given a new cookie in place of `token` in that same step, so
- * that a copy of the old one, taken before, is no use.
+ * sign-ins, and its sign-ins to the apps. The device that asked stays signed in, its sign-in given a new cookie in place of
+ * `token` in that same step, so that a copy of the old one, taken before, is no use.
  */
 async function changeOwnAccount(req, res, token, user) {
   refuseDeclined(user)
@@ -655,6 +802,8 @@ async function changeOwnAccount(req, res, token, user) {
     if (hash) {
       setPasswordHash(db, user.id, hash)
       endAllSessions(db, user.id, token)
+      // A new password also ends the account's sign-ins to Notes and GetFlashed, which learn of it at their next check.
+      revokeGrants(db, user.id, 'revoked', Date.now())
       fresh = replaceToken(db, token)
     }
   })
@@ -689,6 +838,18 @@ async function deleteOwnAccount(req, res, token, user) {
 }
 
 /**
+ * Ends every sign-in of the signed-in account: each Tidal session, this device's too, and each grant the apps hold, which they
+ * learn at their next check. It is open to an account of any status, as it only takes access away.
+ */
+function signOutEverywhere(req, res, user) {
+  inTransaction(db, () => {
+    endAllSessions(db, user.id)
+    revokeGrants(db, user.id, 'revoked', Date.now())
+  })
+  send(res, 200, { ok: true }, { 'Set-Cookie': setCookie(req, COOKIE, '', 0) })
+}
+
+/**
  * Takes Google sign-in off the signed-in account. It needs the current password (see proveCurrentPassword), so that a stolen
  * sign-in can't cut the owner off from signing in with Google, and the account has to have a password first, or the person
  * could no longer sign in. The account's other devices are signed out, as by a new password, since one of them may have come
@@ -719,7 +880,7 @@ const STATUS_OF = { approve: 'approved', decline: 'declined' }
 // Whether the admin's hand-added sessions count (text, 'true' unless saved as 'false'); Part 3's island progress reads it.
 const MANUAL_COUNTS = 'admin_manual_counts'
 
-/** Every account, the admin first, each with the seconds it has studied in all, and the account limit. */
+/** Every account, the admin first, each with the seconds it has studied in all and the apps it is signed in to, and the account limit. */
 function listAccounts() {
   // Added up from what is saved, so that listing accounts does not bring a declined account's data back into memory.
   const totals = new Map(db.prepare(`
@@ -727,7 +888,11 @@ function listAccounts() {
     FROM user_state, json_each(user_state.json, '$.sessions') AS session
     GROUP BY user_state.user_id
   `).all().map((row) => [row.id, row.secs]))
-  return { accounts: listUsers(db).map((user) => ({ ...user, totalSecs: totals.get(user.id) ?? 0 })), accountLimit: accountLimit(db) }
+  const apps = appsSignedIn(db)
+  return {
+    accounts: listUsers(db).map((user) => ({ ...user, totalSecs: totals.get(user.id) ?? 0, apps: apps.get(user.id) ?? [] })),
+    accountLimit: accountLimit(db),
+  }
 }
 
 /** Refuses a change to the admin's own account. His password is changed on his own page, not through these routes. */
@@ -737,13 +902,15 @@ function refuseAdmin(id) {
 
 /**
  * Approves or declines an account, never the admin's own. Approving gives an account that has no study data its empty
- * state, together with the new status. Declining lets go of the account's data in memory; it stays saved.
+ * state, together with the new status. Declining lets go of the account's data in memory (it stays saved) and ends its grants.
  */
 function changeStatus(id, status) {
   refuseAdmin(id)
   const now = Date.now()
   inTransaction(db, () => {
     setStatus(db, id, status, now)
+    // A declined account's sign-ins to the apps end for good: approving it again does not bring them back, only a new sign-in does.
+    if (status === 'declined') revokeGrants(db, id, 'declined', now)
     if (status === 'approved' && !store.get(id)) store.create(id, emptyState(now))
   })
   if (status === 'declined') store.forget(id)
@@ -752,7 +919,7 @@ function changeStatus(id, status) {
 
 /**
  * Gives an account, never the admin's own, a temporary password, which only this reply shows, and signs the account out
- * everywhere. Wrong guesses no longer hold its username up, so the person can sign in with it straight away.
+ * everywhere, the apps included. Wrong guesses no longer hold its username up, so the person can sign in with it straight away.
  */
 async function resetPassword(id) {
   refuseAdmin(id)
@@ -761,14 +928,25 @@ async function resetPassword(id) {
   inTransaction(db, () => {
     setPasswordHash(db, id, passwordHash)
     endAllSessions(db, id)
+    // Whoever held the old password may hold a grant too, so the apps' sign-ins end with it.
+    revokeGrants(db, id, 'revoked', Date.now())
   })
   usernameLockout.clear(normaliseUsername(findUser(db, id).username).key)
   return temporaryPassword
 }
 
-/** Deletes an account (never the admin's); its data and sign-ins go with it. */
+/**
+ * Deletes an account (never the admin's); its data and sign-ins go with it. Its grants end as 'deleted' and the deletion is
+ * recorded in the same step, so the apps are told at their next check and can tidy up their own copies (/internal/deleted-accounts).
+ * An id that is no account, or the admin's, fails in deleteUser and records nothing.
+ */
 function removeAccount(id) {
-  deleteUser(db, id)
+  const now = Date.now()
+  inTransaction(db, () => {
+    deleteUser(db, id)
+    revokeGrants(db, id, 'deleted', now)
+    recordDeletion(db, id, now)
+  })
   store.forget(id)
 }
 
@@ -825,37 +1003,133 @@ function sameSecret(given, secret) {
   return crypto.timingSafeEqual(a, b)
 }
 
-/** Notes and GetFlashed come in with the sync key, and work on the admin's study data. */
-async function internal(req, res, route) {
+/**
+ * Who is calling /internal, from its bearer key: `{ app }` for an app's own key, `{ old: true }` for the old shared sync key
+ * (which counts only while TIDAL_SYNC_KEY is set), or null. A key that is not set is never compared, so an empty bearer matches none.
+ */
+function callerOf(req) {
   const header = String(req.headers.authorization ?? '')
-  if (!config.syncKey) return send(res, 503, { error: 'Syncing is not set up on this server.' })
-  if (!header.startsWith('Bearer ') || !sameSecret(header.slice(7), config.syncKey)) return send(res, 401, { error: 'Wrong sync key.' })
+  if (!header.startsWith('Bearer ')) return null
+  const given = header.slice(7)
+  for (const app of APPS) {
+    if (config.apps[app].key && sameSecret(given, config.apps[app].key)) return { app }
+  }
+  return config.syncKey && sameSecret(given, config.syncKey) ? { old: true } : null
+}
+
+const WRONG_KEY = { error: 'Wrong key.' }
+// What the old sync key can still reach: the routes that act on an account's study data, as they did before accounts.
+const OLD_ROUTE = /^\/(timer|reconcile\/(notes|flashcards)|exams\/flashcards)$/
+
+/**
+ * Notes and GetFlashed call /internal with their own key, and for anything of an account's own also send the grant Tidal gave
+ * them when that account signed in (X-Tidal-Grant), so that what they do is done for that account and no other. The old shared
+ * sync key, while it is set, still acts on the admin's account with no grant, as before accounts.
+ * A request that came through the tunnel (Cloudflare adds cf-connecting-ip) is refused whatever it carries: these routes are
+ * for the servers on this network, not the internet.
+ */
+async function internal(req, res, route) {
+  if (req.headers['cf-connecting-ip'] !== undefined) return send(res, 403, { error: 'Internal routes are not open from outside.' })
+  if (!config.syncKey && !config.apps.notes.key && !config.apps.flashcards.key) {
+    return send(res, 503, { error: 'Syncing is not set up on this server.' })
+  }
+  const caller = callerOf(req)
+  if (!caller) return send(res, 401, WRONG_KEY)
+  const grant = req.headers['x-tidal-grant']
+  if (caller.old) {
+    // The old key must never be mixed with a grant: whose account would the request be for?
+    if (grant !== undefined) return send(res, 400, { error: 'The sync key takes no grant.' })
+    if (!OLD_ROUTE.test(route)) return send(res, 401, WRONG_KEY)
+    return accountRoutes(req, res, route, adminId)
+  }
+
+  if (route === '/connect/token' && req.method === 'POST') return swapCode(req, res, caller.app)
+  if (route === '/account' && req.method === 'GET') {
+    const checked = checkGrant(db, { app: caller.app, grant, now: Date.now(), allowPending: true })
+    if (!checked.user) return send(res, checked.status, checked.body)
+    return send(res, 200, { account: accountOf(checked.user) })
+  }
+
+  // The list of deleted accounts is for the apps' own tidying, so it needs a key and no grant.
+  if (route === '/deleted-accounts' && req.method === 'GET') return send(res, 200, { accounts: deletedAccounts(db, Date.now()) })
+
+  // The app a per-account route is for: the timer's is named in the request, the others belong to one app. It is checked before
+  // the grant, so one app's key can never be used to look at another app's grants.
+  let wanted, body
+  const reconciling = route.match(/^\/reconcile\/(notes|flashcards)$/)
+  if (route === '/timer' && req.method === 'GET') {
+    wanted = new URL(req.url, 'http://tidal').searchParams.get('app')
+  } else if (route === '/timer' && req.method === 'POST') {
+    body = (await readJson(req, 10_000)) ?? {}
+    wanted = body.app
+  } else if (reconciling && req.method === 'POST') {
+    wanted = reconciling[1]
+  } else if (route === '/exams/flashcards' && req.method === 'POST') {
+    wanted = 'flashcards'
+  } else {
+    return send(res, 404, { error: 'Not found.' })
+  }
+  if (!APPS.includes(wanted)) return send(res, 400, { error: 'Unknown app.' })
+  if (wanted !== caller.app) return send(res, 403, { error: 'Not for this app.' })
+  // The up-to-2 MB body is read before the grant is checked: the account may be declined or deleted while it arrives, and the
+  // check has to be the last thing before the write. A body that is too big or not JSON is only reported once the grant is
+  // good, so a bad grant is answered as it always was.
+  let bodyError
+  if (body === undefined && req.method === 'POST') {
+    try { body = (await readJson(req, 2_000_000)) ?? {} } catch (err) { bodyError = err }
+  }
+  const checked = checkGrant(db, { app: caller.app, grant, now: Date.now() })
+  if (!checked.user) return send(res, checked.status, checked.body)
+  if (bodyError) throw bodyError
+  return accountRoutes(req, res, route, checked.user.id, body)
+}
+
+/**
+ * POST /internal/connect/token: the app swaps the one-time code it was sent back with for the account and a grant. Every
+ * failure, including an account that was declined or deleted after the code was made, is the one answer invalid_code. The code
+ * is taken and the grant made with nothing awaited between, so two swaps of one code cannot both succeed.
+ */
+async function swapCode(req, res, app) {
+  const body = (await readJson(req, 10_000)) ?? {}
+  const now = Date.now()
+  const userId = takeCode(db, { app, code: body.code, codeVerifier: body.codeVerifier, now })
+  const user = userId === null ? null : findUser(db, userId)
+  if (!user || user.status === 'declined') return send(res, 400, { error: 'invalid_code' })
+  send(res, 200, { account: accountOf(user), grant: issueGrant(db, { app, userId: user.id, now }) })
+}
+
+/**
+ * The timer, reconcile and exams routes, on the study data of `userId`: the admin for the old sync key, the grant's account for an
+ * app. `given` is the body of a POST that has already been read (the timer's, to see which app it is for; the others, so that the
+ * grant is checked after it).
+ */
+async function accountRoutes(req, res, route, userId, given) {
   if (route === '/timer') {
     const app = req.method === 'GET' ? new URL(req.url, 'http://tidal').searchParams.get('app') : null
     if (req.method === 'GET') {
       if (!APPS.includes(app)) return send(res, 400, { error: 'Unknown app.' })
-      return send(res, 200, appTimerState(store.get(adminId), app, config, Date.now()))
+      return send(res, 200, appTimerState(store.get(userId), app, config, Date.now()))
     }
     if (req.method === 'POST') {
-      const body = (await readJson(req, 10_000)) ?? {}
+      const body = given ?? (await readJson(req, 10_000)) ?? {}
       if (!APPS.includes(body.app)) return send(res, 400, { error: 'Unknown app.' })
-      if (body.action === 'activity') await activity(adminId)
-      else await store.change(adminId, (s) => appTimerAction(s, body.app, body, Date.now()))
-      return send(res, 200, appTimerState(store.get(adminId), body.app, config, Date.now()))
+      if (body.action === 'activity') await activity(userId)
+      else await store.change(userId, (s) => appTimerAction(s, body.app, body, Date.now()))
+      return send(res, 200, appTimerState(store.get(userId), body.app, config, Date.now()))
     }
   }
   const match = route.match(/^\/reconcile\/(notes|flashcards)$/)
   if (match && req.method === 'POST') {
-    const body = (await readJson(req, 2_000_000)) ?? {}
-    const actions = await store.maybeChange(adminId, (s) => {
+    const body = given ?? (await readJson(req, 2_000_000)) ?? {}
+    const actions = await store.maybeChange(userId, (s) => {
       const round = reconcile(s, match[1], body, Date.now())
       return { changed: round.changed, value: round.actions }
     })
     return send(res, 200, { actions })
   }
   if (route === '/exams/flashcards' && req.method === 'POST') {
-    const body = (await readJson(req, 2_000_000)) ?? {}
-    const actions = await store.maybeChange(adminId, (s) => {
+    const body = given ?? (await readJson(req, 2_000_000)) ?? {}
+    const actions = await store.maybeChange(userId, (s) => {
       const round = reconcileExams(s, body, Date.now())
       return { changed: round.changed, value: round.actions }
     })
@@ -877,6 +1151,7 @@ async function handle(req, res) {
   if (pathname.startsWith('/api/')) return api(req, res, pathname.slice(4))
   if (pathname.startsWith('/internal/')) return internal(req, res, pathname.slice(9))
   if (pathname.startsWith('/auth/google/')) return googleRoutes(req, res, pathname.slice(12))
+  if (pathname === '/connect') return connectStart(req, res)
   return serveApp(req, res)
 }
 
@@ -892,7 +1167,7 @@ const server = http.createServer((req, res) => {
 
 server.listen(config.port, config.host, () => {
   console.log(`Tidal is running on http://${config.host === '0.0.0.0' ? 'localhost' : config.host}:${config.port}`)
-  console.log(`Data is stored in ${config.dataDir}${config.syncKey ? '' : ' (subject syncing is off: TIDAL_SYNC_KEY is not set)'}`)
+  console.log(`Data is stored in ${config.dataDir}${config.syncKey || config.apps.notes.key || config.apps.flashcards.key ? '' : " (Notes and GetFlashed can't reach Tidal: no app keys and no TIDAL_SYNC_KEY)"}`)
 })
 
 for (const signal of ['SIGINT', 'SIGTERM']) {

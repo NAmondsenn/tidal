@@ -6,7 +6,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { DatabaseSync } from 'node:sqlite'
-import { startServer, PASSWORD } from './helpers.mjs'
+import { startServer, PASSWORD, NOTES_KEY } from './helpers.mjs'
 
 const SCRIPT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../deploy/set-password.mjs')
 const NEW_PASSWORD = 'A-new-password-9'
@@ -72,6 +72,22 @@ test('the new password signs in and the old one does not, and the account is sig
   const fresh = await signIn('nathaniel', NEW_PASSWORD)
   assert.equal(fresh.status, 200); assert.ok(fresh.cookie)
   assert.equal((await t.apiAs(fresh.cookie, 'GET', '/me')).body.user.username, 'nathaniel')
+})
+
+test("a new password ends the account's app grants, as changing it in Tidal does, and no other account's", async () => {
+  t = await startServer()
+  const sam = await t.approved('sam')
+  const adminGrant = (await t.signInApp(t.cookie)).grant
+  const samGrant = (await t.signInApp(sam.cookie)).grant
+  const get = (grant) => t.internalCall('GET', '/timer?app=notes', { key: NOTES_KEY, grant })
+  assert.equal((await get(adminGrant)).status, 200)
+
+  const run = await setPassword(t.dir, ['nathaniel'], `${NEW_PASSWORD}\n`)
+  assert.equal(run.code, 0, run.output)
+
+  const ended = await get(adminGrant)
+  assert.equal(ended.status, 403); assert.deepEqual(ended.body, { error: 'grant_ended', reason: 'revoked' })
+  assert.equal((await get(samGrant)).status, 200, "another account's grant is kept")
 })
 
 test('the password is kept as given, apart from the line ending: spaces at its ends count, and nothing in it is interpreted', async () => {

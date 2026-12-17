@@ -277,7 +277,7 @@ describe('signing in with Google', () => {
     const res = await fetch(`${tidal.base}/auth/google/callback?${query}`, { redirect: 'manual', headers: cookie ? { Cookie: cookie } : {} })
     assert.equal(res.status, 302)
     assert.equal(res.headers.getSetCookie().find((c) => c.startsWith('tidal_g=')), 'tidal_g=; Path=/auth/google/; HttpOnly; SameSite=Lax; Max-Age=0', 'the flow cookie is cleared')
-    return { location: res.headers.get('location'), cookie: cookieNamed(res, 'tidal') }
+    return { location: res.headers.get('location'), cookie: cookieNamed(res, 'tidal'), connectCookie: cookieNamed(res, 'tidal_connect') }
   }
 
   // A whole sign-in with Google, `claims` and `token` as for beginFlow. `tamper` spoils it: 'wrong-state', 'no-cookie',
@@ -331,6 +331,89 @@ describe('signing in with Google', () => {
     assert.equal(done.location, '/?google=linked'); assert.equal((await t.api('GET', '/me')).body.user.hasGoogle, true)
   })
 
+  /* ---------- From Notes or GetFlashed ---------- */
+
+  // The browser has been sent to Tidal by `app` (GET /connect), and so carries the connect cookie through the whole flow.
+  async function connectFlow(claims, { app = 'notes', tamper, ...token } = {}) {
+    const sent = await t.startConnect({ app, via: 'google' })
+    const flow = await beginFlow(t, claims, token)
+    const state = tamper === 'wrong-state' ? 'not-the-state' : flow.state
+    return { sent, ...(await callback(t, { code: flow.code, state, cookie: [flow.cookie, sent.connectCookie].join('; ') })) }
+  }
+
+  test('a Google sign-in begun from a connect request comes back to /?connect=resume, and a new account\'s push names the app', async () => {
+    const done = await connectFlow({ sub: 'g-c1', email: 'sam.k@example.com', name: 'Sam K' }, { app: 'flashcards' })
+    assert.equal(done.location, '/?connect=resume'); assert.ok(done.cookie, 'signed in')
+    assert.equal((await ntfy.next()).body, `Sam K (${(await t.apiAs(done.cookie, 'GET', '/me')).body.user.username}) signed up with Google from GetFlashed and is waiting for approval.`)
+    // A known account comes back the same way, and says nothing to the phone.
+    const again = await connectFlow({ sub: 'g-c1' })
+    assert.equal(again.location, '/?connect=resume')
+    assert.equal(ntfy.requests.length, 1)
+    // Without a connect request it is as it always was.
+    assert.equal((await googleFlow({ sub: 'g-c1' })).location, '/')
+    const plain = await googleFlow({ sub: 'g-c2', email: 'lee@example.com', name: 'Lee' })
+    assert.equal(plain.location, '/')
+    assert.match((await ntfy.next()).body, /^Lee \(lee\) signed up with Google and is waiting/)
+  })
+
+  test('a Google sign-in made during a connect request marks it for that session, and no other', async () => {
+    const connectApi = async (...cookies) => (await fetch(`${t.base}/api/connect`, { headers: { Cookie: cookies.join('; ') } })).json()
+    const done = await connectFlow({ sub: 'g-m1', email: 'mo@example.com', name: 'Mo' })
+    assert.equal(done.location, '/?connect=resume'); assert.ok(done.connectCookie, 'the connect cookie is sent back')
+    assert.equal((await connectApi(done.cookie, done.connectCookie)).auto, true)
+    assert.equal((await connectApi(t.cookie, done.connectCookie)).auto, false, 'another session')
+    assert.equal((await connectApi(done.cookie, done.sent.connectCookie)).auto, false, 'the cookie from /connect')
+    // A sign-in made with none held sets no connect cookie.
+    assert.equal((await googleFlow({ sub: 'g-m1' })).connectCookie, null)
+    // Failures leave the request as it was.
+    assert.equal((await connectFlow({ sub: 'g-m2' }, { tamper: 'wrong-state' })).connectCookie, null)
+  })
+
+  test('a connect cookie, or a flow with no kind, is not a Google flow', async () => {
+    const flow = await beginFlow(t, { sub: 'g-k1' })
+    const real = readFlow(cookieSecret(t), flow.cookie.slice('tidal_g='.length), Date.now())
+    assert.equal(real.kind, 'google')
+    for (const [what, kind] of [['a connect payload', 'connect'], ['no kind', undefined]]) {
+      const second = await beginFlow(t, { sub: 'g-k1' })
+      const forged = `tidal_g=${signFlow(cookieSecret(t), { ...readFlow(cookieSecret(t), second.cookie.slice('tidal_g='.length), Date.now()), kind })}`
+      const done = await callback(t, { code: second.code, state: second.state, cookie: forged })
+      assert.equal(done.location, '/?signin=failed', what); assert.equal(done.cookie, null, what)
+    }
+    // And the reverse: a Google flow cookie in the connect cookie's place is no request.
+    const asConnect = `tidal_connect=${flow.cookie.slice('tidal_g='.length)}`
+    assert.equal((await fetch(`${t.base}/api/connect`, { headers: { Cookie: asConnect } })).status, 404)
+  })
+
+  test('a Google sign-in that fails during a connect request comes back to /?signin=failed&connect=1', async () => {
+    const wrong = await connectFlow({ sub: 'g-c3' }, { tamper: 'wrong-state' })
+    assert.equal(wrong.location, '/?signin=failed&connect=1'); assert.equal(wrong.cookie, null)
+    const badToken = await connectFlow({ sub: 'g-c3' }, { aud: 'someone-else' })
+    assert.equal(badToken.location, '/?signin=failed&connect=1')
+    // No flow cookie at all, from a browser that holds the connect request.
+    const sent = await t.startConnect()
+    const lost = await callback(t, { code: 'x', state: 'y', cookie: sent.connectCookie })
+    assert.equal(lost.location, '/?signin=failed&connect=1')
+
+    const first = await googleFlow({ sub: 'g-c4', email: 'dee@example.com' })
+    await t.api('PATCH', '/admin/config', { accountLimit: 2 })   // the admin and dee: full
+    const closed = await connectFlow({ sub: 'g-c5', email: 'new@example.com' })
+    assert.equal(closed.location, '/?signin=closed&connect=1'); assert.equal(closed.cookie, null)
+    assert.equal((await googleFlow({ sub: 'g-c5' })).location, '/?signin=closed', 'without a request, as it was')
+    await t.api('POST', `/admin/accounts/${(await t.apiAs(first.cookie, 'GET', '/me')).body.user.id}/decline`, {})
+    assert.equal((await connectFlow({ sub: 'g-c4' })).location, '/?signin=declined&connect=1')
+    assert.equal((await googleFlow({ sub: 'g-c4' })).location, '/?signin=declined', 'without a request, as it was')
+  })
+
+  test('linking Google during a connect request still comes back to /?google=linked', async () => {
+    const sent = await t.startConnect()
+    const flow = await beginFlow(t, { sub: 'g-c6' }, { signedIn: t.cookie })
+    const done = await callback(t, { code: flow.code, state: flow.state, cookie: [flow.cookie, t.cookie, sent.connectCookie].join('; ') })
+    assert.equal(done.location, '/?google=linked'); assert.equal(done.cookie, null)
+    const failed = await beginFlow(t, { sub: 'g-c7' }, { signedIn: t.cookie })
+    const back = await callback(t, { code: failed.code, state: 'not-the-state', cookie: [failed.cookie, t.cookie, sent.connectCookie].join('; ') })
+    assert.equal(back.location, '/?google=failed', 'a failed link is as it was')
+  })
+
   /* ---------- Starting ---------- */
 
   test('the start sends the browser to Google with PKCE, and keeps the flow in a signed cookie for ten minutes', async () => {
@@ -371,6 +454,11 @@ describe('signing in with Google', () => {
     assert.equal(refused.status, 302); assert.equal(refused.headers.get('location'), '/?signin=failed')
     assert.deepEqual(refused.headers.getSetCookie(), [], 'no flow cookie')
     assert.match(t.logs(), /^Too many Google sign-in starts from 2001:db8:5:6:abcd::1$/m)
+    // With an app's sign-in waiting in the browser the person stays in it; a link never counts as one.
+    const sent = await t.startConnect()
+    const withRequest = (path) => fetch(`${t.base}${path}`, { redirect: 'manual', headers: { 'CF-Connecting-IP': '2001:db8:5:6:abcd::1', Cookie: sent.connectCookie } })
+    assert.equal((await withRequest('/auth/google/start')).headers.get('location'), '/?signin=failed&connect=1')
+    assert.equal((await withRequest('/auth/google/start?link=1')).headers.get('location'), '/?signin=failed')
     assert.ok(toGoogle(await startFrom('2001:db8:5:7::1')), 'another /64 still starts')
   })
 

@@ -6,7 +6,12 @@
  *   HOST                    address to listen on (default: 127.0.0.1)
  *   TIDAL_ADMIN_USERNAME    the admin's username (default: nathaniel)
  *   TIDAL_PASSWORD          the admin's password, used only on the first start, when there is no admin yet (8 to 200 characters; the rule for new passwords is not applied to it)
- *   TIDAL_SYNC_KEY          shared with the Notes and GetFlashed servers (32+ characters); syncing is off without it
+ *   TIDAL_SYNC_KEY          optional: the old contract with Notes and GetFlashed (32+ characters), acting on the admin with no grant, while set
+ *   TIDAL_NOTES_URL, TIDAL_FLASHCARDS_URL
+ *                           the public addresses of Notes and GetFlashed, where their sign-in codes are sent (optional)
+ *   TIDAL_NOTES_KEY, TIDAL_FLASHCARDS_KEY
+ *                           each app's own key to Tidal (32+ characters; different from each other and from TIDAL_SYNC_KEY, optional);
+ *                           an app can sign in through Tidal only with both its address and its key set
  *   TIDAL_PUBLIC_URL        Tidal's public address: "Open Tidal" links, Google's redirect and the sign-up push (optional)
  *   FLASHCARDS_PUBLIC_URL   the flashcards app's public address, so Notes can link a subject to its deck (optional)
  *   TIDAL_DIST              where the built page is (default: ../dist)
@@ -32,6 +37,9 @@ const GOOGLE_AUTH_URL = 'https://accounts.google.com/o/oauth2/v2/auth'
 const GOOGLE_TOKEN_URL = 'https://oauth2.googleapis.com/token'
 const GOOGLE_CERTS_URL = 'https://www.googleapis.com/oauth2/v3/certs'
 
+/** The apps that sign in through Tidal, by id, with the name people see. */
+export const APP_NAMES = { notes: 'Notes', flashcards: 'GetFlashed' }
+
 // A time zone is valid when Intl accepts its name.
 function isTimeZone(name) {
   try {
@@ -43,13 +51,28 @@ function isTimeZone(name) {
 }
 
 /**
+ * @typedef {{ id: 'notes' | 'flashcards', name: string, url: string, key: string }} AppConfig
+ *   `url` and `key` are '' when not set
+ */
+
+/**
+ * Whether people can sign in to this app through Tidal: a code is useless to an app that Tidal cannot
+ * send it to, or that cannot prove who it is when it swaps the code.
+ * @param {AppConfig} app
+ */
+export function canSignIn(app) {
+  return Boolean(app.url && app.key)
+}
+
+/**
  * @typedef {object} Config
  * @property {string} dataDir            absolute path of the folder that holds tidal.db
  * @property {number} port
  * @property {string} host
  * @property {string} adminUsername
  * @property {string} bootstrapPassword  the admin's password for the first start; '' when not set
- * @property {string} syncKey            '' when syncing is off
+ * @property {string} syncKey            '' when the old sync contract is off
+ * @property {{ notes: AppConfig, flashcards: AppConfig }} apps  both always present; see canSignIn
  * @property {string} publicUrl          '' when not set
  * @property {string} flashcardsUrl      '' when not set
  * @property {string} distDir            absolute path of the folder that holds the built page (index.html)
@@ -87,6 +110,34 @@ export function loadConfig(env) {
   const syncKey = text('TIDAL_SYNC_KEY')
   if (syncKey && syncKey.length < 32) throw new Error('TIDAL_SYNC_KEY must be at least 32 characters.')
 
+  // An app's address must be one Tidal can send a browser to, with room to add a path and a query. A bare ? or # leaves URL's
+  // search and hash empty, so the raw text is checked too, and a sign-in in the address would be sent on with every redirect.
+  const appUrl = (name) => {
+    const url = address(name)
+    if (!url) return ''
+    let ok = false
+    try {
+      const parsed = new URL(url)
+      ok = (parsed.protocol === 'http:' || parsed.protocol === 'https:') && parsed.hostname !== '' && !/[?#]/.test(url)
+        && parsed.search === '' && parsed.hash === '' && parsed.username === '' && parsed.password === ''
+    } catch { /* not an address at all */ }
+    if (!ok) throw new Error(`${name} must be an http or https address with no query, fragment or sign-in.`)
+    return url
+  }
+  const appKey = (name) => {
+    const key = text(name)
+    if (key && key.length < 32) throw new Error(`${name} must be at least 32 characters.`)
+    return key
+  }
+  const apps = {
+    notes: { id: 'notes', name: APP_NAMES.notes, url: appUrl('TIDAL_NOTES_URL'), key: appKey('TIDAL_NOTES_KEY') },
+    flashcards: { id: 'flashcards', name: APP_NAMES.flashcards, url: appUrl('TIDAL_FLASHCARDS_URL'), key: appKey('TIDAL_FLASHCARDS_KEY') },
+  }
+  // Each key names one caller, so two callers sharing one would be indistinguishable.
+  if (apps.notes.key && apps.notes.key === apps.flashcards.key) throw new Error('TIDAL_NOTES_KEY and TIDAL_FLASHCARDS_KEY must be different.')
+  if (syncKey && apps.notes.key === syncKey) throw new Error('TIDAL_NOTES_KEY must be different from TIDAL_SYNC_KEY.')
+  if (syncKey && apps.flashcards.key === syncKey) throw new Error('TIDAL_FLASHCARDS_KEY must be different from TIDAL_SYNC_KEY.')
+
   const timeZone = text('TIDAL_TIME_ZONE') || 'Europe/London'
   if (!isTimeZone(timeZone)) {
     throw new Error(`TIDAL_TIME_ZONE is "${timeZone}", which is not a time zone. Use a name such as Europe/London.`)
@@ -122,6 +173,7 @@ export function loadConfig(env) {
     adminUsername,
     bootstrapPassword: text('TIDAL_PASSWORD'),
     syncKey,
+    apps,
     publicUrl,
     flashcardsUrl: address('FLASHCARDS_PUBLIC_URL'),
     distDir: path.resolve(text('TIDAL_DIST') || path.join(ROOT, 'dist')),

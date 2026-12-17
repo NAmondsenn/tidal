@@ -278,6 +278,20 @@ export async function signOut(): Promise<void> {
   goSignedOut(null)
 }
 
+/** Ends every Tidal session and app grant of the account, this device too; a failure leaves the person signed in, and says so. */
+export async function signOutEverywhere(): Promise<void> {
+  try {
+    await api('POST', '/me/sign-out-everywhere')
+  } catch (err) {
+    // Not signed in already counts as done, as in signOut.
+    if (!(err instanceof SignedOutError)) {
+      showToast(err instanceof Error ? err.message : SOMETHING_WRONG)
+      return
+    }
+  }
+  goSignedOut('You were signed out on every device.')
+}
+
 /** Takes in the account as an account route answered it ({user}), so the menu and Settings show the change at once. */
 export function setUser(user: User): void {
   if (state.phase === 'ready' && state.user?.id === user.id) set({ user })

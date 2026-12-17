@@ -15,6 +15,10 @@ interface Props {
   messages: string[]
   /** Counts up each time the header asks for the card; the first field is focused and the card scrolled into view. */
   focusRequest: number
+  /** The card's heading; the front page's own by default. */
+  title?: string
+  /** The line under the heading; the front page's own by default. */
+  intro?: string
 }
 
 function GoogleMark() {
@@ -83,7 +87,7 @@ function SignInForm() {
 }
 
 /** The front page's sign-in card: Google when the server offers it, then a username and password, or creating an account. */
-export function SignInCard({ mode, onMode, messages, focusRequest }: Props) {
+export function SignInCard({ mode, onMode, messages, focusRequest, title = 'Track your own study', intro = 'Time your study and grow your own islands. New sign-ups require approval.' }: Props) {
   const card = useRef<HTMLElement>(null)
   const google = useGoogleOffered()
   // The notices go into the live region after it is on the page, so they are announced.
@@ -97,8 +101,8 @@ export function SignInCard({ mode, onMode, messages, focusRequest }: Props) {
 
   return (
     <section className="card signin-card" ref={card} aria-labelledby="signin-title">
-      <h3 id="signin-title">Track your own study</h3>
-      <p className="signin-intro">Time your study and grow your own islands. New accounts are approved by hand.</p>
+      <h3 id="signin-title">{title}</h3>
+      <p className="signin-intro">{intro}</p>
       <div className="notice-region" role="status">
         {shown !== '' &&
           shown.split('\n').map((message) => (

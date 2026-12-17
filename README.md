@@ -102,7 +102,7 @@ npm run build
 TIDAL_PASSWORD="a test password" npm start
 ```
 
-Then open http://127.0.0.1:8790 and sign in as `nathaniel` with that password. Only the first start reads the password. Without `npm run build` the server has no page to show and answers `The page hasn't been built.` Data goes to `data/` in this folder, which git ignores (the database is `data/tidal.db`). To try syncing with Notes or GetFlashed, also set `TIDAL_SYNC_KEY` (32 or more characters); without it, syncing is off.
+Then open http://127.0.0.1:8790 and sign in as `nathaniel` with that password. Only the first start reads the password. Without `npm run build` the server has no page to show and answers `The page hasn't been built.` Data goes to `data/` in this folder, which git ignores (the database is `data/tidal.db`). To try Notes or GetFlashed signing in through Tidal, also set that app's address and key (`TIDAL_NOTES_URL` and `TIDAL_NOTES_KEY`, or the `FLASHCARDS` pair; keys are 32 or more characters); without them the apps cannot reach Tidal. `TIDAL_SYNC_KEY` still works as the old shared key, while set.
 
 ## Working on the page
 
@@ -134,7 +134,9 @@ The server reads these environment variables. An empty one counts as not set, an
 | --- | --- | --- |
 | `TIDAL_PASSWORD` | none | **Needed on the first start only.** The admin's password, 8 to 200 characters (the rule for new passwords is not applied to it), for the admin account that start makes (see "First start"). Later starts ignore it, but the single-password Tidal won't start without it, so keep it while you might switch back (see "Switching back"). |
 | `TIDAL_ADMIN_USERNAME` | `nathaniel` | The admin's username (3 to 24 letters, digits, `.`, `_` or `-`), used on that first start. |
-| `TIDAL_SYNC_KEY` | none | The key Notes and GetFlashed use to talk to Tidal, 32 or more characters. Without it syncing is off. |
+| `TIDAL_NOTES_URL` and `TIDAL_FLASHCARDS_URL` | none | The public addresses of Notes and GetFlashed (`http` or `https`, with no query, fragment, username or password). Tidal sends a person's sign-in code there. An app needs its address and its key before people can sign in to it through Tidal. |
+| `TIDAL_NOTES_KEY` and `TIDAL_FLASHCARDS_KEY` | none | Each app's own key to Tidal, 32 or more characters. They must differ from each other and from `TIDAL_SYNC_KEY`. |
+| `TIDAL_SYNC_KEY` | none | Optional: the old contract, a key shared by Notes and GetFlashed (32 or more characters), acting on the admin with no grant, while set. |
 | `TIDAL_PUBLIC_URL` | none | Tidal's public address, for the *Open Tidal* links in the other apps, Google's redirect address and the link in the sign-up notification. |
 | `FLASHCARDS_PUBLIC_URL` | none | GetFlashed's public address, so Notes can link a subject to its deck. |
 | `TIDAL_TIME_ZONE` | `Europe/London` | The time zone that decides where a day starts and ends in the public preview, as a name such as `Europe/London`. |
@@ -225,7 +227,7 @@ Add a public hostname to the `websites` tunnel with the service `http://localhos
 
 ### 6. Link Notes and GetFlashed
 
-Give both the same key, and Tidal's address as they reach it: `TIDAL_URL=http://127.0.0.1:8790` and `TIDAL_SYNC_KEY` in `/etc/notes.env` (see the Notes README, "Linking Tidal and GetFlashed"), and the same two in GetFlashed's `.env`. To read the key, run `grep TIDAL_SYNC_KEY /etc/tidal.env` on the container, and restart each app after changing its settings. Tidal works alone without any of this: with no key, `/internal/*` answers 503 and the log says syncing is off.
+Each app has its own key. Make one for each (`openssl rand -hex 24`) and put them in `/etc/tidal.env` as `TIDAL_NOTES_KEY` and `TIDAL_FLASHCARDS_KEY`, with the apps' addresses as people reach them (`TIDAL_NOTES_URL`, `TIDAL_FLASHCARDS_URL`) and Tidal's own public address (`TIDAL_PUBLIC_URL`). Each app is given its key as `TIDAL_APP_KEY`, with `TIDAL_URL=http://127.0.0.1:8790` (Tidal as the app reaches it) and `TIDAL_PUBLIC_URL` (where it sends the browser to sign in); see the Notes README, "Linking Tidal and GetFlashed". Restart each app after changing its settings. `TIDAL_SYNC_KEY` is the old contract, one key shared by both apps and acting on the admin's account with no sign-in: keep it only for the switch-over, and remove it from Tidal and the apps once both use their own keys. Tidal works alone without any of this: with no key set at all, `/internal/*` answers 503 and the log says Notes and GetFlashed can't reach Tidal.
 
 ### Looking after it
 
@@ -233,7 +235,7 @@ Give both the same key, and Tidal's address as they reach it: `TIDAL_URL=http://
 - **Update**: on the home server, `./deploy.sh tidal` in the private `study-bench` repo backs up `/opt/tidal`, copies the files across, checks the server file, and prints the restart and rollback commands. It never restarts Tidal, so finish with `systemctl restart tidal`. `./deploy.sh tidal --dry-run` lists what it would copy and changes nothing. The page is read from disk on every request, so a new `dist/` is live as soon as it is copied, before the restart. Neither a hand copy nor `deploy.sh` installs the unit or `tidal-set-password` for you: if either changed, repeat its install line from step 4 (and run `systemctl daemon-reload` after the unit).
 - **The build step the deploy needs**: this version of Tidal is built, so `deploy.sh` must run `npm ci && npm run build` in the checkout first and copy `dist/`, `server`, `shared`, `deploy` and `package.json` (the server exits at start without `shared/islands.json`; no longer `index.html` and `icon.svg`, which are not in the repo now). `deploy.sh` lives in `study-bench`, outside this repo, and is changed at the switch-over to this version. Until then it still copies the old single file, so don't use it on this version.
 - **From the single-password Tidal**: update as above and restart. The first start makes the admin account (`nathaniel`, with the `TIDAL_PASSWORD` already in `/etc/tidal.env`) and imports `tidal.json`; see "First start". Every device signs in again, now with the username. Keep the `TIDAL_PASSWORD` line until you are sure you won't switch back: the old Tidal won't start without it.
-- **A forgotten password**: run `tidal-set-password` as root, in a terminal on the server. It asks for the username and the new password twice (without showing it), changes the password in `tidal.db`, signs that account out on every device, and restarts Tidal, which also ends any lockout for wrong passwords. Then it says whether Tidal came back. It works for any account, so it is the way back when the admin forgets their own password: the admin panel can't reset that one.
+- **A forgotten password**: run `tidal-set-password` as root, in a terminal on the server. It asks for the username and the new password twice (without showing it), changes the password in `tidal.db`, signs that account out on every device and ends its Notes and GetFlashed sign-ins, and restarts Tidal, which also ends any lockout for wrong passwords. Then it says whether Tidal came back. It works for any account, so it is the way back when the admin forgets their own password: the admin panel can't reset that one.
 - **Logs**: `journalctl -u tidal`.
 
 ### Switching back
@@ -245,7 +247,18 @@ systemctl stop tidal
 /opt/node24/bin/node /opt/tidal/deploy/export-tidal-json.mjs
 ```
 
-The export writes the admin's data from `tidal.db` to `/var/lib/tidal/tidal.json`, the file the old Tidal keeps its data in, and keeps the `tidal.json` that was there as `tidal.json.before-export-<date>-<time>`, a new one each time. Run it only while Tidal is stopped. Only the admin's data goes, since the old Tidal has one account. Then put the old code back with the rollback command that the switch-over's `./deploy.sh tidal` printed (a later deploy's only goes back to that deploy), or, once that backup is gone (`deploy.sh` keeps the newest 10), by deploying the old Tidal, commit `692970c`. Then `systemctl start tidal`. The old Tidal needs `TIDAL_PASSWORD` in `/etc/tidal.env`.
+The export writes the admin's data from `tidal.db` to `/var/lib/tidal/tidal.json`, the file the old Tidal keeps its data in, and keeps the `tidal.json` that was there as `tidal.json.before-export-<date>-<time>`, a new one each time. Run it only while Tidal is stopped. Only the admin's data goes, since the old Tidal has one account. Then put the old code back with the rollback command that the switch-over's `./deploy.sh tidal` printed (a later deploy's only goes back to that deploy), or, once that backup is gone (`deploy.sh` keeps the newest 10), by deploying the old Tidal, commit `692970c`. Then `systemctl start tidal`. The old Tidal needs `TIDAL_PASSWORD` in `/etc/tidal.env`, and it, Notes and GetFlashed sync only through `TIDAL_SYNC_KEY`: if it was removed at the end of the switch-over, put it back in `/etc/tidal.env` and in the env files of both apps, and restart them.
+
+To go back only as far as the Tidal with accounts but without sign-in for Notes and GetFlashed, keeping every account, session, subject and exam made since the switch, as root on the container:
+
+```bash
+systemctl stop tidal
+runuser -u tidal -- env TIDAL_DATA=/var/lib/tidal /opt/node24/bin/node /opt/tidal/deploy/accounts-down.mjs
+```
+
+It takes `tidal.db` from version 2 to version 1: it drops the grants Notes and GetFlashed hold, the one-time sign-in codes and the list of deleted accounts, and keeps all else. The apps' own sign-ins do not end by themselves: Notes and GetFlashed keep their sessions and stored grants, which the older Tidal no longer knows, so their sync stops until they are cleared (see below). The older Tidal syncs them only through `TIDAL_SYNC_KEY`, so put it back in `/etc/tidal.env` and in both apps' env files if it was removed at the end of the switch-over, and restart them. Run it only while Tidal is stopped, as the user that owns `tidal.db`. It changes a version-2 file and nothing else: a file already at version 1 is left alone, and a newer or missing one is refused. Then put that Tidal's code back and `systemctl start tidal`. This Tidal brings a version-1 file forward to version 2 again by itself at its next start. The preview (`tidal-next`) rehearses this first: stop it (`systemctl stop tidal-next`), run `runuser -u tidal -- env TIDAL_DATA=/var/lib/tidal-next /opt/node24/bin/node /opt/tidal-next/deploy/accounts-down.mjs`, and start it again, before doing it on `/var/lib/tidal`.
+
+Before going forward again after either way back, clear Notes' and GetFlashed's sessions and the Tidal grants they have stored, so that everyone signs in to them again through Tidal. This Tidal doesn't know the grants they hold from before (a grant it doesn't know is answered `unknown_grant`, which ends nothing, by contract), so left alone their sync would stop silently and a later revocation could not reach those sessions. Also, the list of deleted accounts is dropped when going back, so any account deleted in the 7 days before it is lost to the apps: remove its data from Notes and GetFlashed by hand.
 
 An export that is not followed by a switch back leaves a `tidal.json` newer than the import, so every start then warns `tidal.json changed after it was imported`. Move `tidal.json` out of `/var/lib/tidal` to stop it.
 
@@ -263,14 +276,20 @@ It refuses a working tree that is not clean, runs `npm ci` only when `package-lo
 
 ## How the other apps talk to Tidal
 
-Notes and GetFlashed call `/internal/*` with `Authorization: Bearer <TIDAL_SYNC_KEY>`. Without a key set on the server these answer 503, and with the wrong key, 401. They work on the admin's account.
+Notes and GetFlashed call `/internal/*` with `Authorization: Bearer <their own key>` (`TIDAL_NOTES_KEY` or `TIDAL_FLASHCARDS_KEY`). A request that came through the tunnel (it carries `cf-connecting-ip`) is refused with 403 on every route, whatever it sends, so these routes are for the servers on the same network only. Without any key set on the server they answer 503, and with a wrong or missing key, 401.
+
+An app first swaps the one-time code it was sent back with for the account and a **grant**, a long-lived token Tidal keeps only as a hash. For everything of an account's own the app then sends the grant too, as `X-Tidal-Grant: <grant>`, and Tidal acts for that account and no other. The key must be the app's own as well: a route for one app refuses the other's key with 403 `Not for this app.`, before the grant is looked at. A missing, made-up or other app's grant is 401 `unknown_grant`; one that has ended is 403 `grant_ended` with the reason `revoked`, `declined`, `deleted` or `pending` (an account still waiting for approval is refused everywhere but `/internal/account`).
 
 | Route | What it does |
 | --- | --- |
-| `GET /internal/timer?app=notes` or `app=flashcards` | The timer, the daily goal in seconds, the Studying? settings, the subjects with that app's own ids, the last 40 sessions, and Tidal's public address. |
-| `POST /internal/timer` | `{ app, action }` where action is `start` (with `itemId`, the app's own folder or deck, and an optional `detail`), `pause`, `resume`, `stop`, `activity` or `snooze`. Starting a different subject ends the running session first. |
-| `POST /internal/reconcile/notes` and `/internal/reconcile/flashcards` | Bring the app's folders or decks in step with the subjects. The reply lists what the app must create, update and remove. |
-| `POST /internal/exams/flashcards` | Brings GetFlashed's exams and coursework in step with Tidal's list, newest change winning. Deleted entries are remembered for 90 days so a sync cannot bring them back. |
+| `POST /internal/connect/token` | Key only. `{ code, codeVerifier }` gives `{ account, grant }`, where `account` is `{ id, username, displayName, status, role }`. Every failure (unknown, used, expired, the other app's, a wrong verifier, an account declined or deleted since) is 400 `{ error: "invalid_code" }`, and the code is used up whatever happens. |
+| `GET /internal/account` | Key and grant. `{ account }`, for a waiting account too. |
+| `GET /internal/timer?app=notes` or `app=flashcards` | The timer, the daily goal in seconds, the Studying? settings, the subjects with that app's own ids, the last 40 sessions, and Tidal's public address. The `app` must be the key's. |
+| `POST /internal/timer` | `{ app, action }` where action is `start` (with `itemId`, the app's own folder or deck, and an optional `detail`), `pause`, `resume`, `stop`, `activity` or `snooze`. Starting a different subject ends the running session first. The `app` must be the key's. |
+| `POST /internal/reconcile/notes` (Notes' key) and `/internal/reconcile/flashcards` (GetFlashed's) | Bring the app's folders or decks in step with the subjects. The reply lists what the app must create, update and remove. |
+| `POST /internal/exams/flashcards` (GetFlashed's key) | Brings GetFlashed's exams and coursework in step with Tidal's list, newest change winning. Deleted entries are remembered for 90 days so a sync cannot bring them back. |
+
+The timer, reconcile and exams routes work on the grant's account. The old `TIDAL_SYNC_KEY`, while it is set, still reaches those four routes (and nothing else) with no grant, on the admin's account, exactly as before accounts; sent together with an `X-Tidal-Grant` it is refused with 400, and once it is unset it is 401.
 
 The page itself uses `/api/*`, which needs the sign-in cookie, apart from signing up (`POST /api/signup`), signing in (`POST /api/login`) and the public `GET /api/preview`.
 
@@ -292,4 +311,5 @@ The page itself uses `/api/*`, which needs the sign-in cookie, apart from signin
 | `deploy/set-password.mjs` | What that script runs: it changes the password in `tidal.db` and signs the account out everywhere |
 | `deploy/update-preview.sh` | Builds the page and updates the LAN preview (see "The LAN preview") |
 | `deploy/export-tidal-json.mjs` | Writes the admin's data from `tidal.db` to `tidal.json`, for switching back to the single-password Tidal |
+| `deploy/accounts-down.mjs` | Takes `tidal.db` back from version 2 to version 1 (drops the Notes and GetFlashed sign-in tables), for switching back to the Tidal before accounts in those apps |
 | `.github/workflows/checks.yml` | The checks GitHub runs on every push |

@@ -13,7 +13,7 @@ import { PASSWORD_RULE, newPasswordProblem } from '../lib/passwords'
 import { fmtGoal, fmtShort } from '../lib/dates'
 import { redirect } from '../lib/router'
 import { subjectTotals } from '../lib/stats'
-import { accountDeleted, currentState, mutate, sessionEnded, setUser, showToast, signOut, useApp, useNow } from '../lib/store'
+import { accountDeleted, currentState, mutate, sessionEnded, setUser, showToast, signOut, signOutEverywhere, useApp, useNow } from '../lib/store'
 import { applyAppearance } from '../lib/theme'
 import type { MeReply, Settings as StudySettings, StudyState, User } from '../lib/types'
 import { SubjectAvatar, SubjectSheet } from '../sheets/SubjectSheet'
@@ -388,6 +388,7 @@ function GoogleRow({ user }: { user: User }) {
 }
 
 function Account({ user }: { user: User }) {
+  const [asking, setAsking] = useState(false)
   return (
     <Section title="Account" foot="Subjects stay in sync with your Notes notebooks and GetFlashed decks.">
       <Row title="Username" detail={user.username} />
@@ -399,7 +400,23 @@ function Account({ user }: { user: User }) {
         <button type="button" className="btn btn-secondary" onClick={() => void signOut()}>
           Sign out
         </button>
+        <button type="button" className="btn btn-secondary" onClick={() => setAsking(true)}>
+          Sign out everywhere
+        </button>
       </div>
+      {asking && (
+        <Alert
+          title="Sign out everywhere?"
+          message="This signs you out of Tidal, Notes and GetFlashed on every device, this one too."
+          confirmLabel="Sign out everywhere"
+          danger
+          onCancel={() => setAsking(false)}
+          onConfirm={() => {
+            setAsking(false)
+            void signOutEverywhere()
+          }}
+        />
+      )}
     </Section>
   )
 }

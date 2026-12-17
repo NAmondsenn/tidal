@@ -226,7 +226,7 @@ test('the card offers a username and a password, and signing in posts them and b
   routes['GET /state'] = 'offline'
   await mount()
   expect(host.textContent).toContain('Track your own study')
-  expect(host.textContent).toContain('Time your study and grow your own islands. New accounts are approved by hand.')
+  expect(host.textContent).toContain('Time your study and grow your own islands. New sign-ups require approval.')
   type(field('signin-username'), 'nat')
   type(field('signin-password'), 'correct horse')
   await submit()

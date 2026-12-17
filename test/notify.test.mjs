@@ -24,6 +24,16 @@ describe('notifySignup', () => {
   beforeEach(async () => { ntfy = await startFakeNtfy() })
   afterEach(() => ntfy.close())
 
+  test('a sign-up from an app names it: "with Google from GetFlashed"', async () => {
+    await notifySignup(configFor(ntfy.url), { displayName: 'Sam K', username: 'sam', method: 'google', from: 'GetFlashed' })
+    assert.equal((await ntfy.next()).body, 'Sam K (sam) signed up with Google from GetFlashed and is waiting for approval.')
+    // Without an app, the words are what they were.
+    await notifySignup(configFor(ntfy.url), { displayName: 'Sam K', username: 'sam', method: 'google', from: null })
+    assert.equal((await ntfy.next()).body, 'Sam K (sam) signed up with Google and is waiting for approval.')
+    await notifySignup(configFor(ntfy.url), SAM)
+    assert.equal((await ntfy.next()).body, 'Sam K (sam) signed up with a password and is waiting for approval.')
+  })
+
   test('with no ntfy settings it does nothing and prints nothing', async ({ mock }) => {
     const lines = capture(mock)
     assert.equal(await notifySignup({ publicUrl: 'https://tidal.example', ntfy: null }, SAM), undefined)

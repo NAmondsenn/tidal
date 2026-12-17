@@ -278,7 +278,7 @@ sprite('canoe', (c, x, y) => {
 
 // Two parrots flying over the trees, one red and one blue, wings up.
 sprite('parrots', (c, x, y) => {
-  const birds: [number, number, string, number][] = [[-6, -40, '#ff4f4f', 1], [8, -46, '#2f9fe0', 0.85]]
+  const birds: [number, number, string, number][] = [[-7, -40, '#ff4f4f', 1.35], [9, -47, '#2f9fe0', 1.15]]
   for (const [dx, dy, col, s] of birds) {
     const bx = x + dx
     const by = y + dy

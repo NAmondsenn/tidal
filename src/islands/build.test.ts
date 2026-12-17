@@ -91,8 +91,10 @@ describe('the build list', () => {
     const at = list.findIndex((s) => s.piece === B)
     expect(at).toBeGreaterThan(0)
     expect(inSquare(N, (at + 1) / total, 0, 0)).toBe(true)
-    expect(list[1]).toEqual({ piece: B, stage: 1 })
-    expect(list[2]).toEqual({ piece: HUT, stage: 1 })
+    // the boat's turn comes at upgrade 2 (of 7, two sea and sky pieces: due at 2 and 5)
+    expect(list[1]).toEqual({ piece: 3, stage: 1 })
+    expect(list[2]).toEqual({ piece: B, stage: 1 })
+    expect(list[3]).toEqual({ piece: HUT, stage: 1 })
   })
   it('leaves a gap of at least two steps before a later stage, unless nothing else could go', () => {
     const last = new Map<number, number>()
@@ -105,24 +107,46 @@ describe('the build list', () => {
       last.set(s.piece, k)
       placed.add(s.piece)
     })
-    // the hut's second stage is two steps after its first, with the boat taken in between
-    expect(list.map((s) => `${s.piece}.${s.stage}`)).toEqual(['1.1', '0.1', '2.1', '3.1', '2.2', '4.1', '2.3'])
+    // the hut's second stage is two steps after its first, with the gulls taken in between
+    expect(list.map((s) => `${s.piece}.${s.stage}`)).toEqual(['1.1', '3.1', '0.1', '2.1', '4.1', '2.2', '2.3'])
   })
   it('goes straight on with the next stage when nothing else is left', () => {
     const lone = synthetic('lone', [['hut', 6, 6]])
     const only: readonly Step[] = buildList({ ...lone, seaFront: [], sky: [] })
     expect(only).toEqual([{ piece: 0, stage: 1 }, { piece: 0, stage: 2 }, { piece: 0, stage: 3 }])
   })
-  it('takes the sea and the sky only when no land piece is ready', () => {
+  it('spreads the sea and sky pieces through the build, each at its turn', () => {
+    // twelve rocks in the middle (built from the first upgrade) and three boats: 15 upgrades, boats due at 4, 8 and 11
+    const middle: ObjectSpec[] = []
+    for (let j = 4; j < 7; j++) for (let i = 4; i < 8; i++) middle.push(['rock', i, j])
+    const boats: ObjectSpec[] = [['sailboat', 2, 13], ['rowboat', 6, 13], ['sailboat', 9, 13]]
+    const spread: IslandDesign = { ...synthetic('spread', middle), seaFront: boats, sky: [] }
+    const steps = buildList(spread)
+    expect(steps).toHaveLength(15)
+    const at = steps.flatMap((s, k) => (s.piece >= 12 ? [k + 1] : []))
+    expect(at).toEqual([4, 8, 11])
+    expect(steps.filter((s) => s.piece >= 12).map((s) => s.piece)).toEqual([12, 13, 14])
+  })
+  it('lets a due growth stage go first and takes the sea piece at the next upgrade', () => {
+    // 7 upgrades and one sky piece, due at round(7 / 2) = 4; the palm planted at 2 is due its second stage at 4 too
+    const objects: ObjectSpec[] = [['rock', 6, 6], ['palm', 5, 5], ['rock', 4, 4], ['rock', 7, 7], ['rock', 5, 6]]
+    const d: IslandDesign = { ...synthetic('clash', objects), seaFront: [] }
+    expect(stepsTotal(d)).toBe(7)
+    expect(buildList(d).map((s) => `${s.piece}.${s.stage}`)).toEqual(['0.1', '1.1', '2.1', '1.2', '5.1', '3.1', '4.1'])
+  })
+  it('otherwise takes the sea and the sky only when no land piece is ready', () => {
     const pieces = piecesOf(design)
+    const seaDue = [2, 5]
     const placed = new Set<number>()
+    let sea = 0
     list.forEach((s, k) => {
       const p = pieces[s.piece]
       if (s.stage === 1 && p.layer !== 'land') {
+        sea += 1
         const ready = pieces.some(
           (q, i) => q.layer === 'land' && !placed.has(i) && inSquare(N, (k + 1) / total, q.spec[1], q.spec[2]),
         )
-        expect(ready, `step ${k + 1}`).toBe(false)
+        if (k + 1 < seaDue[sea - 1]) expect(ready, `step ${k + 1}`).toBe(false)
       }
       if (s.stage === 1) placed.add(s.piece)
     })
@@ -154,11 +178,12 @@ describe('where a count of upgrades has got to', () => {
   })
   it('gives each piece its stage and the index of the step that last changed it', () => {
     const list = buildList(design)
-    const part = stagesAt(design, 5)
-    expect(part.get(HUT)).toEqual({ stage: 2, lastStep: 4 })
+    const part = stagesAt(design, 4)
+    expect(part.get(HUT)).toEqual({ stage: 1, lastStep: 3 })
     expect(part.get(A)).toEqual({ stage: 1, lastStep: 0 })
     expect(part.has(SKY)).toBe(false)
-    expect(list[4]).toEqual({ piece: HUT, stage: 2 })
+    expect(stagesAt(design, 6).get(HUT)).toEqual({ stage: 2, lastStep: 5 })
+    expect(list[5]).toEqual({ piece: HUT, stage: 2 })
   })
   it('clamps a count past the end or below nothing', () => {
     expect(stagesAt(design, total + 9)).toEqual(stagesAt(design, total))

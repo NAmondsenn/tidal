@@ -94,9 +94,11 @@ const MEMO = new Map<string, { design: IslandDesign; steps: readonly Step[] }>()
  * The order the steps go in. At upgrade u of the total the island is built to `builtAt(n, u / total)`, and the step is, first
  * that applies:
  *  1. a started piece whose next stage is due (two upgrades after its last), the earliest due and then the earliest in the list;
- *  2. else the first piece on the land (list order) not yet placed whose tile is inside the built square;
- *  3. else the first sea or sky piece not yet placed;
- *  4. else the started piece with the earliest due, whatever its due.
+ *  2. else the next sea or sky piece if one is due: with S of them, the k-th (from 0) is due at upgrade round(total * (k + 1) /
+ *     (S + 1)), so they come spread through the build rather than all at the end (one that meets a growth stage comes next);
+ *  3. else the first piece on the land (list order) not yet placed whose tile is inside the built square;
+ *  4. else the first sea or sky piece not yet placed (ahead of its turn);
+ *  5. else the started piece with the earliest due, whatever its due.
  * If none applies (land pieces are left but none of their tiles is built yet) that upgrade is skipped and the walk goes on, past
  * the total if it must (by then the whole square is built), so every stage of every piece is in the list once. Only a design
  * with too few pieces near its middle skips; its later steps then wait for their tiles when drawn. It is kept per design id (and
@@ -112,6 +114,9 @@ export function buildList(design: IslandDesign): readonly Step[] {
   const pending: { piece: number; next: number; due: number }[] = []
   const steps: Step[] = []
   const byDue = (a: { piece: number; due: number }, b: { piece: number; due: number }) => a.due - b.due || a.piece - b.piece
+  const seaCount = pieces.filter((p) => p.layer !== 'land').length
+  const seaDue = Array.from({ length: seaCount }, (_, k) => Math.round((total * (k + 1)) / (seaCount + 1)))
+  let seaPlaced = 0
   for (let u = 1; steps.length < total; u++) {
     const { start, size } = builtAt(n, Math.min(1, u / total))
     // From the last upgrade on the island is whole: every piece is ready (one placed off the tiles too, so the walk ends).
@@ -126,7 +131,10 @@ export function buildList(design: IslandDesign): readonly Step[] {
       piece = due.piece
       stage = due.next
     } else {
-      piece = pieces.findIndex((p, i) => !placed.has(i) && p.layer === 'land' && ready(p))
+      // how many sea and sky pieces should be in by now
+      const seaWanted = seaDue.filter((at) => at <= u).length
+      if (seaPlaced < seaWanted) piece = pieces.findIndex((p, i) => !placed.has(i) && p.layer !== 'land')
+      if (piece < 0) piece = pieces.findIndex((p, i) => !placed.has(i) && p.layer === 'land' && ready(p))
       if (piece < 0) piece = pieces.findIndex((p, i) => !placed.has(i) && p.layer !== 'land')
       if (piece < 0) {
         const late = [...pending].sort(byDue)[0]
@@ -138,6 +146,7 @@ export function buildList(design: IslandDesign): readonly Step[] {
     }
     if (piece < 0) continue
     steps.push({ piece, stage })
+    if (stage === 1 && pieces[piece].layer !== 'land') seaPlaced += 1
     placed.add(piece)
     const at = pending.findIndex((q) => q.piece === piece)
     if (at >= 0) pending.splice(at, 1)

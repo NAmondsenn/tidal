@@ -78,7 +78,7 @@ export const DESIGNS: readonly IslandDesign[] = [
       ['palm', 11, 1],
       ['shells', 8, 0],
       ['crab', 3, 11],
-      ['palm', 3, 0],
+      ['palml', 10, 0],
       ['crab', 0, 9],
       ['shells', 11, 8],
       ['starfish', 8, 11],
@@ -164,7 +164,7 @@ export const DESIGNS: readonly IslandDesign[] = [
       ['canoe', 1, 11],
     ],
     sky: [
-      ['parrots', 3, 1, { dy: -48 }],
+      ['parrots', 3, 1, { dy: -30 }],
     ],
   },
   {

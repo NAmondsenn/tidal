@@ -4,6 +4,8 @@ import { NEW_JOURNEY } from '../lib/journeyFixture'
 import type { FeatureFigures, Journey } from '../lib/types'
 import { cardKey, celebrationScene, islandCard, islandFrame, journeyStrip, mapKey, mapScene, stripKey } from './scenes'
 import { sameIds } from './testUtils'
+import { stagesAt } from './build'
+import { DESIGNS } from './designs'
 
 const count = (s: string, sub: string) => s.split(sub).length - 1
 /** The islands drawn: each is one scaled group (drawIsland's wrapper; a growing piece's group has a class after its transform). */
@@ -58,11 +60,34 @@ describe('the island card scene', () => {
     expect(islandsIn(m)).toBe(1)
   })
 
+  it('drops in the pieces of the steps from `fresh` on, and only while the island has steps left to show', () => {
+    const newPieces = (m: string) => count(m, '<g class="piece-new')
+    const lastSteps = [...stagesAt(DESIGNS[3], 12).values()].map((s) => s.lastStep)
+    const m = islandCard(FROST, figures(), 9)
+    expect(newPieces(m)).toBe(lastSteps.filter((s) => s >= 9).length)
+    expect(newPieces(m)).toBeGreaterThan(0)
+    expect(count(m, '<ellipse class="piece-halo')).toBe(newPieces(m))
+    expect(newPieces(islandCard(FROST, figures()))).toBe(0)
+    expect(newPieces(islandCard(FROST, figures(), 12))).toBe(0)
+    expect(m).not.toMatch(/style[=>]/)
+    // The Grand Isle counts on past its 40 steps; the pieces of those last steps are still new, anything after them is not.
+    const grand45 = at((330 * 60 + 45 * 120) * 60)
+    expect(grand45.upgrades).toBe(45)
+    expect(newPieces(islandCard(grand45, figures(), 40))).toBe(0)
+    expect(newPieces(islandCard(grand45, figures(), 38))).toBeGreaterThan(0)
+    // islandFrame takes it too (the walkthrough never passes it)
+    expect(newPieces(islandFrame(3, 12 / 60, figures(), undefined, 9))).toBe(newPieces(m))
+  })
+
   it('has a key that changes with the island, the upgrades and the feature, not with the seconds', () => {
     const k = cardKey(FROST, figures())
     expect(cardKey({ ...FROST, nextInSecs: 100, countedSecs: FROST.countedSecs + 30 }, figures())).toBe(k)
     expect(cardKey(at((1800 + 630) * 60), figures())).not.toBe(k)
     expect(cardKey(at((1800 + 1770) * 60), figures({ weeksActive: 4 }))).not.toBe(cardKey(at((1800 + 1770) * 60), figures({ weeksActive: 2 })))
+    // the drop-in's fresh steps are part of what it draws
+    expect(cardKey(FROST, figures(), 9)).not.toBe(k)
+    expect(cardKey(FROST, figures(), 9)).not.toBe(cardKey(FROST, figures(), 10))
+    expect(cardKey(FROST, figures(), undefined)).toBe(k)
   })
 })
 

@@ -22,10 +22,10 @@ import { WeekSheet } from '../sheets/WeekSheet'
  * coursework (two columns) and Subjects. One column, in the same order, below 880px. `now` ticks every second while the timer runs
  * and wakes at midnight otherwise, so every number here, and the day itself, keeps up without a reload. The island card shows
  * the live journey (the running timer added), so its upgrades and "next in" move with the timer; its picture is drawn again
- * only when an upgrade lands or a feature grows.
+ * only when an upgrade lands or a feature grows, and the new pieces drop in (for this account, so it is given the user id).
  */
 export function Summary() {
-  const { study } = useApp()
+  const { study, user } = useApp()
   const now = useNow()
   const [sheet, setSheet] = useState<'week' | 'session' | 'subject' | { exam: string } | null>(null)
   if (!study) return null
@@ -42,7 +42,7 @@ export function Summary() {
     <>
       <div className="summary-grid">
         <PageHead eyebrow={fmtLongDate(now)} title="Summary" />
-        <IslandCard className="span-2" journey={journey} figures={study.journey.features} onMap={() => navigate('/map')} onReplay={replayJourney} />
+        <IslandCard className="span-2" journey={journey} figures={study.journey.features} onMap={() => navigate('/map')} onReplay={replayJourney} userId={user?.id} />
         {/* With no subject to add a session to, the way on is making one. */}
         <TimerCard now={now} island={ISLANDS[journey.island].name} onAddSession={() => setSheet(hasSubjects ? 'session' : 'subject')} />
         <TodayCard

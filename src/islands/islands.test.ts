@@ -227,6 +227,57 @@ describe('drawIsland', () => {
     expect(count(full, '<text')).toBe(4) // the label plus the three sea and sky things
     expect(marks(draw())).toBe(7)
   })
+  it('wraps the pieces of the fresh steps for the drop-in, each with a glow under it, and moves nothing', () => {
+    const total = stepsTotal(design)
+    const m = draw({ progress: 1, fresh: 8 })
+    // steps 8, 9 and 10 each brought one piece: three groups, delayed d0, d1 and d2
+    expect([...stagesAt(design, total).values()].filter((s) => s.lastStep >= 8)).toHaveLength(3)
+    expect(count(m, '<g class="piece-new piece-d')).toBe(3)
+    for (const d of [0, 1, 2]) expect(count(m, `<g class="piece-new piece-d${d}">`)).toBe(1)
+    // each halo comes just before its piece's group, with the same delay, so the glow sits under the piece
+    expect(count(m, '<ellipse class="piece-halo')).toBe(3)
+    for (const d of [0, 1, 2]) expect(m).toMatch(new RegExp(`<ellipse class="piece-halo piece-d${d}"[^>]*/><g class="piece-new piece-d${d}">`))
+    // the drop-in only wraps: take away the groups and the halos and the drawing is the plain one
+    const bare = (s: string) => s.replace(/<ellipse class="piece-halo[^>]*\/>/g, '').replace(/<\/?g[^>]*>/g, '')
+    const plain = draw({ progress: 1 })
+    expect(bare(m).length).toBe(bare(plain).length)
+    expect(bare(m) === bare(plain)).toBe(true)
+    expect(count(m, '</g>') - count(plain, '</g>')).toBe(3)
+    expect(m).not.toContain('style')
+  })
+  it('gives the delays in the order the steps came, capped at the twelfth', () => {
+    // 14 labelled pieces, so each group says which piece it holds
+    const d: IslandDesign = {
+      ...design,
+      id: 'many',
+      objects: Array.from({ length: 14 }, (_, k) => ['test-label', 1 + (k % 3), 1 + Math.trunc(k / 5), { label: `p${k}` }] as const),
+      seaFront: [],
+      seaBack: [],
+      sky: [],
+    }
+    expect(stepsTotal(d)).toBe(14)
+    const labelOf = (step: number) => String(piecesOf(d)[buildList(d)[step].piece].spec[3]?.label)
+    const groups = (m: string) => [...m.matchAll(/<g class="piece-new piece-d(\d+)">.*?>(p\d+)<\/text>/g)].map((x) => [Number(x[1]), x[2]] as const)
+    const all = groups(draw({ progress: 1, fresh: 0 }, d))
+    expect(all).toHaveLength(14)
+    for (let k = 0; k < 11; k++) expect(all.filter(([dd]) => dd === k).map(([, l]) => l), `d${k}`).toEqual([labelOf(k)])
+    expect(all.filter(([dd]) => dd === 11).map(([, l]) => l).sort()).toEqual([labelOf(11), labelOf(12), labelOf(13)].sort())
+    expect(all.some(([dd]) => dd > 11)).toBe(false)
+    // part way: only the steps from `fresh` up to the upgrades drawn are new, counted from d0 again
+    const part = groups(draw({ progress: 10 / 14, fresh: 7 }, d))
+    expect(part.map(([dd]) => dd).sort()).toEqual([0, 1, 2])
+    expect(part.find(([dd]) => dd === 0)?.[1]).toBe(labelOf(7))
+    expect(part.find(([dd]) => dd === 2)?.[1]).toBe(labelOf(9))
+  })
+  it('has no drop-in without `fresh`, with `fresh` at or past the upgrades drawn, or for an island drawn whole', () => {
+    const total = stepsTotal(design)
+    for (const opts of [{ progress: 1 }, { progress: 1, fresh: total }, { progress: 1, fresh: total + 5 }, { progress: 0.5, fresh: Math.round(total / 2) }, { fresh: 0 }]) {
+      const m = draw(opts)
+      expect(m, JSON.stringify(opts)).not.toContain('piece-new')
+      expect(m, JSON.stringify(opts)).not.toContain('piece-halo')
+    }
+    expect(count(draw({ progress: 0.5, fresh: 0 }), '<g class="piece-new')).toBeGreaterThan(0)
+  })
   it('draws a piece only once its tile is built, even when its step has come', () => {
     // 14 marks on the far corner: none is ready at the first two upgrades (the floe is four tiles wide), so all go up later,
     // and the first steps' marks wait for their tile

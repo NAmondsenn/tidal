@@ -7,7 +7,8 @@
  * set by the page's stylesheet, so the <svg> has a viewBox and no width or height.
  *
  * Drawing is the costly part, so each picture has a key (`cardKey`, `stripKey`) that changes exactly when the drawing would: the
- * island, its upgrades (which set how far it is built) and the feature layers. The seconds of a running timer do not change it.
+ * island, its upgrades (which set how far it is built), the feature layers and the card's drop-in. The seconds of a running timer
+ * do not change it.
  */
 import { ISLANDS, placeAt, unlockHours, upgradesText } from '../lib/journey'
 import type { FeatureFigures, Journey } from '../lib/types'
@@ -56,17 +57,18 @@ function sea(c: Canvas, w: number, h: number, waves: number, seed: number): void
   }
 }
 
-/** What the card draws, as a key: the island, its upgrades and its feature layer. */
-export function cardKey(journey: Journey, figures: FeatureFigures): string {
-  return `${journey.island}|${journey.upgrades}|${JSON.stringify(featureLayerFor(journey.island, figures, progressOf(journey)))}`
+/** What the card draws, as a key: the island, its upgrades, its feature layer and the drop-in's first fresh step. */
+export function cardKey(journey: Journey, figures: FeatureFigures, fresh?: number): string {
+  const layer = JSON.stringify(featureLayerFor(journey.island, figures, progressOf(journey)))
+  return `${journey.island}|${journey.upgrades}|${layer}${fresh === undefined ? '' : `|${fresh}`}`
 }
 
 /**
  * One island on the sea at the card's size, built to `fraction` (1 is whole), with its living feature: the picture of the island
  * card, the walkthrough's frames and the intro's. `progressSecs` is the Grand Isle's feature's measure (the other features come from
- * the figures).
+ * the figures). `fresh` is the first build step that is new since the card last showed the island: those steps' pieces drop in.
  */
-export function islandFrame(index: number, fraction: number, figures: FeatureFigures, progressSecs?: number): string {
+export function islandFrame(index: number, fraction: number, figures: FeatureFigures, progressSecs?: number, fresh?: number): string {
   const c = new Canvas()
   open(c, CARD_W, CARD_H, ' preserveAspectRatio="xMidYMid slice"')
   sea(c, CARD_W, CARD_H, 44, 2)
@@ -74,14 +76,15 @@ export function islandFrame(index: number, fraction: number, figures: FeatureFig
     scale: index === GRAND ? 0.84 : 1.05,
     progress: fraction,
     extras: [featureLayerFor(index, figures, progressSecs)],
+    fresh,
   })
   c.emit('</svg>')
   return c.markup()
 }
 
-/** The island card's picture: the current island, built as far as its upgrades, with its living feature. */
-export function islandCard(journey: Journey, figures: FeatureFigures): string {
-  return islandFrame(journey.island, fractionOf(journey), figures, progressOf(journey))
+/** The island card's picture: the current island, built as far as its upgrades, with its living feature (and its drop-in). */
+export function islandCard(journey: Journey, figures: FeatureFigures, fresh?: number): string {
+  return islandFrame(journey.island, fractionOf(journey), figures, progressOf(journey), fresh)
 }
 
 // The celebration: the finished island on the left, whole; the bridge; the next island on the right as a floe, a little higher.

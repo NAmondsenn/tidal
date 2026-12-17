@@ -6,7 +6,7 @@
  */
 import { GROWTH, piecesOf, stagesAt, upgradesFor } from './build'
 import { drawStaged } from './growth'
-import { Canvas, D, DP, S, Rng, drawSprite, grey, pyRound, seeded, shade, type SpriteOpts } from './svg'
+import { Canvas, D, DP, K, S, Rng, drawSprite, grey, pyRound, seeded, shade, type SpriteOpts } from './svg'
 
 /** top, cliff face, lip along the top of a cliff (or null) */
 export const KINDS: Record<string, readonly [string, string, string | null]> = {
@@ -84,7 +84,11 @@ export interface DrawOpts {
    * floating (`air`) one always.
    */
   extras?: readonly FeatureLayer[]
-  /** The build list's steps from this index (from 0) on are new since the picture was last shown. Not used by the drawing yet. */
+  /**
+   * The build list's steps from this index (from 0) on are new since the picture was last shown: the pieces they changed are
+   * drawn for the drop-in, each in a `piece-new` group with a delay class (`piece-d0` to `piece-d11`, in the order their steps
+   * came) and a `piece-halo` glow under it, which the page's stylesheet animates. Only with `progress`; nothing else moves.
+   */
   fresh?: number
 }
 
@@ -96,6 +100,10 @@ export interface Placed {
   cx: number
   cy: number
 }
+
+// The drop-in's delay classes (piece-d0 to piece-d11 in app.css), and the half width of the glow under a fresh piece: most of a tile.
+const FRESH_DELAYS = 12
+const HALO_RX = 0.7 * S
 
 type Land = Map<string, [string, number]>
 const key = (i: number, j: number) => `${i},${j}`
@@ -321,6 +329,12 @@ function drawIslandBody(c: Canvas, design: IslandDesign, cx: number, cy: number,
   const pieceOf = new Map(pieces.map((p, k) => [p.spec, k]))
   const reached = progress === undefined ? null : stagesAt(design, upgradesFor(design, progress))
   const stageOf = (k: number) => (reached ? (reached.get(k)?.stage ?? 0) : pieces[k].stages)
+  // The drop-in: each piece a fresh step changed, by its delay, the order of its last step among them (the last few share one).
+  const delayOf = new Map<number, number>()
+  if (reached && opts.fresh !== undefined) {
+    const fresh = [...reached].filter(([, s]) => s.lastStep >= opts.fresh!).sort((a, b) => a[1].lastStep - b[1].lastStep)
+    fresh.forEach(([k], m) => delayOf.set(k, Math.min(m, FRESH_DELAYS - 1)))
+  }
   const built = (o: ObjectSpec) => land.has(key(o[1], o[2]))
   const layers = extras.flat().filter((o) => o[3]?.air || built(o))
   // The design's objects standing: a piece once its first step has come, a sprite a feature stands in for (not a piece) at
@@ -338,8 +352,19 @@ function drawIslandBody(c: Canvas, design: IslandDesign, cx: number, cy: number,
     const { z: _z, dx: _dx, dy: _dy, air: _air, over: _over, stages: _stages, ...args } = opt
     const [x, y] = at(o[1], o[2], h, opt)
     const k = pieceOf.get(o)
-    if (k === undefined) drawSprite(c, o[0], x, y, args)
-    else drawStaged(c, o[0], x, y, args, stageOf(k), pieces[k].stages, pieces[k].how, GROWTH[o[0]]?.height ?? 0)
+    if (k === undefined) {
+      drawSprite(c, o[0], x, y, args)
+      return
+    }
+    const delay = delayOf.get(k)
+    // A fresh piece: a warm glow on the ground under it, then the piece in a group of its own, both with its delay. The group has
+    // no transform attribute, so the stylesheet's drop (a CSS transform) takes the place of nothing.
+    if (delay !== undefined) {
+      c.emit(`<ellipse class="piece-halo piece-d${delay}" cx="${f1(x)}" cy="${f1(y)}" rx="${f1(HALO_RX)}" ry="${f1(HALO_RX * K)}" fill="#fff2b0" fill-opacity="0.8"/>`)
+      c.emit(`<g class="piece-new piece-d${delay}">`)
+    }
+    drawStaged(c, o[0], x, y, args, stageOf(k), pieces[k].stages, pieces[k].how, GROWTH[o[0]]?.height ?? 0)
+    if (delay !== undefined) c.emit('</g>')
   }
   const sea = (list: readonly ObjectSpec[] | undefined) => {
     for (const o of list ?? []) if (pieceOf.has(o) && stageOf(pieceOf.get(o)!) > 0) put(o, 0)

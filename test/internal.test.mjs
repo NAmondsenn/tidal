@@ -673,6 +673,101 @@ describe("Blank's subjects, exams and timer", () => {
   })
 })
 
+// Blank adds a subject by name (POST /internal/subjects/blank). Sign-ups are limited to five an hour per server and this
+// group makes two.
+describe('Blank adding a subject', () => {
+  let t, sam, lee, samBlank, leeBlank, samNotes, samFlash
+  const add = (name, options = {}) => t.internalCall('POST', '/subjects/blank', { key: BLANK_KEY, grant: samBlank, body: { name }, ...options })
+  const stateOf = async (cookie = sam.cookie) => (await t.apiAs(cookie, 'GET', '/state')).body
+  const names = (state) => state.subjects.filter((s) => !s.deletedAt).map((s) => s.name)
+
+  before(async () => {
+    t = await startServer()
+    sam = await t.approved('sam')
+    lee = await t.approved('lee')
+    samBlank = (await t.signInApp(sam.cookie, 'blank')).grant
+    leeBlank = (await t.signInApp(lee.cookie, 'blank')).grant
+    samNotes = (await t.signInApp(sam.cookie, 'notes')).grant
+    samFlash = (await t.signInApp(sam.cookie, 'flashcards')).grant
+    await t.apiAs(sam.cookie, 'POST', '/subjects', { name: 'Maths' })
+  })
+  after(() => t.stop())
+
+  test("the subject is made on the grant's account, its colour Tidal's, and answered as id, name and colour", async () => {
+    const res = await add('  CSC2031   Security Programming ')
+    assert.equal(res.status, 200)
+    assert.deepEqual(Object.keys(res.body), ['subject'])
+    assert.deepEqual(Object.keys(res.body.subject).sort(), ['color', 'id', 'name'])
+    const made = (await stateOf()).subjects.find((s) => s.id === res.body.subject.id)
+    assert.deepEqual(res.body.subject, { id: made.id, name: 'CSC2031 Security Programming', color: made.color })
+    assert.match(made.color, /^#[0-9a-f]{6}$/)
+    assert.notEqual(made.color, (await stateOf()).subjects.find((s) => s.name === 'Maths').color, "the palette's first free colour")
+    assert.ok((await t.internalCall('GET', '/study/blank', { key: BLANK_KEY, grant: samBlank })).body.subjects.some((s) => s.id === made.id))
+  })
+
+  test('the same name, in any case and spacing, gives the existing subject back and saves nothing', async () => {
+    const state = await stateOf()
+    const maths = state.subjects.find((s) => s.name === 'Maths')
+    const res = await add('  mATHS ')
+    assert.equal(res.status, 200)
+    assert.deepEqual(res.body, { subject: { id: maths.id, name: 'Maths', color: maths.color } })
+    const after = await stateOf()
+    assert.equal(after.rev, state.rev, 'nothing saved')
+    assert.equal(names(after).filter((n) => n.toLowerCase() === 'maths').length, 1, 'never two')
+  })
+
+  test('an empty name is refused with a sentence, and nothing is made', async () => {
+    const before = (await stateOf()).subjects.length
+    for (const body of [{ name: '' }, { name: '   ' }, { name: 7 }, {}]) {
+      const res = await t.internalCall('POST', '/subjects/blank', { key: BLANK_KEY, grant: samBlank, body })
+      assert.equal(res.status, 400, JSON.stringify(body)); assert.deepEqual(res.body, { error: 'Give the subject a name.' })
+    }
+    assert.equal((await stateOf()).subjects.length, before)
+  })
+
+  test("another app's key is refused before the grant, the old sync key and a bad grant too, and nothing is made", async () => {
+    const before = (await stateOf()).subjects.length
+    for (const [key, grant] of [[NOTES_KEY, samNotes], [FLASHCARDS_KEY, samFlash], [NOTES_KEY, samBlank], [NOTES_KEY, undefined]]) {
+      const res = await add('Physics', { key, grant })
+      assert.equal(res.status, 403); assert.deepEqual(res.body, WRONG_APP)
+    }
+    for (const grant of [undefined, 'made-up', samNotes]) {
+      const res = await add('Physics', { grant })
+      assert.equal(res.status, 401); assert.deepEqual(res.body, UNKNOWN)
+    }
+    assert.equal((await add('Physics', { key: SYNC_KEY, grant: undefined })).status, 401)
+    assert.equal((await stateOf()).subjects.length, before)
+    assert.ok(!names(await stateOf()).includes('Physics'))
+    assert.equal((await t.internalCall('GET', '/subjects/blank', { key: BLANK_KEY, grant: samBlank })).status, 404)
+    for (const route of ['/subjects/notes', '/subjects/flashcards', '/subjects']) {
+      assert.equal((await t.internalCall('POST', route, { key: BLANK_KEY, grant: samBlank, body: { name: 'Physics' } })).status, 404, route)
+    }
+  })
+
+  test('a grant acts on its own account only: never on another account or the admin', async () => {
+    const adminBefore = sha256hex(t.readStateText())
+    const samBefore = (await stateOf()).rev
+    const res = await add('Lee only', { grant: leeBlank })
+    assert.equal(res.status, 200)
+    assert.deepEqual(names(await stateOf(lee.cookie)), ['Lee only'])
+    assert.ok(!names(await stateOf()).includes('Lee only')); assert.equal((await stateOf()).rev, samBefore)
+    assert.equal(sha256hex(t.readStateText()), adminBefore, "the admin's state is untouched")
+    // Lee's Maths is a new subject, not Sam's.
+    const leeMaths = await add('Maths', { grant: leeBlank })
+    assert.ok(!(await stateOf()).subjects.some((s) => s.id === leeMaths.body.subject.id))
+  })
+
+  test("a subject Blank adds is offered to Notes' and GetFlashed's next reconcile as an item to create", async () => {
+    const made = (await add('PHY1023 Waves')).body.subject
+    const notes = await t.internalCall('POST', '/reconcile/notes', { key: NOTES_KEY, grant: samNotes, body: { items: [], deleted: [] } })
+    assert.equal(notes.status, 200)
+    const notebook = notes.body.actions.create.find((c) => c.name === 'PHY1023 Waves')
+    assert.deepEqual({ id: notebook.id, color: notebook.color }, { id: made.id, color: made.color })
+    const decks = await t.internalCall('POST', '/reconcile/flashcards', { key: FLASHCARDS_KEY, grant: samFlash, body: { items: [], deleted: [] } })
+    assert.ok(decks.body.actions.create.some((c) => c.id === made.id && c.name === 'PHY1023 Waves'))
+  })
+})
+
 describe('an account that ends while its request body is still arriving', () => {
   let t
   before(async () => { t = await startServer() })

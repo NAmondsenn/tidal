@@ -163,6 +163,27 @@ export function addSubject(s, name, color, at) {
   return pushSubject(s, clean, color, at)
 }
 
+// The most subjects (not deleted) an account may have for Blank to add another (blankSubject).
+const MAX_SUBJECTS = 200
+
+/**
+ * The subject Blank asks for by name (POST /internal/subjects/blank): the one not deleted whose name is the same, compared
+ * as reconcile compares names, or else a new one made by addSubject in the palette's first free colour. Blank keeps no
+ * notebooks or decks, so a subject it adds reaches Notes and GetFlashed as any new subject does: their next reconcile is
+ * told to create its notebook and its deck. A new one is refused while the account has MAX_SUBJECTS subjects.
+ * @returns {{ subject: object, made: boolean }}  `made` is whether the state changed
+ */
+export function blankSubject(s, name, now) {
+  const clean = cleanName(name)
+  if (!clean) fail(400, 'Give the subject a name.')
+  const same = activeSubjects(s).find((subject) => sameName(subject.name, clean))
+  if (same) return { subject: same, made: false }
+  if (activeSubjects(s).length >= MAX_SUBJECTS) {
+    fail(409, `This account already has ${MAX_SUBJECTS} subjects, the most it can have. Delete one in Tidal to add another.`)
+  }
+  return { subject: addSubject(s, clean, null, now), made: true }
+}
+
 /** Changes a subject's name and/or colour, whichever `body` has. */
 export function updateSubject(s, id, body, now) {
   const subject = findSubject(s, id)

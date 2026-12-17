@@ -19,7 +19,8 @@
  * offer Google. Each account's state carries its own island journey too. Notes (notebooks) and GetFlashed (top-level decks)
  * keep their own lists in step with each account's subjects through /internal/reconcile; GetFlashed does the same for exams
  * through /internal/exams/flashcards. Blank keeps no lists to match: it reads each account's subjects and exams from
- * /internal/study/blank. All three run the account's timer through /internal/timer (Blank starts it on a subject by Tidal's own
+ * /internal/study/blank, and adds a subject by name through /internal/subjects/blank (the others then get it at their next
+ * reconcile). All three run the account's timer through /internal/timer (Blank starts it on a subject by Tidal's own
  * id). Notes, GetFlashed and Blank send people to /connect to sign in here: a signed cookie holds the request while the person
  * signs in, and approving it sends the browser back to the app with a one-time code (connect.mjs).
  * The app swaps the code at /internal/connect/token, with its own key, for the account and a grant; its later /internal calls
@@ -61,7 +62,7 @@ import { islandTable, journeyOf } from './journey.mjs'
 import { createStore } from './store.mjs'
 import {
   emptyState, normaliseState, addSubject, updateSubject, deleteSubject, reconcile, reconcileExams, createExam, updateExam, deleteExam,
-  addManualSession, updateSession, deleteSession, clearSessions, timerAction, noteActivity, canIdlePause, pauseIfIdle, appTimerState, appTimerAction, blankStudy, updateSettings, publicState,
+  addManualSession, updateSession, deleteSession, clearSessions, timerAction, noteActivity, canIdlePause, pauseIfIdle, appTimerState, appTimerAction, blankStudy, blankSubject, updateSettings, publicState,
 } from './study.mjs'
 
 // The apps that sign in through Tidal and hold grants, in the order they are listed everywhere: config.mjs's list, so there is one.
@@ -1073,6 +1074,8 @@ async function internal(req, res, route) {
     wanted = 'flashcards'
   } else if (route === '/study/blank' && req.method === 'GET') {
     wanted = 'blank'
+  } else if (route === '/subjects/blank' && req.method === 'POST') {
+    wanted = 'blank'
   } else {
     return send(res, 404, { error: 'Not found.' })
   }
@@ -1128,6 +1131,15 @@ async function accountRoutes(req, res, route, userId, given, timerApps) {
   }
   // Blank's read of the account's subjects and exams. Only Blank's own key and grant get here: OLD_ROUTE leaves it out.
   if (route === '/study/blank' && req.method === 'GET') return send(res, 200, blankStudy(store.get(userId)))
+  // Blank adding a subject by name, or given back the one of that name; saved only when one is made. Only Blank's own key
+  // and grant get here, as for its read.
+  if (route === '/subjects/blank' && req.method === 'POST') {
+    const { subject } = await store.maybeChange(userId, (s) => {
+      const added = blankSubject(s, given?.name, Date.now())
+      return { changed: added.made, value: added }
+    })
+    return send(res, 200, { subject: { id: subject.id, name: subject.name, color: subject.color } })
+  }
   const match = route.match(/^\/reconcile\/(notes|flashcards)$/)
   if (match && req.method === 'POST') {
     const body = given ?? (await readJson(req, 2_000_000)) ?? {}

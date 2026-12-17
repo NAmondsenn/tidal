@@ -5,7 +5,7 @@ import fs from 'node:fs'
 import { APP_NAMES } from '../server/config.mjs'
 import {
   emptyState, normaliseState, addSubject, updateSubject, deleteSubject, reconcile, reconcileExams, createExam, updateExam, deleteExam,
-  addManualSession, updateSession, deleteSession, timerAction, noteActivity, canIdlePause, pauseIfIdle, appTimerState, appTimerAction, blankStudy, updateSettings, publicState,
+  addManualSession, updateSession, deleteSession, timerAction, noteActivity, canIdlePause, pauseIfIdle, appTimerState, appTimerAction, blankStudy, blankSubject, updateSettings, publicState,
 } from '../server/study.mjs'
 
 test('start then stop records the elapsed time', () => {
@@ -155,6 +155,32 @@ test('the palette starts again once every colour is in use, and a deleted subjec
   assert.equal(addSubject(s, 'S12', null, 2).color, '#007aff'); assert.equal(addSubject(s, 'S13', null, 2).color, '#30b0c7')
   deleteSubject(s, first[2].id, 3)
   assert.equal(addSubject(s, 'S14', null, 4).color, first[2].color)
+})
+
+test("blankSubject gives back the subject not deleted with the same name, ignoring case and spaces, or makes one in the palette's first free colour", () => {
+  const s = emptyState(0)
+  const maths = addSubject(s, 'Maths', '#007aff', 1)
+  const old = addSubject(s, 'Physics', null, 1)
+  deleteSubject(s, old.id, 2)
+  assert.deepEqual(blankSubject(s, '  mATHS ', 3), { subject: maths, made: false })
+  assert.equal(s.subjects.length, 2, 'nothing new')
+  const made = blankSubject(s, ' CSC2031   Security Programming ', 4)
+  assert.equal(made.made, true)
+  assert.deepEqual([made.subject.name, made.subject.color, made.subject.createdAt], ['CSC2031 Security Programming', '#30b0c7', 4])
+  // A deleted subject is not the same one: a new subject is made with its name.
+  const physics = blankSubject(s, 'physics', 5)
+  assert.equal(physics.made, true); assert.notEqual(physics.subject.id, old.id)
+})
+
+test('blankSubject refuses a name that comes out empty, and a new subject once the account has 200, but still gives back one it has', () => {
+  const s = emptyState(0)
+  for (const name of ['', '   ', undefined, null, 5]) assert.throws(() => blankSubject(s, name, 1), refuse(400, 'Give the subject a name.'))
+  for (let i = 0; i < 200; i++) addSubject(s, `S${i}`, null, 1)
+  assert.throws(() => blankSubject(s, 'One more', 2), refuse(409, 'This account already has 200 subjects, the most it can have. Delete one in Tidal to add another.'))
+  assert.equal(s.subjects.length, 200)
+  assert.equal(blankSubject(s, 's7', 3).subject.name, 'S7')
+  deleteSubject(s, s.subjects[0].id, 4)
+  assert.equal(blankSubject(s, 'One more', 5).made, true)
 })
 
 test('updateSubject renames and recolours, keeps what is not given, and stamps the time', () => {
@@ -1234,7 +1260,7 @@ test('normaliseState gives a timer saved before the checks nothing checked, and 
 test('study.mjs exports the functions the server works with, and nothing else', async () => {
   const names = Object.keys(await import('../server/study.mjs')).sort()
   assert.deepEqual(names, [
-    'addManualSession', 'addSubject', 'appTimerAction', 'appTimerState', 'blankStudy', 'canIdlePause', 'clearSessions', 'createExam', 'deleteExam', 'deleteSession',
+    'addManualSession', 'addSubject', 'appTimerAction', 'appTimerState', 'blankStudy', 'blankSubject', 'canIdlePause', 'clearSessions', 'createExam', 'deleteExam', 'deleteSession',
     'deleteSubject', 'emptyState', 'noteActivity', 'normaliseState', 'pauseIfIdle', 'publicState', 'reconcile', 'reconcileExams', 'timerAction', 'updateExam',
     'updateSession', 'updateSettings', 'updateSubject',
   ].sort())

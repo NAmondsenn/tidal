@@ -34,7 +34,7 @@ function clearAddressMessage(): void {
   window.history.replaceState(window.history.state, '', url.pathname + url.search + url.hash)
 }
 
-/** Today's island boost, once earned. "The boost needs timer time" is advice for the owner, so the preview leaves it out. */
+/** Today's island boost, once earned. "The boost needs timer time" is advice for a real account, so the example leaves it out. */
 function earnedBoost(preview: Preview, now: number) {
   const line = boostLine(preview.journey, { todaySecs: preview.todaySecs, goalSecs: preview.goalSecs, now, counting: false })
   return line?.earned ? line : null
@@ -48,7 +48,7 @@ function todayIndex(weekStart: string, now: number): number {
   return now < start ? -1 : 7
 }
 
-/** What a visitor without a session sees: the live preview of the owner's numbers, and in the card's place the sign-in card, the waiting or declined card, or "can't reach Tidal". */
+/** What a visitor without a session sees: a made-up example on Candy Isle, and in the card's place the sign-in card, the waiting or declined card, or "can't reach Tidal". */
 export function FrontPage() {
   const { phase, user, notice } = useApp()
   const now = useNow()
@@ -95,13 +95,10 @@ export function FrontPage() {
       </header>
       <main className="front-grid">
         <div className="front-title">
-          <div className="eyebrow">
-            <span className="live-dot" />
-            Live preview · read only
-          </div>
+          <div className="eyebrow">Example · read only</div>
           <h1>Tidal</h1>
         </div>
-        {/* The admin's island, from the preview's journey alone: no names, and nothing about a timer. */}
+        {/* The example's island, from the preview's journey alone: made up, with no names, and nothing about a timer. */}
         {preview ? (
           <IslandCard className="span-2" journey={preview.journey} figures={preview.journey.features} onMap={() => navigate('/map')} preview />
         ) : failed ? null : (
@@ -126,7 +123,7 @@ export function FrontPage() {
           </>
         ) : (
           <section className="card preview-note" aria-live="polite">
-            {failed ? 'The live preview is not available right now.' : 'Loading the live preview…'}
+            {failed ? 'The example is not available right now.' : 'Loading the example…'}
           </section>
         )}
       </main>

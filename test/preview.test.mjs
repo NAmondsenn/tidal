@@ -2,7 +2,8 @@ import { test, afterEach } from 'node:test'
 import assert from 'node:assert/strict'
 import { startServer } from './helpers.mjs'
 import { emptyState, addSubject, timerAction } from '../server/study.mjs'
-import { dayKey, previewSummary } from '../server/stats.mjs'
+import { dayKey, mondayOf, previewSummary } from '../server/stats.mjs'
+import { examplePreview } from '../server/example.mjs'
 
 const MIN = 60_000
 const HOUR = 60 * MIN
@@ -153,6 +154,50 @@ test('with no sessions this week is the only week, and there is no streak', () =
   assert.equal(p.week.start, '2026-12-07'); assert.deepEqual(p.week.days, [0, 0, 0, 0, 0, 0, 0]); assert.equal(p.week.goalDays, 0)
 })
 
+/* ---------- The example ---------- */
+
+test('the example is on Candy Isle with 30 of 40 upgrades on every day of the week and in every time zone', () => {
+  // Fifteen days in a row (each weekday twice, across the autumn clock change), a moment after midnight and at 23:59, in three zones.
+  for (const timeZone of ['Europe/London', 'Pacific/Kiritimati', 'America/Los_Angeles']) {
+    for (let d = 0; d < 15; d++) {
+      for (const at of [Date.UTC(2026, 9, 20 + d, 12), Date.UTC(2026, 9, 20 + d, 0, 1), Date.UTC(2026, 9, 20 + d, 23, 59)]) {
+        const { journey, preview } = examplePreview(at, timeZone)
+        const what = `${timeZone} ${new Date(at).toISOString()}`
+        assert.equal(journey.island, 4, what); assert.equal(journey.upgrades, 30, what); assert.equal(journey.upgradesTotal, 40, what)
+        assert.equal(journey.day, dayKey(at, timeZone), what)
+        assert.equal(preview.week.start, mondayOf(journey.day), what)
+      }
+    }
+  }
+})
+test("the example's figures: the streak, the week, the best streak, four subjects and two exams passed", () => {
+  const now = Date.UTC(2026, 11, 17, 12)   // Thursday 17 December 2026
+  const { preview, journey } = examplePreview(now, 'Europe/London')
+  assert.equal(preview.goalSecs, 7200)
+  assert.equal(preview.streakDays, 4); assert.equal(preview.weeksActive, 10)
+  assert.equal(preview.week.goalDays, 4)   // Monday to Thursday, the streak
+  assert.ok(preview.todaySecs >= preview.goalSecs)
+  const f = journey.features
+  assert.equal(f.bestStreak, 12); assert.equal(f.examsPassed, 2); assert.equal(f.weeksActive, 10)
+  assert.equal(f.subjectHours.length, 4); assert.ok(f.subjectHours.every((h) => h > 0))
+  assert.ok(new Set(f.subjectHours.map((h) => h.toFixed(1))).size > 1, 'the lollipops are different sizes')
+  assert.deepEqual(journey.finished.map((x) => x.island), [0, 1, 2, 3])
+  assert.equal(journey.boostsToday.daily, true)
+  // The numbers agree: the preview's total is the journey's total hours, to the second.
+  assert.equal(Math.round(f.totalHours * 3600), preview.totalSecs)
+  // Nothing private or personal: no names, the journey carries no subject, exam or session list.
+  const text = JSON.stringify({ preview, journey })
+  for (const hidden of ['"subjects"', '"exams"', '"sessions":[', '"timer"', 'seenAt']) assert.equal(text.includes(hidden), false, hidden)
+})
+test('the example is the same every time on one day, and reads nothing but the time', () => {
+  const noon = Date.UTC(2026, 11, 17, 12), evening = Date.UTC(2026, 11, 17, 20)
+  const a = examplePreview(noon, 'Europe/London'), b = examplePreview(noon, 'Europe/London')
+  assert.deepEqual(a, b)
+  // Later the same day only the clock moves what is clamped to now, not the sessions or the island.
+  assert.deepEqual(examplePreview(evening, 'Europe/London').preview, a.preview)
+  assert.equal(examplePreview(evening, 'Europe/London').journey.upgrades, 30)
+})
+
 /* ---------- GET /api/preview ---------- */
 
 test('the preview never carries private fields', async () => {
@@ -165,14 +210,10 @@ test('the preview never carries private fields', async () => {
   // The journey's features carry a count called "sessions"; the list of sessions would be "sessions":[.
   for (const hidden of ['Secret Subject', 'Secret Exam', 'Room 9', '"subjects"', '"exams"', '"sessions":[', '"timer"']) assert.equal(text.includes(hidden), false, hidden)
 })
-test("anyone can read the admin's numbers, the reply is marked uncacheable, and reading them changes nothing", async () => {
+test("signed out, anyone gets the made-up example on Candy Isle, the reply is marked uncacheable, and reading it changes nothing", async () => {
   t = await startServer()
   const maths = (await t.api('POST', '/subjects', { name: 'Maths' })).body.subjects[0]
   await t.api('POST', '/sessions', { subjectId: maths.id, startTime: Date.now() - 5 * HOUR, durationMins: 45 })
-  // Another account's study time is not the admin's.
-  const sam = await t.approved('sam')
-  const biology = (await t.apiAs(sam.cookie, 'POST', '/subjects', { name: 'Biology' })).body.subjects[0]
-  await t.apiAs(sam.cookie, 'POST', '/sessions', { subjectId: biology.id, startTime: Date.now() - 3 * HOUR, durationMins: 30 })
   const saved = t.readStateText(), shown = JSON.stringify((await t.api('GET', '/state')).body)
 
   const asked = Date.now()
@@ -181,23 +222,52 @@ test("anyone can read the admin's numbers, the reply is marked uncacheable, and 
   assert.equal(res.status, 200); assert.equal(res.headers.get('cache-control'), 'no-store')
   assert.deepEqual(Object.keys(body).sort(), ['generatedAt', 'journey', 'preview'])
   assert.ok(body.generatedAt >= asked && body.generatedAt <= Date.now())
-  const { preview } = body
+  const { preview, journey } = body
   assert.deepEqual(Object.keys(preview).sort(), ['goalSecs', 'streakDays', 'todaySecs', 'totalSecs', 'week', 'weeksActive'])
   assert.deepEqual(Object.keys(preview.week).sort(), ['days', 'goalDays', 'start'])
   assert.equal(preview.week.days.length, 7); assert.match(preview.week.start, /^\d{4}-\d{2}-\d{2}$/)
-  assert.equal(preview.totalSecs, 45 * 60); assert.equal(preview.goalSecs, 7200)
+  // Candy Isle (the fifth island), 30 of its 40 upgrades; the admin's 45 minutes is nowhere in it.
+  assert.equal(journey.island, 4); assert.equal(journey.upgrades, 30); assert.equal(journey.upgradesTotal, 40)
+  assert.equal(journey.finished.length, 4)
+  assert.equal('seenAt' in journey, false)
+  assert.ok(preview.totalSecs > 45 * 60); assert.equal(preview.goalSecs, 7200)
 
   assert.equal(t.readStateText(), saved, 'nothing is saved')
   assert.equal(JSON.stringify((await t.api('GET', '/state')).body), shown, 'nothing changes in memory')
 })
-test('an imported session the preview cannot count is skipped, not a fault', async () => {
-  // Only an older tidal.json could hold these: Tidal itself never saves them.
+test("the example does not change when the admin's study does, and none of the admin's numbers are in it", async () => {
+  t = await startServer()
+  const read = async () => { const { generatedAt, ...rest } = await (await fetch(`${t.base}/api/preview`)).json(); return rest }
+  const first = await read()
+  // A session of a distinctive length (4321 seconds), today, from the admin; the example is the same afterwards.
+  const maths = (await t.api('POST', '/subjects', { name: 'Maths' })).body.subjects[0]
+  await t.api('POST', '/sessions', { subjectId: maths.id, startTime: Date.now() - 2 * HOUR, durationMins: 72 })
+  await t.api('PATCH', '/settings', { dailyGoalMins: 31 })
+  const second = await read()
+  assert.deepEqual(second, first)
+  // Not the admin's goal, nor the 72 minutes (4320 seconds) added to the example's day.
+  assert.equal(second.preview.goalSecs, 7200); assert.equal(second.preview.todaySecs, first.preview.todaySecs)
+})
+test('the example is there with the admin account holding nothing at all, or only sessions the preview cannot count', async () => {
   const nine = Date.UTC(2026, 11, 9, 9)
   const session = (id, startTime) => ({ id, subjectId: 's1', startTime, endTime: startTime + 600_000, duration: 600, source: null, detail: null })
-  const sessions = [session('good', nine), null, 'a session', session('far', new Date(nine).setUTCFullYear(10000)), session('early', new Date(nine).setUTCFullYear(999))]
-  t = await startServer({ seed: { subjects: [{ id: 's1', name: 'Maths', color: '#007aff', createdAt: 1, updatedAt: 1, deletedAt: null }], sessions } })
-  const res = await fetch(`${t.base}/api/preview`)
-  assert.equal(res.status, 200); assert.equal((await res.json()).preview.totalSecs, 600)
+  const sessions = [session('good', nine), null, 'a session', session('far', new Date(nine).setUTCFullYear(10000))]
+  for (const seed of [undefined, { subjects: [{ id: 's1', name: 'Maths', color: '#007aff', createdAt: 1, updatedAt: 1, deletedAt: null }], sessions }]) {
+    t = await startServer({ seed })
+    const res = await fetch(`${t.base}/api/preview`)
+    assert.equal(res.status, 200)
+    const { preview, journey } = await res.json()
+    assert.equal(journey.island, 4); assert.equal(journey.upgrades, 30); assert.ok(preview.totalSecs > 600)
+    await t.stop(); t = null
+  }
+})
+test('a second visit the same day gets the same example, with its own time', async () => {
+  t = await startServer()
+  const read = async () => (await fetch(`${t.base}/api/preview`)).json()
+  const first = await read()
+  await new Promise((resolve) => setTimeout(resolve, 5))
+  const again = await read()
+  assert.deepEqual(again.preview, first.preview); assert.deepEqual(again.journey, first.journey); assert.ok(again.generatedAt > first.generatedAt)
 })
 test('only GET is answered', async () => {
   t = await startServer()
@@ -205,31 +275,13 @@ test('only GET is answered', async () => {
   assert.equal(res.status, 405); assert.equal(res.headers.get('allow'), 'GET')
 })
 test('days follow TIDAL_TIME_ZONE', async () => {
-  // Kiritimati is 14 hours ahead of UTC all year. Noon UTC on Sunday 28 and on Monday 29 June 2026 are in two different weeks
-  // in London or UTC (Sunday 13:00 and Monday 13:00), and in one in Kiritimati (Monday 02:00 and Tuesday 02:00). So weeksActive,
-  // which counts this week as well, is 3 in London or UTC and 2 in Kiritimati.
+  // Kiritimati is 14 hours ahead of UTC all year. The example's days are worked out in the server's zone, so its week starts
+  // on that zone's Monday and it is still Candy Isle with 30 upgrades.
   t = await startServer({ env: { TIDAL_TIME_ZONE: 'Pacific/Kiritimati' } })
-  const maths = (await t.api('POST', '/subjects', { name: 'Maths' })).body.subjects[0]
-  for (const day of [28, 29]) {
-    await t.api('POST', '/sessions', { subjectId: maths.id, startTime: Date.UTC(2026, 5, day, 12), durationMins: 30 })
-  }
   const res = await fetch(`${t.base}/api/preview`)
-  assert.equal(res.status, 200); assert.equal((await res.json()).preview.weeksActive, 2)
-})
-test("a change to the admin's data shows in the very next preview", async () => {
-  t = await startServer()
-  const read = async () => (await fetch(`${t.base}/api/preview`)).json()
-  const first = await read()
-  assert.equal(first.preview.totalSecs, 0); assert.equal(first.preview.goalSecs, 7200)
-  // Asked again with nothing changed, it gives the same numbers, and its time is the reply's own.
-  await new Promise((resolve) => setTimeout(resolve, 5))
-  const again = await read()
-  assert.deepEqual(again.preview, first.preview); assert.ok(again.generatedAt > first.generatedAt)
-  // A session through the API shows in the next one, and so does a new daily goal.
-  const maths = (await t.api('POST', '/subjects', { name: 'Maths' })).body.subjects[0]
-  await t.api('POST', '/sessions', { subjectId: maths.id, startTime: Date.now() - 3 * HOUR, durationMins: 45 })
-  assert.equal((await read()).preview.totalSecs, 45 * 60)
-  await t.api('PATCH', '/settings', { dailyGoalMins: 30 })
-  const last = (await read()).preview
-  assert.equal(last.goalSecs, 1800); assert.equal(last.totalSecs, 45 * 60)
+  assert.equal(res.status, 200)
+  const { preview, journey } = await res.json()
+  assert.equal(journey.day, dayKey(Date.now(), 'Pacific/Kiritimati'))
+  assert.equal(mondayOf(journey.day), preview.week.start)
+  assert.equal(journey.island, 4); assert.equal(journey.upgrades, 30); assert.equal(preview.weeksActive, 10)
 })

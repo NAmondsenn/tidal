@@ -96,7 +96,7 @@ test('the preview numbers render from /api/preview and nothing else is read', as
   await mount()
   const text = host.textContent ?? ''
   expect(host.querySelector('h1')?.textContent).toBe('Tidal')
-  expect(text).toContain('Live preview · read only')
+  expect(text).toContain('Example · read only')
   expect(text).toContain('6h 44m')
   expect(text).toContain('/ 2h')
   expect(host.querySelector('[aria-label="Daily goal: 337 percent"]')).not.toBeNull()
@@ -116,7 +116,7 @@ test('the front page never shows subjects, exams, the timer, stats, settings or 
   for (const word of ['Subjects', 'Exams', 'Timer', 'Stats', 'Settings', 'Review', 'Counts towards']) expect(text).not.toContain(word)
 })
 
-// The admin's journey as the preview sends it: Frost Isle, 12 of 60, three islands finished, subject sizes as numbers only.
+// An example journey as the preview sends it: Frost Isle, 12 of 60, three islands finished, subject sizes as numbers only.
 const { fraction: _f, ...placed } = placeAt((1800 + 366) * 60)
 void _f
 const FROST: Journey = {
@@ -129,7 +129,7 @@ const FROST: Journey = {
   features: { ...NEW_JOURNEY.features, subjectHours: [20, 10, 6], weeksActive: 7, totalHours: 36 },
 }
 
-test("the admin's island card, the boost line, the islands finished and the journey strip come from the preview's journey", async () => {
+test("the island card, the boost line, the islands finished and the journey strip come from the preview's journey", async () => {
   routes['GET /preview'] = ok({ preview, journey: FROST, generatedAt: NOON })
   await mount()
   const card = host.querySelector('.island-card')!
@@ -150,7 +150,8 @@ test("the admin's island card, the boost line, the islands finished and the jour
   const paths = fetchMock.mock.calls.map(([url]) => url as string).sort()
   expect(paths).toEqual(['/api/auth-options', '/api/preview'])
   const text = host.textContent ?? ''
-  for (const word of ['CSC', 'Exam', 'Timer', 'Counts towards', 'Replay']) expect(text).not.toContain(word)
+  // "Exam " with its space: the eyebrow's "Example" is not an exam.
+  for (const word of ['CSC', 'Exam ', 'Timer', 'Counts towards', 'Replay']) expect(text).not.toContain(word)
   expect(host.querySelectorAll('.journey-card svg text, .island-card svg text')).toHaveLength(0)
 })
 
@@ -193,7 +194,7 @@ test('the preview is read again every 30 seconds, but not while the page is hidd
 test('a preview that cannot be read says so, and one that fails later keeps the last numbers', async () => {
   routes['GET /preview'] = 'offline'
   await mount()
-  expect(host.textContent).toContain('The live preview is not available right now.')
+  expect(host.textContent).toContain('The example is not available right now.')
   // No empty sea block beside the words.
   expect(host.querySelector('.island-card-waiting')).toBeNull()
   routes['GET /preview'] = ok({ preview, journey: NEW_JOURNEY, generatedAt: NOON })

@@ -14,9 +14,8 @@
  * Wrong passwords lock an address or a username out for a while (a wrong current password too), sign-ups are limited per
  * address (those with Google are not) and stop at the account limit, and starts of a sign-in with Google are limited per
  * address too. The first start makes the admin's account and gives it the data the earlier Tidal kept in tidal.json.
- * Visitors who aren't signed in see the admin's numbers (today, this week, the streak and the total, nothing private) and his
- * island journey from /api/preview (worked out in stats.mjs and journey.mjs), and the page asks /api/auth-options whether to
- * offer Google. Each account's state carries its own island journey too. Notes (notebooks) and GetFlashed (top-level decks)
+ * Visitors who aren't signed in see a made-up example on Candy Isle (numbers and island journey, built in example.mjs; nothing
+ * of the admin's) from /api/preview, and the page asks /api/auth-options whether to offer Google. Each account's state carries its own island journey too. Notes (notebooks) and GetFlashed (top-level decks)
  * keep their own lists in step with the admin's subjects through /internal/reconcile; GetFlashed does the same for exams
  * through /internal/exams/flashcards.
  *
@@ -44,7 +43,8 @@ import { GoogleError, newPkce, startUrl, exchangeCode, verifyIdToken, signFlow, 
 import { SESSION_DAYS, startSession, sessionUser, signedInRecently, replaceToken, endSession, endAllSessions } from './login-sessions.mjs'
 import { createLockout, createRateLimit, lockoutMessage, addressKey } from './limits.mjs'
 import { notifySignup } from './notify.mjs'
-import { dayKey, previewSummary } from './stats.mjs'
+import { dayKey } from './stats.mjs'
+import { examplePreview } from './example.mjs'
 import { islandTable, journeyOf } from './journey.mjs'
 import { createStore } from './store.mjs'
 import {
@@ -448,25 +448,19 @@ async function change(req, res, userId, fn) {
   send(res, 200, stateFor(userId))
 }
 
-// The last preview made, with the admin's rev, the day and the admin switch it was made for. The preview leaves out the timer,
-// so it changes only when the admin's state is saved (which adds one to rev), the day turns over or the switch is changed.
-// Until then it is exact, and a crowd of visitors costs a lookup instead of a pass over every session.
+// The last example made, with the day it was made for. The example is worked out from the day alone (example.mjs), so it is
+// the same until the day turns over, and a crowd of visitors costs a lookup instead of a pass over a made-up year of sessions.
 let previewCache = null
 
 /**
- * The preview for visitors who aren't signed in: the admin's numbers and island journey, with nothing private in them (see
- * stats.mjs; the journey's subject hours are sizes only, and when he last looked at it is left out).
+ * What visitors who aren't signed in are shown: a made-up example on Candy Isle (example.mjs), the same shapes as a real
+ * account's numbers and island journey. Nothing of the admin's, or anyone's, is in it, and no account is read.
  */
 function preview(req, res) {
   if (req.method !== 'GET') return send(res, 405, { error: 'Method not allowed.' }, { Allow: 'GET' })
   const now = Date.now()
-  const s = store.get(adminId)
   const day = dayKey(now, config.timeZone)
-  const counts = adminCountsManual()
-  if (previewCache?.rev !== s.rev || previewCache?.day !== day || previewCache?.counts !== counts) {
-    const { seenAt, ...journey } = journeyOf(s, { countsManual: counts, now, timeZone: config.timeZone })
-    previewCache = { rev: s.rev, day, counts, preview: previewSummary(s, now, config.timeZone), journey }
-  }
+  if (previewCache?.day !== day) previewCache = { day, ...examplePreview(now, config.timeZone) }
   send(res, 200, { preview: previewCache.preview, journey: previewCache.journey, generatedAt: now })
 }
 

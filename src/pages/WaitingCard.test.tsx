@@ -77,7 +77,7 @@ test('a waiting account sees the front page with the waiting card, the exact cop
   routes['GET /me'] = ok({ user: user('pending') })
   await mountApp()
   expect(host.querySelector('h1')?.textContent).toBe('Tidal')
-  expect(text()).toContain('Live preview · read only')
+  expect(text()).toContain('Example · read only')
   expect(host.querySelector('.signin-card')).toBeNull()
   const card = host.querySelector('.status-card')!
   expect(card.querySelector('h3')?.textContent).toBe('Waiting for approval')

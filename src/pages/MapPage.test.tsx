@@ -308,6 +308,6 @@ test('signed out with no preview yet, it says it is loading, and when the previe
   fetchMock.mockImplementation(async (url: string, init: RequestInit) => (url === '/api/preview' ? reply(503, { error: 'Down.' }) : real(url, init)))
   await open('/map')
   expect(spots()).toHaveLength(0)
-  expect(q('.preview-note')?.textContent).toBe('The live preview is not available right now.')
+  expect(q('.preview-note')?.textContent).toBe('The example is not available right now.')
   fetchMock.mockImplementation(real)
 })

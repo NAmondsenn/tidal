@@ -660,13 +660,6 @@ button {
   color: var(--text-muted);
 }
 
-.live-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--good);
-}
-
 .front-title h1 {
   margin: 4px 0 0;
   font-size: 32px;

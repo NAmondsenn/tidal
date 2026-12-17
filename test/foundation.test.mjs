@@ -1,5 +1,6 @@
 import { test, afterEach } from 'node:test'
 import assert from 'node:assert/strict'
+import crypto from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -7,6 +8,8 @@ import { fileURLToPath } from 'node:url'
 import { DatabaseSync } from 'node:sqlite'
 import { loadConfig, canSignIn, APP_NAMES } from '../server/config.mjs'
 import { openDatabase, getSetting, setSetting } from '../server/db.mjs'
+import { createUser } from '../server/accounts.mjs'
+import { createCode, takeCode, issueGrant, checkGrant, revokeGrants } from '../server/connect.mjs'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 
@@ -316,5 +319,230 @@ test('deleting an account takes its codes but keeps its grants', () => {
   db.prepare("DELETE FROM users WHERE id = 'u1'").run()
   assert.equal(db.prepare('SELECT COUNT(*) AS n FROM connect_codes').get().n, 0)
   assert.equal(db.prepare('SELECT COUNT(*) AS n FROM grants').get().n, 1)
+  db.close()
+})
+
+/* ---------- A version-2 file made before Blank was added ---------- */
+
+// Migration 2 was edited in place to name Blank, so a version-2 file made before that (the accounts preview's) still has two apps in
+// the CHECKs of connect_codes and grants, and is never migrated again. Only those two tables differ (239cb30 has them), so such a
+// file is today's schema with these two made again from the old text. An index and a trigger that someone added to them (the last
+// two lines) stand for anything else attached to the tables.
+const OLD_APP_TABLES = `
+  DROP TABLE connect_codes;
+  DROP TABLE grants;
+  CREATE TABLE connect_codes (
+    code_hash TEXT PRIMARY KEY,
+    app TEXT NOT NULL CHECK (app IN ('notes','flashcards')),
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    challenge TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    expires_at INTEGER NOT NULL
+  );
+  CREATE TABLE grants (
+    grant_hash TEXT PRIMARY KEY,
+    app TEXT NOT NULL CHECK (app IN ('notes','flashcards')),
+    user_id TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    last_used_at INTEGER NOT NULL,
+    revoked_at INTEGER,
+    revoked_reason TEXT CHECK (revoked_reason IN ('revoked','declined','deleted'))
+  );
+  CREATE INDEX grants_by_account ON grants (user_id, app);
+  CREATE INDEX grants_by_app ON grants (app, revoked_at);
+  CREATE TRIGGER codes_taken AFTER DELETE ON connect_codes BEGIN SELECT 1; END;
+`
+const T = 1_800_000_000_000
+const sqlOf = (db, name) => db.prepare('SELECT sql FROM sqlite_master WHERE name = ?').get(name).sql
+const hasBlank = (db, name) => sqlOf(db, name).includes("'blank'")
+
+/** Reads a file without changing it: `work` is given the connection. */
+function reading(file, work) {
+  const db = new DatabaseSync(file, { readOnly: true })
+  try { return work(db) } finally { db.close() }
+}
+/** A file's version and every object in its schema. */
+const schemaOf = (file) => reading(file, (db) => ({
+  version: db.prepare('PRAGMA user_version').get().user_version,
+  schema: db.prepare('SELECT type, name, tbl_name, sql FROM sqlite_master ORDER BY type, name').all().map((row) => ({ ...row })),
+}))
+/** The schema, and every row of the two tables the repair rebuilds. */
+const snapshot = (file) => ({
+  ...schemaOf(file),
+  ...reading(file, (db) => ({
+    grants: db.prepare('SELECT * FROM grants ORDER BY grant_hash').all().map((row) => ({ ...row })),
+    codes: db.prepare('SELECT * FROM connect_codes ORDER BY code_hash').all().map((row) => ({ ...row })),
+  })),
+})
+
+/**
+ * A version-2 file the way 239cb30 made it, with Sam's Notes and GetFlashed grants and a Notes code for him, and Lee's Notes grant,
+ * ended. Made with the real connect.mjs on a connection that never went through openDatabase, so nothing has repaired it.
+ */
+function oldVersion2File() {
+  const file = tempFile()
+  openDatabase(file).close()
+  const old = new DatabaseSync(file)
+  old.exec('PRAGMA foreign_keys = ON')
+  old.exec(OLD_APP_TABLES)
+  const sam = createUser(old, { username: 'sam', status: 'approved', now: T })
+  const lee = createUser(old, { username: 'lee', status: 'approved', now: T })
+  const verifier = crypto.randomBytes(32).toString('base64url')
+  const challenge = crypto.createHash('sha256').update(verifier).digest('base64url')
+  const notesGrant = issueGrant(old, { app: 'notes', userId: sam.id, now: T })
+  const flashGrant = issueGrant(old, { app: 'flashcards', userId: sam.id, now: T })
+  const notesCode = createCode(old, { app: 'notes', userId: sam.id, challenge, now: T })
+  const leeGrant = issueGrant(old, { app: 'notes', userId: lee.id, now: T })
+  revokeGrants(old, lee.id, 'revoked', T + 5)
+  old.close()
+  return { file, sam, lee, verifier, challenge, notesGrant, flashGrant, notesCode, leeGrant }
+}
+
+test('a version-2 file made before Blank was added is repaired when it is opened: its grants and codes stay, and Blank can sign in', (t) => {
+  const { file, sam, lee, verifier, challenge, notesGrant, flashGrant, notesCode, leeGrant } = oldVersion2File()
+  // As it was made: the CHECKs name two apps, so Blank could not even make a code or a grant.
+  const old = new DatabaseSync(file)
+  assert.ok(!hasBlank(old, 'grants') && !hasBlank(old, 'connect_codes'))
+  assert.throws(() => createCode(old, { app: 'blank', userId: sam.id, challenge, now: T }), /CHECK constraint failed/)
+  assert.throws(() => issueGrant(old, { app: 'blank', userId: sam.id, now: T }), /CHECK constraint failed/)
+  old.close()
+  const before = snapshot(file)
+  assert.equal(before.grants.length, 3); assert.equal(before.codes.length, 1)
+
+  const log = t.mock.method(console, 'log', () => {})
+  const warn = t.mock.method(console, 'warn', () => {})
+  const db = openDatabase(file)
+  // One plain line says what was done, and nothing else is said.
+  assert.equal(log.mock.callCount(), 1); assert.equal(warn.mock.callCount(), 0)
+  assert.match(log.mock.calls[0].arguments.join(' '), /Blank/)
+  assert.equal(db.prepare('PRAGMA user_version').get().user_version, 2, 'still version 2')
+
+  // The two tables, and the index, are now exactly what migration 2 makes today.
+  const fresh = openDatabase(tempFile())
+  for (const name of ['connect_codes', 'grants', 'grants_by_account']) assert.equal(sqlOf(db, name), sqlOf(fresh, name), name)
+  fresh.close()
+  assert.deepEqual(db.prepare('PRAGMA index_info(grants_by_account)').all().map((c) => c.name), ['user_id', 'app'])
+
+  // Every grant and code is as it was: the ended grant still ended for its reason, the code still good. So is anything else attached.
+  const after = snapshot(file)
+  assert.deepEqual(after.grants, before.grants); assert.deepEqual(after.codes, before.codes)
+  for (const name of ['grants_by_app', 'codes_taken']) {
+    const was = before.schema.find((row) => row.name === name)
+    assert.ok(was, name); assert.deepEqual(after.schema.find((row) => row.name === name), was, name)
+  }
+  assert.equal(checkGrant(db, { app: 'notes', grant: notesGrant, now: T + 10 }).user.id, sam.id)
+  assert.equal(checkGrant(db, { app: 'flashcards', grant: flashGrant, now: T + 10 }).user.id, sam.id)
+  assert.equal(checkGrant(db, { app: 'flashcards', grant: notesGrant, now: T + 10 }).status, 401, 'a Notes grant is still no good to GetFlashed')
+  assert.deepEqual(checkGrant(db, { app: 'notes', grant: leeGrant, now: T + 10 }), { status: 403, body: { error: 'grant_ended', reason: 'revoked' } })
+  assert.equal(takeCode(db, { app: 'notes', code: notesCode, codeVerifier: verifier, now: T + 10 }), sam.id)
+
+  // Blank can sign in now (a code, its swap, a grant), and the tables still refuse an app that is none of the three.
+  const blankCode = createCode(db, { app: 'blank', userId: sam.id, challenge, now: T + 20 })
+  assert.equal(takeCode(db, { app: 'blank', code: blankCode, codeVerifier: verifier, now: T + 21 }), sam.id)
+  const blankGrant = issueGrant(db, { app: 'blank', userId: lee.id, now: T + 20 })
+  assert.equal(checkGrant(db, { app: 'blank', grant: blankGrant, now: T + 21 }).user.id, lee.id)
+  assert.equal(checkGrant(db, { app: 'notes', grant: blankGrant, now: T + 21 }).status, 401, "Blank's grant is no good to Notes")
+  assert.throws(() => issueGrant(db, { app: 'mail', userId: sam.id, now: T }), /CHECK constraint failed/)
+  assert.throws(() => createCode(db, { app: 'mail', userId: sam.id, challenge, now: T }), /CHECK constraint failed/)
+
+  // As before, a person's codes go with the person and their grants stay.
+  createCode(db, { app: 'notes', userId: sam.id, challenge, now: T + 30 })
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM connect_codes WHERE user_id = ?').get(sam.id).n, 1)
+  db.prepare('DELETE FROM users WHERE id = ?').run(sam.id)
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM connect_codes WHERE user_id = ?').get(sam.id).n, 0)
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM grants WHERE user_id = ?').get(sam.id).n, 2)
+  db.close()
+})
+
+test('a server started on such a file repairs it, says so once, keeps the Notes sign-in and lets Blank sign in', async () => {
+  const { startServer, NOTES_KEY } = await import('./helpers.mjs')
+  const t = await startServer()
+  try {
+    const sam = await t.approved('sam')
+    const notes = await t.signInApp(sam.cookie, 'notes')
+    await t.halt()
+    // Stopped, the file goes back to what the accounts branch made: the same grant, in a table that names two apps.
+    const old = new DatabaseSync(path.join(t.dir, 'tidal.db'))
+    old.exec('CREATE TEMP TABLE kept AS SELECT * FROM grants')
+    old.exec(OLD_APP_TABLES)
+    old.exec('INSERT INTO grants SELECT * FROM kept')
+    old.close()
+    await t.restart()
+    assert.equal(t.logs().match(/Rebuilt connect_codes and grants/g)?.length, 1, t.logs())
+    assert.equal((await t.internalCall('GET', '/account', { key: NOTES_KEY, grant: notes.grant })).status, 200, "Notes' grant still works")
+    const blank = await t.signInApp(sam.cookie, 'blank')
+    assert.equal(blank.account.username, 'sam')
+    await t.restart()
+    assert.ok(!t.logs().includes('Rebuilt'), 'the next start has nothing to say')
+  } finally {
+    await t.stop()
+  }
+})
+
+test('opening a repaired file again changes nothing and says nothing', (t) => {
+  const { file } = oldVersion2File()
+  t.mock.method(console, 'log', () => {})
+  openDatabase(file).close()
+  const repaired = snapshot(file)
+  assert.ok(repaired.schema.every((row) => !['grants', 'connect_codes'].includes(row.name) || row.sql.includes("'blank'")), 'the first open repaired it')
+
+  const log = t.mock.method(console, 'log', () => {})
+  const warn = t.mock.method(console, 'warn', () => {})
+  openDatabase(file).close()
+  openDatabase(file).close()
+  assert.deepEqual(snapshot(file), repaired)
+  assert.equal(log.mock.callCount(), 0); assert.equal(warn.mock.callCount(), 0)
+})
+
+test('a new database, and a version-1 one, still get their tables from migration 2, with nothing to repair', (t) => {
+  const log = t.mock.method(console, 'log', () => {})
+  const warn = t.mock.method(console, 'warn', () => {})
+  const fresh = openDatabase(tempFile())
+  assert.ok(hasBlank(fresh, 'grants') && hasBlank(fresh, 'connect_codes'))
+  fresh.close()
+
+  // A version-1 file is a version-2 one without the three tables migration 2 adds (which is what accounts-down.mjs leaves).
+  const file = tempFile()
+  const first = openDatabase(file)
+  createUser(first, { username: 'sam', status: 'approved', now: T })
+  first.exec('DROP TABLE grants; DROP TABLE connect_codes; DROP TABLE deleted_accounts; PRAGMA user_version = 1')
+  first.close()
+  const again = openDatabase(file)
+  assert.equal(again.prepare('PRAGMA user_version').get().user_version, 2)
+  assert.ok(hasBlank(again, 'grants') && hasBlank(again, 'connect_codes'))
+  assert.deepEqual(again.prepare('SELECT username FROM users').all().map((row) => row.username), ['sam'], 'what it held is kept')
+  assert.equal(again.prepare("SELECT COUNT(*) AS n FROM sqlite_master WHERE name IN ('grants_by_account', 'deleted_accounts')").get().n, 2)
+  again.close()
+  assert.equal(log.mock.callCount(), 0); assert.equal(warn.mock.callCount(), 0)
+})
+
+test('a repair that cannot be done is one line in the log and never stops the start', (t) => {
+  const file = tempFile()
+  // A version 2 that is nothing like one: there is no way to copy what this grants table holds.
+  const odd = new DatabaseSync(file)
+  odd.exec('CREATE TABLE grants (x); PRAGMA user_version = 2')
+  odd.close()
+  const before = schemaOf(file)
+  const log = t.mock.method(console, 'log', () => {})
+  const warn = t.mock.method(console, 'warn', () => {})
+  const db = openDatabase(file)
+  assert.equal(log.mock.callCount(), 0); assert.equal(warn.mock.callCount(), 1)
+  const line = warn.mock.calls[0].arguments.join(' ')
+  assert.ok(/Blank/.test(line) && /grants/.test(line) && !line.includes('\n'), line)
+  db.close()
+  assert.deepEqual(schemaOf(file), before, 'the file is as it was: all of the repair or none of it')
+})
+
+test('no table refers to connect_codes or grants, so rebuilding them takes no foreign-key care', () => {
+  // If a later migration adds a table that does, the repair has to follow SQLite's order for it (foreign keys off outside the
+  // transaction, foreign_key_check before the commit): this test is where that is noticed.
+  const db = openDatabase(tempFile())
+  const tables = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all().map((row) => row.name)
+  for (const table of tables) {
+    const parents = db.prepare(`PRAGMA foreign_key_list(${table})`).all().map((row) => row.table)
+    assert.ok(!parents.includes('grants') && !parents.includes('connect_codes'), `${table} refers to ${parents.join(', ')}`)
+  }
+  assert.deepEqual(db.prepare('PRAGMA foreign_key_list(connect_codes)').all().map((row) => [row.table, row.on_delete]), [['users', 'CASCADE']])
+  assert.deepEqual(db.prepare('PRAGMA foreign_key_list(grants)').all(), [])
   db.close()
 })

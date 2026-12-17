@@ -219,4 +219,9 @@ describe('every upgrade shows', () => {
     keepsTheRules(d)
     everyUpgradeShows(d)
   })
+  it('Shadow Isle has a step for each of its 35 upgrades, and each draws something new', () => {
+    const d = DESIGNS.find((x) => x.id === 'shadow')!
+    keepsTheRules(d)
+    everyUpgradeShows(d)
+  })
 })

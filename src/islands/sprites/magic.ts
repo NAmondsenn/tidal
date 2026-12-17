@@ -408,3 +408,73 @@ sprite('moonbloom', (c, x, y) => {
     c.circ(fx, fy, 0.9, '#ffe98a')
   }
 })
+
+// ----- Shadow Isle's new pieces -----
+
+/** A pumpkin sitting at (x, y), `r` its half-width; with a face it is a jack-o'-lantern lit from inside. */
+function pumpkin(c: Canvas, x: number, y: number, r = 5, face = true): void {
+  c.shadow(x + 2, y + 1, r + 1.5, r * 0.45)
+  const cy = y - r * 0.8
+  if (face) c.glow(x, cy, r * 1.5, '#ffb347', 0.13)
+  c.ell(x - r * 0.48, cy, r * 0.6, r * 0.8, '#d9682a')
+  c.ell(x + r * 0.48, cy, r * 0.6, r * 0.8, '#b8521f')
+  c.ell(x, cy, r * 0.55, r * 0.86, '#f07f33')
+  c.rect(x - 0.7, cy - r * 0.86 - 2, 1.4, 2.4, '#3d5a2a')
+  if (!face) return
+  for (const k of [-1, 1]) c.poly([[x + k * r * 0.42, cy - r * 0.05], [x + k * r * 0.12, cy - r * 0.05], [x + k * r * 0.27, cy - r * 0.38]], '#ffd36b')
+  c.poly(
+    [[x - r * 0.45, cy + r * 0.2], [x + r * 0.45, cy + r * 0.2], [x + r * 0.3, cy + r * 0.48], [x + r * 0.1, cy + r * 0.34], [x - r * 0.1, cy + r * 0.5], [x - r * 0.3, cy + r * 0.34]],
+    '#ffd36b',
+  )
+}
+// A single jack-o'-lantern, its carved face lit.
+sprite('pumpkin', (c, x, y) => pumpkin(c, x, y, 5.4))
+// A pumpkin patch: two jack-o'-lanterns and a small plain pumpkin on a curling vine.
+sprite('pumpkins', (c, x, y) => {
+  c.path(`M${f1(x - 9)} ${f1(y + 1)} Q${f1(x - 4)} ${f1(y - 4)} ${f1(x)} ${f1(y - 1)} T${f1(x + 9)} ${f1(y - 1)}`, { stroke: '#3d5a2a', sw: 1 })
+  for (const [dx, dy] of [[-8, 0], [8, -1.5]] as const) c.leaf(x + dx, y + dy, dx < 0 ? 200 : 330, 4, 1.5, '#4a6e33', 0.05)
+  pumpkin(c, x + 1, y - 2.4, 3, false)
+  pumpkin(c, x - 4.5, y + 0.4, 4.4)
+  pumpkin(c, x + 4.5, y + 1.2, 3.8)
+})
+
+// A broken fence: three crooked dark posts, one rail still nailed on and one hanging loose.
+sprite('brokenfence', (c, x, y) => {
+  c.shadow(x + 2, y + 1, 11, 2)
+  c.line(x - 7.5, y - 6.5, x + 0.5, y - 5.6, '#7a7090', 1.6)
+  c.line(x + 0.5, y - 3, x + 6.5, y - 0.4, '#7a7090', 1.6)
+  for (const [dx, h, lean] of [[-8, 10, -0.8], [0, 7, 0.6], [7.5, 11, 1.2]] as const) {
+    const bx = x + dx
+    c.poly([[bx - 1.2, y + 0.5], [bx - 1.2 + lean, y - h], [bx + 0.2 + lean, y - h - 1.4], [bx + 1.2 + lean, y - h + 0.4], [bx + 1.2, y + 0.5]], '#6a6080')
+    c.line(bx + 0.6, y + 0.5, bx + 0.6 + lean, y - h, '#4a4060', 0.8)
+  }
+  c.line(x - 7.5, y - 3.2, x + 0.5, y - 2.6, '#7a7090', 1.6)
+  c.circ(x - 7.6, y - 6.5, 0.4, '#8f8a9c')
+})
+
+// A raven hunched on an old post, one green eye catching the light.
+sprite('raven', (c, x, y) => {
+  c.shadow(x + 2, y + 1, 4, 1.4)
+  c.rect(x - 1.7, y - 8, 3.4, 8, '#5a5070')
+  c.rect(x + 0.5, y - 8, 1.2, 8, '#4a4060')
+  c.ell(x, y - 8, 1.7, 0.7, '#7a7090')
+  c.poly([[x + 2, y - 10.5], [x + 6.5, y - 6.6], [x + 5, y - 6], [x + 1, y - 9]], '#14111c')
+  c.ell(x + 0.4, y - 11.6, 3.2, 3.6, '#1c182b')
+  c.path(`M${f1(x - 1.4)} ${f1(y - 13)} Q${f1(x + 2)} ${f1(y - 13.6)} ${f1(x + 3)} ${f1(y - 9.6)}`, { stroke: '#3b3352', sw: 0.8 })
+  c.circ(x - 1.4, y - 15.4, 2.2, '#1c182b')
+  c.poly([[x - 3.2, y - 15.9], [x - 6.2, y - 15.2], [x - 3.2, y - 14.4]], '#3b3352')
+  c.circ(x - 2, y - 15.9, 0.55, '#8dffb8')
+})
+
+// A row of old tombstones, leaning every which way.
+sprite('tombs', (c, x, y) => {
+  c.shadow(x + 3, y + 1, 11, 2.2)
+  for (const [dx, dy, h, lean] of [[-6.5, -0.6, 6, -1.4], [0, -1, 8, 0.6], [6.5, -0.4, 5.5, 1.6]] as const) {
+    const bx = x + dx
+    const by = y + dy
+    c.ell(bx, by + 0.8, 3.8, 1.4, '#2a2433')
+    c.path(`M${f1(bx - 2.8)} ${f1(by)} L${f1(bx - 2.8 + lean)} ${f1(by - h)} A2.8 2.8 0 0 1 ${f1(bx + 2.8 + lean)} ${f1(by - h)} L${f1(bx + 2.8)} ${f1(by)} Z`, '#8f8a9c')
+    c.path(`M${f1(bx + 1)} ${f1(by)} L${f1(bx + 1 + lean)} ${f1(by - h - 2.4)} A2.8 2.8 0 0 1 ${f1(bx + 2.8 + lean)} ${f1(by - h)} L${f1(bx + 2.8)} ${f1(by)} Z`, '#6e6a7c')
+    c.line(bx - 1.4 + lean * 0.6, by - h * 0.6, bx + 0.6 + lean * 0.6, by - h * 0.6, '#5a566a', 0.6)
+  }
+})

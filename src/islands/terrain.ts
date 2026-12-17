@@ -231,13 +231,13 @@ export function drawTile(c: Canvas, ox: number, oy: number, i: number, j: number
 /** How far an island of n by n tiles is built at `progress` (left out: whole): the square's first tile and side, and how far the heights have risen, 0 to 1. */
 export function builtAt(n: number, progress?: number): { start: number; size: number; rise: number } {
   if (progress === undefined) return { start: 0, size: n, rise: 1 }
-  const size = Math.max(3, Math.min(n, pyRound(3 + (n - 3) * Math.min(1, progress / 0.3))))
-  return { start: Math.floor((n - size) / 2), size, rise: clamp01((progress - 0.15) / 0.35) }
+  const size = Math.max(3, Math.min(n, pyRound(3 + (n - 3) * Math.min(1, progress / 0.2))))
+  return { start: Math.floor((n - size) / 2), size, rise: clamp01((progress - 0.1) / 0.3) }
 }
 
 /**
  * Draws an island centred on (cx, cy). With `progress` it is built up as it goes: a 3x3 floe growing to the whole footprint by
- * 30%, the heights rising from 15% to 50%, the objects appearing from 25% to 100% (in their listed order), and the sea and sky
+ * 20%, the heights rising from 10% to 40%, the objects appearing from 25% to 100% (in their listed order), and the sea and sky
  * extras and the feature layers from 60%. `locked` draws it in greys with the sea ring left off.
  */
 export function drawIsland(c: Canvas, design: IslandDesign, cx: number, cy: number, opts: DrawOpts = {}): Placed {

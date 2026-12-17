@@ -191,22 +191,22 @@ describe('drawIsland', () => {
     expect(tiles(draw())).toBe(24)
     expect(tiles(draw({ progress: 1 }))).toBe(24)
   })
-  it('starts as a 3x3 floe and is whole by 30%', () => {
+  it('starts as a 3x3 floe and is whole by 20%', () => {
     expect(tiles(draw({ progress: 0 }))).toBe(9)
-    expect(tiles(draw({ progress: 0.3 }))).toBe(24)
+    expect(tiles(draw({ progress: 0.2 }))).toBe(24)
     expect(tiles(draw({ progress: 0.9 }))).toBe(24)
-    // in between the floe grows: 3 + 2 * (0.15 / 0.3) = 4 across, 4x4 minus the empty corner is outside it (start 0 or 1)
-    const mid = tiles(draw({ progress: 0.15 }))
+    // in between the floe grows: 3 + 2 * (0.1 / 0.2) = 4 across, 4x4 minus the empty corner is outside it (start 0 or 1)
+    const mid = tiles(draw({ progress: 0.1 }))
     expect(mid).toBeGreaterThan(9)
     expect(mid).toBeLessThan(24)
   })
-  it('lets the heights rise from 15% to 50%', () => {
-    // the cliff faces are taller the more it has risen: the markup grows with progress, then stops at 50%
+  it('lets the heights rise from 10% to 40%', () => {
+    // the cliff faces are taller the more it has risen: the markup grows with progress, then stops at 40%
     const len = (p: number) => draw({ progress: p }).length
-    expect(len(0.15)).toBeLessThan(len(0.5))
-    expect(draw({ progress: 0.5 }).includes('fill="#9b6a3f"')).toBe(true)
-    const a = draw({ progress: 0.5, locked: false })
-    const b = draw({ progress: 0.5 })
+    expect(len(0.1)).toBeLessThan(len(0.4))
+    expect(draw({ progress: 0.4 }).includes('fill="#9b6a3f"')).toBe(true)
+    const a = draw({ progress: 0.4, locked: false })
+    const b = draw({ progress: 0.4 })
     expect(a === b).toBe(true)
   })
   it('adds objects from 25% to 100%', () => {

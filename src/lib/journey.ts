@@ -31,7 +31,7 @@ export interface Island {
 export const ISLANDS: readonly Island[] = table.islands
 
 // The Grand Isle never finishes; its drawing fills over its first this-many upgrades and then stays full (as on the server).
-const GRAND_FILL = 40
+export const GRAND_FILL = 40
 
 export interface Placement {
   island: number

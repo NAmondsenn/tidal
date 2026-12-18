@@ -393,7 +393,10 @@ function examFromApp(s, item) {
  * body.deleted: exams it has deleted itself: { id, at }
  *
  * Per exam the newest updatedAt wins; a tie keeps Tidal's copy and says nothing, so once
- * both sides hold the same updatedAt, further rounds change nothing. Deleted exams stay
+ * both sides hold the same updatedAt, further rounds change nothing. The one exception is a
+ * tie whose item carries a doneAt that differs from Tidal's: an app that took Tidal's stamp
+ * without the tick (one from before coursework could be done) gets Tidal's copy back as an
+ * update, which it takes at the equal stamp, and the next round is quiet. Deleted exams stay
  * as tombstones (for 90 days) so a sync can't bring them back. An exam that is newer than
  * the app's deletion of it is kept and sent back as a create.
  *
@@ -437,6 +440,9 @@ export function reconcileExams(s, body, now) {
     } else if (incoming.updatedAt > entry.updatedAt) {
       Object.assign(entry, fields)
     } else if (incoming.updatedAt < entry.updatedAt) {
+      actions.update.push(examForApp(s, entry))
+    } else if ('doneAt' in item && (incoming.doneAt ?? null) !== (entry.doneAt ?? null)) {
+      // Same stamp, different tick: the app missed it, so Tidal's copy settles it.
       actions.update.push(examForApp(s, entry))
     }
   }

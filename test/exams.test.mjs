@@ -517,3 +517,24 @@ test('entries the store holds without doneAt read as not done, in the state and 
   assert.equal(findExam(await t.api('PATCH', `/exams/${work.id}`, { name: 'Edited' }), work.id).doneAt, null)
   assert.equal(typeof findExam(await t.api('PATCH', `/exams/${work.id}`, { done: true }), work.id).doneAt, 'number')
 })
+
+test('a tie whose doneAt differs sends Tidal\'s copy back, and a tie that agrees says nothing', async () => {
+  const work = await addWork({ name: 'Tied' })
+  const done = findExam(await t.api('PATCH', `/exams/${work.id}`, { done: true }), work.id)
+  const tied = (over) => item({ id: work.id, kind: 'coursework', name: 'Tied', at: work.at, location: '', durationMin: null, notes: '', updatedAt: done.updatedAt, ...over })
+  // An app that took the stamp without the tick (an older GetFlashed): Tidal's tick goes back to it.
+  let actions = await t.exams([tied({ doneAt: null })])
+  assert.equal(actions.update.length, 1)
+  assert.equal(actions.update[0].doneAt, done.doneAt)
+  assert.equal(actions.update[0].updatedAt, done.updatedAt)
+  assert.deepEqual([actions.create, actions.remove], [[], []])
+  assert.equal(liveExams(t.readState()).find((e) => e.id === work.id).doneAt, done.doneAt, 'Tidal keeps its tick')
+  // The same tick, or no doneAt key at all, is a quiet tie.
+  assert.deepEqual(await t.exams([tied({ doneAt: done.doneAt })]), { create: [], update: [], remove: [] })
+  assert.deepEqual(await t.exams([tied({})]), { create: [], update: [], remove: [] })
+  // The other way round: an untick here and a tick there at the same stamp sends the null back.
+  const undone = findExam(await t.api('PATCH', `/exams/${work.id}`, { done: false }), work.id)
+  actions = await t.exams([tied({ doneAt: done.doneAt, updatedAt: undone.updatedAt })])
+  assert.equal(actions.update.length, 1)
+  assert.equal(actions.update[0].doneAt, null)
+})

@@ -374,7 +374,8 @@ test('activity in Tidal or in Notes moves the checked point and saves it, and No
   const reply = await t.internal('/timer', { app: 'notes', action: 'activity' })
   assert.equal(reply.status, 200)
   assert.ok(Math.abs(t.readState().timer.checkedMs - 2 * HOUR) < 5000)
-  assert.deepEqual(Object.keys(reply.body), ['timer', 'goalSecs', 'prompt', 'subjects', 'sessions', 'url', 'flashcardsUrl'])
+  // blankUrl is the one addition, there because the test server has Blank set up (relay.test.mjs has it absent).
+  assert.deepEqual(Object.keys(reply.body), ['timer', 'goalSecs', 'prompt', 'subjects', 'sessions', 'url', 'flashcardsUrl', 'blankUrl'])
   assert.deepEqual(Object.keys(reply.body.timer), ['active', 'paused', 'idle', 'elapsedMs', 'source', 'detail', 'subject'])
   const stopped = await t.internal('/timer', { app: 'notes', action: 'stop' })
   assert.equal(t.readState().sessions[0].countedMax, t.readState().sessions[0].duration)

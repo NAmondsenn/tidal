@@ -12,6 +12,10 @@
  *   TIDAL_NOTES_KEY, TIDAL_FLASHCARDS_KEY, TIDAL_BLANK_KEY
  *                           each app's own key to Tidal (32+ characters; different from each other and from TIDAL_SYNC_KEY, optional);
  *                           an app can sign in through Tidal only with both its address and its key set
+ *   TIDAL_NOTES_INTERNAL_URL, TIDAL_FLASHCARDS_INTERNAL_URL
+ *                           where Tidal reaches Notes and GetFlashed on this server (such as http://127.0.0.1:8787), to pass Blank
+ *                           the notes and send its cards on (optional); each relay needs both its address and that app's key
+ *   TIDAL_RELAY_TIMEOUT_MS  how long Tidal waits for Notes or GetFlashed, in milliseconds (default: 8000; the tests make it short)
  *   TIDAL_PUBLIC_URL        Tidal's public address: "Open Tidal" links, Google's redirect and the sign-up push (optional)
  *   FLASHCARDS_PUBLIC_URL   the flashcards app's public address, so Notes can link a subject to its deck (optional)
  *   TIDAL_DIST              where the built page is (default: ../dist)
@@ -73,6 +77,8 @@ export function canSignIn(app) {
  * @property {string} bootstrapPassword  the admin's password for the first start; '' when not set
  * @property {string} syncKey            '' when the old sync contract is off
  * @property {{ notes: AppConfig, flashcards: AppConfig, blank: AppConfig }} apps  all always present; see canSignIn
+ * @property {{ notes: string, flashcards: string, timeoutMs: number }} relay
+ *   where Tidal calls Notes and GetFlashed for Blank ('' when not set), and how long it waits for them
  * @property {string} publicUrl          '' when not set
  * @property {string} flashcardsUrl      '' when not set
  * @property {string} distDir            absolute path of the folder that holds the built page (index.html)
@@ -142,6 +148,13 @@ export function loadConfig(env) {
   if (syncKey && apps.flashcards.key === syncKey) throw new Error('TIDAL_FLASHCARDS_KEY must be different from TIDAL_SYNC_KEY.')
   if (syncKey && apps.blank.key === syncKey) throw new Error('TIDAL_BLANK_KEY must be different from TIDAL_SYNC_KEY.')
 
+  // Where Tidal itself calls Notes and GetFlashed: the same rule as the public addresses, since a path is added to it.
+  const relay = {
+    notes: appUrl('TIDAL_NOTES_INTERNAL_URL'),
+    flashcards: appUrl('TIDAL_FLASHCARDS_INTERNAL_URL'),
+    timeoutMs: whole('TIDAL_RELAY_TIMEOUT_MS', 8000, 1, 600_000, 'a whole number of milliseconds from 1 to 600000'),
+  }
+
   const timeZone = text('TIDAL_TIME_ZONE') || 'Europe/London'
   if (!isTimeZone(timeZone)) {
     throw new Error(`TIDAL_TIME_ZONE is "${timeZone}", which is not a time zone. Use a name such as Europe/London.`)
@@ -178,6 +191,7 @@ export function loadConfig(env) {
     bootstrapPassword: text('TIDAL_PASSWORD'),
     syncKey,
     apps,
+    relay,
     publicUrl,
     flashcardsUrl: address('FLASHCARDS_PUBLIC_URL'),
     distDir: path.resolve(text('TIDAL_DIST') || path.join(ROOT, 'dist')),

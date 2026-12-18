@@ -19,7 +19,10 @@
  * carries its own island journey too. Notes (notebooks) and GetFlashed (top-level decks) keep their own lists in step with
  * each account's subjects through /internal/reconcile; GetFlashed does the same for exams through /internal/exams/flashcards.
  * Blank keeps no lists to match: it reads each account's subjects and exams from /internal/study/blank, and adds a subject
- * by name through /internal/subjects/blank (the others then get it at their next reconcile). All three run the account's
+ * by name through /internal/subjects/blank (the others then get it at their next reconcile). Blank never calls the other apps:
+ * Tidal passes it the account's notes from Notes (/internal/notes/list and /internal/notes/item, each with the subject its notebook
+ * goes with) and sends its cards to the subject's deck in GetFlashed (/internal/cards), calling each app on this server with
+ * that app's own key (relay.mjs). Notes is given Blank's address in its timer, for "Test me on this". All three run the account's
  * timer through /internal/timer (Blank starts it on a subject by Tidal's own id). Notes, GetFlashed and Blank send people to
  * /connect to sign in here: a signed cookie holds the request while the person signs in, and approving it sends the browser
  * back to the app with a one-time code (connect.mjs).
@@ -64,7 +67,9 @@ import { createStore } from './store.mjs'
 import {
   emptyState, normaliseState, addSubject, updateSubject, deleteSubject, reconcile, reconcileExams, createExam, updateExam, deleteExam,
   addManualSession, updateSession, deleteSession, clearSessions, timerAction, noteActivity, canIdlePause, pauseIfIdle, appTimerState, appTimerAction, blankStudy, blankSubject, updateSettings, publicState,
+  noteSubjects, cardsForDeck,
 } from './study.mjs'
+import { callApp, badAnswer } from './relay.mjs'
 
 // The apps that sign in through Tidal and hold grants, in the order they are listed everywhere: config.mjs's list, so there is one.
 const APPS = Object.keys(APP_NAMES)
@@ -1074,6 +1079,10 @@ async function internal(req, res, route) {
     wanted = 'blank'
   } else if (route === '/subjects/blank' && req.method === 'POST') {
     wanted = 'blank'
+  } else if ((route === '/notes/list' || route === '/notes/item') && req.method === 'GET') {
+    wanted = 'blank'
+  } else if (route === '/cards' && req.method === 'POST') {
+    wanted = 'blank'
   } else {
     return send(res, 404, { error: 'Not found.' })
   }
@@ -1138,6 +1147,31 @@ async function accountRoutes(req, res, route, userId, given, timerApps) {
     })
     return send(res, 200, { subject: { id: subject.id, name: subject.name, color: subject.color } })
   }
+  // Blank's notes from Notes and its cards for GetFlashed, which Tidal passes on (relay.mjs): only Blank's own key and grant get
+  // here, as for its read. The account is the grant's; nothing Blank sent but the note's id and the cards goes on to the app.
+  if (route === '/notes/list' && req.method === 'GET') {
+    const answer = await callApp(config, 'notes', { path: '/notes', account: userId })
+    if (!Array.isArray(answer?.notes)) badAnswer('notes')
+    // The links are read once the answer is in, so they are as they are now.
+    const subjectOf = noteSubjects(store.get(userId))
+    const notes = answer.notes.filter(isRecord).map((note) => ({ ...note, subjectId: subjectOf.get(note.notebookId) ?? null }))
+    return send(res, 200, { notes })
+  }
+  if (route === '/notes/item' && req.method === 'GET') {
+    const id = new URL(req.url, 'http://tidal').searchParams.get('id')
+    if (!id || id.length > 200) fail(400, 'Name a note.')
+    const answer = await callApp(config, 'notes', { path: `/notes/${encodeURIComponent(id)}`, account: userId })
+    if (!isRecord(answer?.note)) badAnswer('notes')
+    const subjectId = noteSubjects(store.get(userId)).get(answer.note.notebookId) ?? null
+    return send(res, 200, { note: { ...answer.note, subjectId } })
+  }
+  if (route === '/cards' && req.method === 'POST') {
+    // Checked, and the deck found, before GetFlashed is called: a subject with no deck is 409 no_deck and nothing is sent.
+    const { deckId, cards } = cardsForDeck(store.get(userId), given)
+    const answer = await callApp(config, 'flashcards', { method: 'POST', path: '/cards', account: userId, body: { deckId, cards } })
+    if (!Number.isInteger(answer?.added)) badAnswer('flashcards')
+    return send(res, 200, { added: answer.added })
+  }
   const match = route.match(/^\/reconcile\/(notes|flashcards)$/)
   if (match && req.method === 'POST') {
     const body = given ?? (await readJson(req, 2_000_000)) ?? {}
@@ -1157,6 +1191,8 @@ async function accountRoutes(req, res, route, userId, given, timerApps) {
   }
   send(res, 404, { error: 'Not found.' })
 }
+
+const isRecord = (value) => value !== null && typeof value === 'object' && !Array.isArray(value)
 
 /* ---------- The app itself ---------- */
 

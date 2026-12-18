@@ -1269,8 +1269,8 @@ test('normaliseState gives a timer saved before the checks nothing checked, and 
 test('study.mjs exports the functions the server works with, and nothing else', async () => {
   const names = Object.keys(await import('../server/study.mjs')).sort()
   assert.deepEqual(names, [
-    'addManualSession', 'addSubject', 'appTimerAction', 'appTimerState', 'blankStudy', 'blankSubject', 'canIdlePause', 'clearSessions', 'createExam', 'deleteExam', 'deleteSession',
-    'deleteSubject', 'emptyState', 'noteActivity', 'normaliseState', 'pauseIfIdle', 'publicState', 'reconcile', 'reconcileExams', 'timerAction', 'updateExam',
+    'addManualSession', 'addSubject', 'appTimerAction', 'appTimerState', 'blankStudy', 'blankSubject', 'canIdlePause', 'cardsForDeck', 'clearSessions', 'createExam', 'deleteExam', 'deleteSession',
+    'deleteSubject', 'emptyState', 'noteActivity', 'noteSubjects', 'normaliseState', 'pauseIfIdle', 'publicState', 'reconcile', 'reconcileExams', 'timerAction', 'updateExam',
     'updateSession', 'updateSettings', 'updateSubject',
   ].sort())
 })

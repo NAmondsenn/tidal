@@ -174,9 +174,9 @@ test("the example's figures: the streak, the week, the best streak, four subject
   const now = Date.UTC(2026, 11, 17, 12)   // Thursday 17 December 2026
   const { preview, journey } = examplePreview(now, 'Europe/London')
   assert.equal(preview.goalSecs, 7200)
-  assert.equal(preview.streakDays, 4); assert.equal(preview.weeksActive, 10)
+  assert.equal(preview.streakDays, 8); assert.equal(preview.weeksActive, 10)
   assert.equal(preview.week.goalDays, 4)   // Monday to Thursday, the streak
-  assert.ok(preview.todaySecs >= preview.goalSecs)
+  assert.equal(preview.todaySecs, 150 * 60)   // two and a half hours
   const f = journey.features
   assert.equal(f.bestStreak, 12); assert.equal(f.examsPassed, 2); assert.equal(f.weeksActive, 10)
   assert.equal(f.subjectHours.length, 4); assert.ok(f.subjectHours.every((h) => h > 0))
@@ -195,12 +195,12 @@ function midnightOf(key, timeZone) {
   while (dayKey(ms, timeZone) < key) ms += 15 * MIN
   return ms
 }
-test("today's made-up study has ended by now: in the small hours it is only as long as the day so far, from mid-morning all of it", () => {
+test("today's made-up study has ended by now: in the small hours it is only as long as the day so far, from half past two all of it", () => {
   for (const timeZone of ['Europe/London', 'Pacific/Kiritimati', 'America/Los_Angeles']) {
     for (let d = 0; d < 9; d++) {
       const day = dayKey(Date.UTC(2026, 9, 20 + d, 12), timeZone)
       const midnight = midnightOf(day, timeZone)
-      for (const mins of [0, 1, 30, 60, 90, 119, 8 * 60, 11 * 60 + 59]) {
+      for (const mins of [0, 1, 30, 60, 90, 149, 150, 8 * 60, 11 * 60 + 59]) {
         const at = midnight + mins * MIN
         const what = `${timeZone} ${new Date(at).toISOString()}`
         const { journey, preview, fixed } = examplePreview(at, timeZone)
@@ -208,12 +208,12 @@ test("today's made-up study has ended by now: in the small hours it is only as l
         assert.equal(journey.island, 4, what); assert.equal(journey.upgrades, 30, what)
         // Never more study today than the day has had so far.
         assert.ok(preview.todaySecs <= mins * 60, `${what}: ${preview.todaySecs}s today`)
-        if (mins < 120) {
-          // Under the goal's length, the session began at midnight and is still going: the rest of the day will be different.
+        if (mins < 150) {
+          // Under today's length, the session began at midnight and is still going: the rest of the day will be different.
           assert.equal(preview.todaySecs, mins * 60, what); assert.equal(fixed, false, what)
         } else {
-          // By mid-morning all of today's session is in, a goal day, and the example stays as it is until midnight.
-          assert.ok(preview.todaySecs >= preview.goalSecs, what); assert.equal(fixed, true, what)
+          // By half past two all of today's session is in, the eighth day of the streak, and the example stays as it is until midnight.
+          assert.equal(preview.todaySecs, 150 * 60, what); assert.equal(preview.streakDays, 8, what); assert.equal(fixed, true, what)
         }
       }
     }

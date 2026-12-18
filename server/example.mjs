@@ -5,8 +5,9 @@
  *
  * It is worked out from `now` alone, with no random numbers: the same day always gives the same example. The made-up account:
  * - a daily goal of two hours, and a journey that began ten weeks ago;
- * - this week and the streak: the last four days (today included) met the goal, the day before did not;
- * - a run of twelve days in a row at the goal seven weeks back, so the best streak is 12;
+ * - the streak: the last eight days (today included) met the goal, the day before did not;
+ * - today: two and a half hours;
+ * - goal days a little over the goal (2 to 16 minutes), and a run of twelve days in a row at the goal seven weeks back, so the best streak is 12;
  * - one goal day a week in the other weeks, and shorter study on most other days;
  * - four subjects (a size each for the lollipops), and two exams passed.
  * The shorter days are then adjusted, to the second, so the journey lands on exactly 30 of Candy Isle's 40 upgrades, with
@@ -32,6 +33,9 @@ const UPGRADES = 30
 const EXTRA_MINS = 20
 const WEEKS = 10
 const GOAL_MINS = 120
+// The streak (today included) and today's study.
+const STREAK_DAYS = 8
+const TODAY_MINS = 150
 // The twelve-day run: from the Monday this many weeks back, through the Friday of the week after.
 const RUN_WEEKS_BACK = 7
 const RUN_DAYS = 12
@@ -72,11 +76,11 @@ function exampleState(now, timeZone) {
     const back = Math.round((Date.parse(`${today}T00:00:00Z`) - Date.parse(`${day}T00:00:00Z`)) / DAY)
     const weekday = Math.round((Date.parse(`${day}T00:00:00Z`) - Date.parse(`${mondayOf(day)}T00:00:00Z`)) / DAY)
     let kind
-    if (back <= 3 || (day >= runStart && day <= runEnd)) kind = 'goal'
-    else if (back === 4 || weekday === REST_WEEKDAY) kind = 'rest'
+    if (back < STREAK_DAYS || (day >= runStart && day <= runEnd)) kind = 'goal'
+    else if (back === STREAK_DAYS || weekday === REST_WEEKDAY) kind = 'rest'
     else kind = weekday === GOAL_WEEKDAY ? 'goal' : 'short'
     if (kind === 'rest') continue
-    let mins = kind === 'goal' ? GOAL_MINS + 5 + (n * 7) % 40 : 20 + (n * 11) % 30
+    let mins = day === today ? TODAY_MINS : kind === 'goal' ? GOAL_MINS + 2 + (n * 7) % 15 : 20 + (n * 11) % 30
     let startTime = middayOf(day, timeZone)
     if (day === today) {
       // Today's session has ended by now: from midnight to the last whole minute while the day is shorter than the session.

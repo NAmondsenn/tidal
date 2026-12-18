@@ -170,3 +170,13 @@ export function timerCounts(study: StudyState): boolean {
 export function timerCountsNow(study: StudyState, now: number): boolean {
   return timerCounts(study) && liveSecs(study, now) <= limitSecs(study.timer)
 }
+
+/**
+ * What a stopped session earned on the island it ended on: the upgrades it stood at before (`from`), or null when it earned none
+ * there. Crossing to a later island counts the new island from nothing; progress that went back (data cleared) earns nothing.
+ */
+export function sessionGain(before: Pick<Journey, 'island' | 'upgrades'>, after: Pick<Journey, 'island' | 'upgrades'>): { from: number } | null {
+  if (after.island < before.island) return null
+  const from = after.island === before.island ? before.upgrades : 0
+  return after.upgrades > from ? { from } : null
+}

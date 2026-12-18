@@ -1,8 +1,8 @@
-import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { createRoot } from 'react-dom/client'
 import { act, createElement } from 'react'
 import { OfflineError } from './api'
-import { boot, elapsedSecs, mutate, resetStoreForTests, selectSubject, showToast, signOut, startLiveUpdates, timer, useApp, useNow } from './store'
+import { boot, clearSessionMoment, elapsedSecs, mutate, resetStoreForTests, selectSubject, showToast, signOut, startLiveUpdates, timer, useApp, useNow } from './store'
 import type { StudyState, Timer, User } from './types'
 import { NEW_JOURNEY } from './journeyFixture'
 
@@ -642,4 +642,50 @@ test('useNow with always keeps ticking with no timer, and stops when unmounted',
   await clock.unmount()
   stop()
   expect(vi.getTimerCount()).toBe(0)
+})
+
+/* ---------- The session moment ---------- */
+
+describe('the session moment', () => {
+  const at = (upgrades: number, island = NEW_JOURNEY.island) => ({ ...NEW_JOURNEY, island, upgrades })
+  const START = NOON - 4_800_000
+  const saved = (journey: StudyState['journey'], sessions: StudyState['sessions'] = [{ id: 's1', subjectId: 'maths', startTime: START, endTime: NOON, duration: 4800 }]) =>
+    ({ ...study(2), journey, sessions })
+
+  test('End after a session that earned pieces sets the moment: island, from, to, time and subject', async () => {
+    const stop = await ready({ ...study(1, running({ startedAt: START })), journey: at(3) })
+    routes['POST /timer'] = ok(saved(at(5)))
+    await act(async () => { await timer('stop') })
+    expect(view.app().sessionMoment).toEqual({ userId: 'u1', island: NEW_JOURNEY.island, from: 3, to: 5, secs: 4800, subjectId: 'maths' })
+    stop()
+  })
+
+  test('End after a session that earned nothing leaves it empty', async () => {
+    const stop = await ready({ ...study(1, running({ startedAt: START })), journey: at(3) })
+    routes['POST /timer'] = ok(saved(at(3)))
+    await act(async () => { await timer('stop') })
+    expect(view.app().sessionMoment).toBeNull()
+    stop()
+  })
+
+  test('a stop that fails leaves it empty', async () => {
+    const stop = await ready({ ...study(1, running({ startedAt: START })), journey: at(3) })
+    routes['POST /timer'] = { status: 500, body: { error: 'Something went wrong.' } }
+    await act(async () => { await timer('stop') })
+    expect(view.app().sessionMoment).toBeNull()
+    stop()
+  })
+
+  test('pause and resume never set it, and clearSessionMoment empties it', async () => {
+    const stop = await ready({ ...study(1, running({ startedAt: START })), journey: at(3) })
+    routes['POST /timer'] = ok({ ...study(2, running({ startedAt: START, paused: true })), journey: at(5) })
+    await act(async () => { await timer('pause') })
+    expect(view.app().sessionMoment).toBeNull()
+    routes['POST /timer'] = ok(saved(at(5)))
+    await act(async () => { await timer('stop') })
+    expect(view.app().sessionMoment).not.toBeNull()
+    act(() => clearSessionMoment())
+    expect(view.app().sessionMoment).toBeNull()
+    stop()
+  })
 })

@@ -1,7 +1,7 @@
 // @vitest-environment node
 // (The server reads shared/islands.json with fs and a file URL, which jsdom's URL does not allow; this file needs no DOM.)
 import { describe, expect, test } from 'vitest'
-import { ISLANDS, boostLine, justFinished, liveJourney, placeAt, timerCountsNow } from './journey'
+import { ISLANDS, boostLine, justFinished, liveJourney, placeAt, sessionGain, timerCountsNow } from './journey'
 import type { Journey, StudyState, Timer } from './types'
 // The server's own placement: the page's must agree with it for the same progress. (Plain JS, so it has no types.)
 // @ts-expect-error the server is not typed
@@ -348,5 +348,24 @@ describe('boostLine (the line under Today)', () => {
     expect(line({}, GOAL - 1)).toBeNull()
     expect(line({}, HOUR, {}, false, 45 * 60)).toBeNull()
     expect(line({}, 3 * HOUR, {}, true)).toBeNull()
+  })
+})
+
+describe('sessionGain (what a stopped session earned)', () => {
+  test('on the same island: the pieces from where it stood', () => {
+    expect(sessionGain({ island: 3, upgrades: 30 }, { island: 3, upgrades: 34 })).toEqual({ from: 30 })
+  })
+  test('nothing new: null', () => {
+    expect(sessionGain({ island: 3, upgrades: 30 }, { island: 3, upgrades: 30 })).toBeNull()
+  })
+  test('an island crossed: the new island from nothing', () => {
+    expect(sessionGain({ island: 3, upgrades: 58 }, { island: 4, upgrades: 2 })).toEqual({ from: 0 })
+  })
+  test('an island crossed with nothing on the new one yet: null', () => {
+    expect(sessionGain({ island: 3, upgrades: 58 }, { island: 4, upgrades: 0 })).toBeNull()
+  })
+  test('progress that went back (data cleared): null', () => {
+    expect(sessionGain({ island: 4, upgrades: 5 }, { island: 2, upgrades: 9 })).toBeNull()
+    expect(sessionGain({ island: 4, upgrades: 5 }, { island: 4, upgrades: 3 })).toBeNull()
   })
 })

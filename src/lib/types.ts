@@ -193,3 +193,14 @@ export interface AdminAccountsReply {
   accounts: AdminAccount[]
   accountLimit: number
 }
+
+/** What a session stopped with End earned, for the pop-up after it: the island it ended on, from and to which upgrade, its time and subject. */
+export interface SessionMoment {
+  userId: string
+  island: number
+  from: number
+  to: number
+  /** Seconds studied. */
+  secs: number
+  subjectId: string
+}

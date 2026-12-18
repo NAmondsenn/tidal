@@ -8,7 +8,8 @@ import { useEffect, useState, useSyncExternalStore } from 'react'
 import { ApiError, OfflineError, SignedOutError, SOMETHING_WRONG, api } from './api'
 import { liveSecs } from './stats'
 import { applyAppearance } from './theme'
-import type { MeReply, StateReply, StudyState, User } from './types'
+import { sessionGain } from './journey'
+import type { MeReply, SessionMoment, StateReply, StudyState, User } from './types'
 
 export type Phase = 'loading' | 'signedOut' | 'pending' | 'declined' | 'ready' | 'offline'
 
@@ -26,6 +27,8 @@ export interface AppState {
   replays: number
   /** A journey overlay (the celebration or the walkthrough) is on screen: the long-session question waits until it closes. */
   momentOpen: boolean
+  /** What the session just stopped with End earned, waiting for its pop-up (JourneyMoments); null when there is nothing to show. */
+  sessionMoment: SessionMoment | null
   /** When (ms) the page last became visible (0: it never was hidden). Nothing the page held before then is known to be current. */
   visibleSince: number
   /** When (ms) the server last answered with the study data (or said it was unchanged): fresh once it is not before visibleSince. */
@@ -38,7 +41,7 @@ const TOAST_MS = 4000
 const ACTIVITY_EVENTS = ['keydown', 'pointerdown', 'pointermove', 'wheel', 'touchstart', 'scroll'] as const
 
 const initial = (): AppState => ({
-  phase: 'loading', user: null, study: null, syncedAt: 0, toast: null, notice: null, selectedSubjectId: null, replays: 0, momentOpen: false, visibleSince: 0, freshAt: 0,
+  phase: 'loading', user: null, study: null, syncedAt: 0, toast: null, notice: null, selectedSubjectId: null, replays: 0, momentOpen: false, sessionMoment: null, visibleSince: 0, freshAt: 0,
 })
 
 let state: AppState = initial()
@@ -258,7 +261,23 @@ export async function timer(action: 'start' | 'pause' | 'resume' | 'stop' | 'con
   // The subject that was running stays chosen after it stops, so the next start is on the same one.
   const running = state.study?.timer.subjectId
   if (action === 'stop' && running) selectSubject(running)
-  await mutate('POST', '/timer', { action })
+  // What the saved journey and the timer were before the stop: the saved journey leaves the running timer out, so it is where
+  // the island stood when the session started.
+  const before = action === 'stop' ? state.study : null
+  const userId = state.user?.id
+  const saved = await mutate('POST', '/timer', { action })
+  if (!saved || !before || !userId || !state.study) return
+  const startedAt = before.timer.startedAt
+  const session = startedAt === null ? undefined : state.study.sessions.find((s) => s.startTime === startedAt)
+  const gain = session ? sessionGain(before.journey, state.study.journey) : null
+  if (!session || !gain) return
+  const { island, upgrades } = state.study.journey
+  set({ sessionMoment: { userId, island, from: gain.from, to: upgrades, secs: session.duration, subjectId: session.subjectId } })
+}
+
+/** The session moment has played (or been closed): nothing waits any more. */
+export function clearSessionMoment(): void {
+  if (state.sessionMoment) set({ sessionMoment: null })
 }
 
 export function selectSubject(id: string | null): void {

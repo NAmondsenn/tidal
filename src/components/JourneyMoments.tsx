@@ -2,14 +2,17 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { clearCelebrated, readCelebrated, writeCelebrated } from '../lib/celebrated'
 import { justFinished, liveJourney } from '../lib/journey'
 import { reducedMotion } from '../lib/motion'
-import { markJourneySeen, setMomentOpen, useApp, useNow } from '../lib/store'
-import type { FeatureFigures, Journey } from '../lib/types'
+import { writeSeen } from '../lib/seenPieces'
+import { clearSessionMoment, markJourneySeen, setMomentOpen, useApp, useNow } from '../lib/store'
+import type { FeatureFigures, Journey, SessionMoment as Earned } from '../lib/types'
 import { Celebration } from './Celebration'
+import { SessionMoment } from './SessionMoment'
 import { Walkthrough } from './Walkthrough'
 
 type Playing =
   | { kind: 'celebrate'; island: number; figures: FeatureFigures; still: boolean }
   | { kind: 'walk'; journey: Journey; still: boolean; replay: boolean }
+  | { kind: 'session'; moment: Earned; still: boolean }
 
 /**
  * The journey's two story overlays, mounted once for every signed-in page.
@@ -25,7 +28,7 @@ type Playing =
  * replay. No celebration plays over it, and the long-session question waits until whichever is showing closes.
  */
 export function JourneyMoments() {
-  const { study, user, replays } = useApp()
+  const { study, user, replays, sessionMoment } = useApp()
   const userId = user?.id ?? ''
   const now = useNow()
   const live = study ? liveJourney(study.journey, study, now) : null
@@ -100,6 +103,25 @@ export function JourneyMoments() {
     setPlaying({ kind: 'walk', journey: now, still: reducedMotion(), replay: true })
   }, [replays])
 
+  // The session moment: what End just earned, once nothing else is showing (it waits for a celebration or the walkthrough).
+  // One for another account, or for an island the saved journey is no longer on, is dropped.
+  useEffect(() => {
+    if (!sessionMoment || playing) return
+    if (sessionMoment.userId !== userId || study?.journey.island !== sessionMoment.island) {
+      clearSessionMoment()
+      return
+    }
+    setPlaying({ kind: 'session', moment: sessionMoment, still: reducedMotion() })
+  }, [sessionMoment, playing]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Closing it: the island card is told the pieces have been seen first, so it does not drop them in again behind it.
+  const shownMoment = playing?.kind === 'session' ? playing.moment : null
+  const endSession = useCallback(() => {
+    if (shownMoment) writeSeen(shownMoment.userId, { island: shownMoment.island, upgrades: shownMoment.to })
+    clearSessionMoment()
+    setPlaying(null)
+  }, [shownMoment, setPlaying])
+
   const replay = playing?.kind === 'walk' && playing.replay
   const endWalk = useCallback(() => {
     setPlaying(null)
@@ -110,6 +132,11 @@ export function JourneyMoments() {
   if (!playing) return null
   if (playing.kind === 'celebrate') {
     return <Celebration key={`celebrate-${playing.island}`} finished={playing.island} figures={playing.figures} still={playing.still} onClose={endCelebration} />
+  }
+  if (playing.kind === 'session') {
+    if (!study) return null
+    const subject = study.subjects.find((x) => x.id === playing.moment.subjectId)
+    return <SessionMoment key={`session-${playing.moment.island}-${playing.moment.to}`} moment={playing.moment} journey={study.journey} subjectName={subject?.name ?? 'a deleted subject'} still={playing.still} onClose={endSession} />
   }
   return <Walkthrough journey={playing.journey} still={playing.still} onDone={endWalk} />
 }

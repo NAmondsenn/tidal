@@ -43,6 +43,8 @@ const FROST = journeyAt((1800 + 366) * 60)
 /* ---------- A pretend server ---------- */
 
 let server: StudyState
+/** What the server does on a timer request (End): the saved state it answers with. */
+let onStop: ((s: StudyState) => StudyState) | null = null
 const fetchMock = vi.fn()
 const reply = (status: number, body: unknown) => ({ ok: status < 400, status, json: async () => body })
 fetchMock.mockImplementation(async (url: string, init: RequestInit = {}) => {
@@ -54,7 +56,10 @@ fetchMock.mockImplementation(async (url: string, init: RequestInit = {}) => {
     server = { ...server, rev: server.rev + 1, journey: { ...server.journey, seenAt: Date.now() } }
     return reply(200, server)
   }
-  if (url === '/api/timer') return reply(200, server)
+  if (url === '/api/timer') {
+    if (onStop) server = onStop(server)
+    return reply(200, server)
+  }
   return reply(404, { error: 'Not found.' })
 })
 const seenPosts = () => fetchMock.mock.calls.filter((c) => c[0] === '/api/journey/seen').length
@@ -103,6 +108,7 @@ function setReducedMotion(on: boolean) {
 beforeEach(() => {
   vi.useFakeTimers({ now: NOW, toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] })
   fetchMock.mockClear()
+  onStop = null
   who = me
   vi.mocked(scenes.islandFrame).mockClear()
   vi.mocked(scenes.celebrationScene).mockClear()
@@ -446,4 +452,133 @@ test('the overlays sit above sheets, the tab bar and the page, and nothing in th
   await open({ journey: { ...FROST, seenAt: null } })
   expect(q('.moment [style]')).toBeNull()
   expect(q('.moment-scrim')).not.toBeNull()
+})
+
+/* ---------- The session moment (after End) ---------- */
+
+const MINS_80 = 80 * 60
+/** A session on CSC2031 that started 80 minutes ago, running now, with the island's saved progress at `progress` seconds. */
+const studying = (progress: number) => ({
+  journey: journeyAt(progress),
+  timer: { ...running, startedAt: NOW - MINS_80 * 1000, elapsedMs: MINS_80 * 1000 },
+})
+/** End saves the session: the timer stops and the journey moves on by its 80 minutes. */
+const endSaves = (progress: number) => {
+  onStop = (s) => ({
+    ...s, rev: s.rev + 1, timer: idle, journey: journeyAt(progress + MINS_80),
+    sessions: [{ id: 'x1', subjectId: 's1', startTime: NOW - MINS_80 * 1000, endTime: NOW, duration: MINS_80 }],
+  })
+}
+const sessionDialog = () => q('.moment-session')
+const cardPieces = () => host.querySelectorAll('.island-card .piece-new').length
+
+test('End after a session that earned pieces opens the session moment, which goes by itself after the drop and three seconds', async () => {
+  const before = journeyAt(FROST.countedSecs)
+  const after = journeyAt(FROST.countedSecs + MINS_80)
+  const gained = after.upgrades - before.upgrades
+  expect(gained).toBeGreaterThan(1)
+  await open(studying(FROST.countedSecs))
+  await run(4000)
+  endSaves(FROST.countedSecs)
+  await click(button('End')!)
+  await settle()
+  expect(sessionDialog()).not.toBeNull()
+  expect(dialog()!.getAttribute('aria-modal')).toBe('true')
+  // Named with the final count from the start; the count on screen goes up as the pieces land.
+  expect(q('.moment h2')?.getAttribute('aria-label')).toBe(`+${gained} upgrades`)
+  expect(q('.moment h2')?.textContent).toBe('+0 upgrades')
+  expect(sessionDialog()!.textContent).toContain('1h 20m on CSC2031')
+  expect(sessionDialog()!.textContent).toContain(`Frost Isle: ${after.upgrades} of ${after.upgradesTotal} upgrades`)
+  expect(q('.moment .piece-new')).not.toBeNull()
+  expect(q('.moment [style]')).toBeNull()
+  expect(button('Continue')).toBeDefined()
+  await run(3000)
+  expect(q('.moment h2')?.textContent).toBe(`+${gained} upgrades`)
+  await run(9000)
+  expect(sessionDialog()).toBeNull()
+})
+
+test('Continue and Escape close the session moment', async () => {
+  await open(studying(FROST.countedSecs))
+  endSaves(FROST.countedSecs)
+  await click(button('End')!)
+  await settle()
+  expect(sessionDialog()).not.toBeNull()
+  await click(button('Continue')!)
+  expect(sessionDialog()).toBeNull()
+  await closePage()
+  await open(studying(FROST.countedSecs))
+  endSaves(FROST.countedSecs)
+  await click(button('End')!)
+  await settle()
+  expect(sessionDialog()).not.toBeNull()
+  await press('Escape')
+  expect(sessionDialog()).toBeNull()
+})
+
+test('End after a session that earned nothing opens nothing', async () => {
+  await open({ ...studying(FROST.countedSecs), timer: { ...running, startedAt: NOW - 60_000, elapsedMs: 60_000 } })
+  onStop = (s) => ({ ...s, rev: s.rev + 1, timer: idle, journey: journeyAt(FROST.countedSecs + 60), sessions: [{ id: 'x1', subjectId: 's1', startTime: NOW - 60_000, endTime: NOW, duration: 60 }] })
+  await click(button('End')!)
+  await settle()
+  expect(dialog()).toBeNull()
+})
+
+test('a session that crossed an island: the celebration first, then the moment on the new island from its start', async () => {
+  // 30 minutes in, three seconds short of finishing the Sandbar: it is crossed while the page is open.
+  await open({ journey: journeyAt(SANDBAR_END - 30 * 60 - 3), timer: { ...running, startedAt: NOW - 30 * 60_000, elapsedMs: 30 * 60_000 } })
+  await advance(5000)
+  expect(q('.moment-celebration')).not.toBeNull()
+  onStop = (s) => ({ ...s, rev: s.rev + 1, timer: idle, journey: journeyAt(SANDBAR_END + 25 * 60), sessions: [{ id: 'x1', subjectId: 's1', startTime: NOW - 30 * 60_000, endTime: NOW, duration: 55 * 60 }] })
+  await click(button('Continue')!)
+  await click(button('End')!)
+  await settle()
+  expect(sessionDialog()).not.toBeNull()
+  expect(sessionDialog()!.textContent).toContain('Jungle Falls:')
+})
+
+test('the session moment waits for a celebration that is showing', async () => {
+  await open({ journey: journeyAt(SANDBAR_END - 30 * 60 - 3), timer: { ...running, startedAt: NOW - 30 * 60_000, elapsedMs: 30 * 60_000 } })
+  await advance(5000)
+  expect(q('.moment-celebration')).not.toBeNull()
+  onStop = (s) => ({ ...s, rev: s.rev + 1, timer: idle, journey: journeyAt(SANDBAR_END + 25 * 60), sessions: [{ id: 'x1', subjectId: 's1', startTime: NOW - 30 * 60_000, endTime: NOW, duration: 55 * 60 }] })
+  const { timer } = await import('../lib/store')
+  await act(async () => { await timer('stop') })
+  await settle()
+  expect(q('.moment-celebration')).not.toBeNull()
+  expect(sessionDialog()).toBeNull()
+  await click(button('Continue')!)
+  await settle()
+  expect(sessionDialog()).not.toBeNull()
+})
+
+test('reduced motion: the session moment is still and waits for Continue', async () => {
+  setReducedMotion(true)
+  await open(studying(FROST.countedSecs))
+  endSaves(FROST.countedSecs)
+  await click(button('End')!)
+  await settle()
+  expect(q('.moment-session.is-still')).not.toBeNull()
+  await run(15_000)
+  expect(sessionDialog()).not.toBeNull()
+  await click(button('Continue')!)
+  expect(sessionDialog()).toBeNull()
+})
+
+test('after the session moment the island card does not drop the same pieces again', async () => {
+  // The saved session counts for more than the card showed live (the page's count of the timer was behind), so the reply brings
+  // pieces the card has not shown: the moment shows them, and the card behind it does not drop them in again afterwards.
+  await open(studying(FROST.countedSecs))
+  await run(4000)
+  onStop = (s) => ({
+    ...s, rev: s.rev + 1, timer: idle, journey: journeyAt(FROST.countedSecs + MINS_80 + 3600),
+    sessions: [{ id: 'x1', subjectId: 's1', startTime: NOW - MINS_80 * 1000, endTime: NOW, duration: MINS_80 + 3600 }],
+  })
+  await click(button('End')!)
+  await settle()
+  expect(sessionDialog()).not.toBeNull()
+  await click(button('Continue')!)
+  await settle()
+  expect(cardPieces()).toBe(0)
+  expect(q('.pieces-tag > span')).toBeNull()
 })

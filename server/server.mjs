@@ -1140,19 +1140,26 @@ const AI_PROVIDER_COPY = {
   other: "Anthropic didn't answer properly.",
 }
 
-// The request body as text, or null when it goes over the limit. A body that is too big is read through and thrown away rather
-// than cut off, so the answer can still be sent.
-function readAiBody(req) {
+// The request body as text, or null when it goes over the limit, in which case the 413 has been sent already: before anything is
+// read when Content-Length says so, otherwise as soon as the limit is passed, and then the connection is closed.
+function readAiBody(req, res) {
+  const tooLarge = () => {
+    send(res, 413, { error: 'too_large' }, { Connection: 'close' })
+    res.once('finish', () => req.destroy())
+    return null
+  }
+  if (Number(req.headers['content-length']) > AI_BODY_LIMIT) return Promise.resolve(tooLarge())
   return new Promise((resolve, reject) => {
     const chunks = []
-    let size = 0
+    let size = 0, over = false
     req.on('data', (chunk) => {
+      if (over) return
       size += chunk.length
-      if (size <= AI_BODY_LIMIT) chunks.push(chunk)
-      else chunks.length = 0
+      if (size > AI_BODY_LIMIT) { over = true; chunks.length = 0; resolve(tooLarge()); return }
+      chunks.push(chunk)
     })
-    req.on('end', () => resolve(size > AI_BODY_LIMIT ? null : Buffer.concat(chunks).toString('utf8')))
-    req.on('error', reject)
+    req.on('end', () => { if (!over) resolve(Buffer.concat(chunks).toString('utf8')) })
+    req.on('error', (err) => { if (!over) reject(err) })
   })
 }
 
@@ -1166,7 +1173,7 @@ function aiProblem(b) {
   for (const part of b.content) {
     if (!part || typeof part !== 'object') return 'Each part of content must be an object.'
     if (part.type === 'text') {
-      if (typeof part.text !== 'string') return 'A text part needs text.'
+      if (typeof part.text !== 'string' || !part.text) return 'A text part needs text.'
     } else if (part.type === 'image') {
       if (part.mediaType !== 'image/jpeg' && part.mediaType !== 'image/png') return 'An image must be image/jpeg or image/png.'
       if (typeof part.data !== 'string' || !part.data) return 'An image needs its data.'
@@ -1187,8 +1194,8 @@ async function aiCall(req, res, app, grant) {
   const first = checkGrant(db, { app, grant, now: Date.now() })
   if (!first.user) return send(res, first.status, first.body)
   if (!config.dataKey) return send(res, 503, { error: 'not_set_up', message: "AI isn't set up on this server." })
-  const text = await readAiBody(req)
-  if (text === null) return send(res, 413, { error: 'too_large' })
+  const text = await readAiBody(req, res)
+  if (text === null) return
   let body
   try { body = JSON.parse(text || 'null') } catch { return send(res, 400, { error: 'bad_request', message: 'Send valid JSON.' }) }
   const problem = aiProblem(body)

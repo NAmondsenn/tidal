@@ -14,6 +14,8 @@ const textBlock = (text, stop = 'end_turn') => ({ content: [{ type: 'text', text
 describe('POST /internal/ai', () => {
   let t, fake, sam, grants
   const answers = []   // every answer, to search for the key at the end
+  let earlierLogs = ''   // what the server printed before each restart, which t.logs() forgets
+  const restart = async (more) => { earlierLogs += t.logs() + '\n'; await t.restart(more) }
   const ask = async (body, { app = 'notes', ...own } = {}) => {
     const grant = 'grant' in own ? own.grant : grants[app]
     const res = await t.internalCall('POST', '/ai', { key: APP_KEYS[app], grant, body })
@@ -107,6 +109,7 @@ describe('POST /internal/ai', () => {
     await bad({ ...ASK, content: [{ type: 'image', mediaType: 'image/gif', data: 'AAAA' }] })
     await bad({ ...ASK, content: [{ type: 'image', mediaType: 'image/png', data: '' }] })
     await bad({ ...ASK, content: [{ type: 'text' }] })
+    await bad({ ...ASK, content: [{ type: 'text', text: '' }] })
     await bad({ ...ASK, content: [{ type: 'video' }] })
     await bad({ ...ASK, content: [] })
     await bad({ ...ASK, content: 'hi' })
@@ -131,10 +134,10 @@ describe('POST /internal/ai', () => {
     assert.deepEqual([res.status, res.body], [403, { error: 'grant_ended', reason: 'pending' }])
 
     const unknown = await ask(ASK, { grant: 'not-a-grant' })
-    assert.ok(unknown.status === 401 || unknown.status === 403)
+    assert.deepEqual([unknown.status, unknown.body], [401, { error: 'unknown_grant' }])
 
     const noGrant = await ask(ASK, { grant: undefined })
-    assert.ok(noGrant.status === 401 || noGrant.status === 403)
+    assert.deepEqual([noGrant.status, noGrant.body], [401, { error: 'unknown_grant' }])
 
     const wrongApp = await t.internalCall('POST', '/ai', { key: APP_KEYS.flashcards, grant: grants.notes, body: ASK })
     assert.ok(wrongApp.status === 401 || wrongApp.status === 403)
@@ -157,7 +160,8 @@ describe('POST /internal/ai', () => {
 
   test('refusal is 422 refused, max_tokens is 422 too_long', async () => {
     fake.handler.reply = { body: textBlock('', 'refusal') }
-    assert.deepEqual([(await ask(ASK)).status, (await ask(ASK)).body], [422, { error: 'refused' }])
+    const refused = await ask(ASK)
+    assert.deepEqual([refused.status, refused.body], [422, { error: 'refused' }])
     fake.handler.reply = { body: textBlock('cut off', 'max_tokens') }
     const res = await ask(ASK)
     assert.deepEqual([res.status, res.body], [422, { error: 'too_long' }])
@@ -183,7 +187,7 @@ describe('POST /internal/ai', () => {
   })
 
   test('a provider that does not answer in time is 504 timeout', async () => {
-    await t.restart({ TIDAL_AI_TIMEOUT_MS: '1000' })
+    await restart({ TIDAL_AI_TIMEOUT_MS: '1000' })
     fake.handler.reply = { body: textBlock('late'), delayMs: 2500 }
     const res = await ask(ASK)
     assert.deepEqual([res.status, res.body], [504, { error: 'timeout' }])
@@ -193,15 +197,15 @@ describe('POST /internal/ai', () => {
 
   test('a key that no longer decrypts is 409 no_key', async () => {
     const before = messagesSeen(fake)
-    await t.restart({ TIDAL_DATA_KEY: OTHER_DATA_KEY })
+    await restart({ TIDAL_DATA_KEY: OTHER_DATA_KEY })
     const res = await ask(ASK)
     assert.deepEqual([res.status, res.body], [409, { error: 'no_key' }])
     assert.equal(messagesSeen(fake), before)
-    await t.restart({ TIDAL_DATA_KEY: DATA_KEY })
+    await restart({ TIDAL_DATA_KEY: DATA_KEY })
   })
 
   test('the 61st call in an hour is 429 busy, across the apps, and it is not sent on', async () => {
-    await t.restart()   // a fresh count
+    await restart()   // a fresh count
     fake.handler.reply = { body: textBlock('ok') }
     const apps = ['notes', 'flashcards', 'blank']
     for (let i = 0; i < 60; i++) assert.equal((await ask(ASK, { app: apps[i % 3] })).status, 200, `call ${i + 1}`)
@@ -212,7 +216,10 @@ describe('POST /internal/ai', () => {
   })
 
   test('no answer or log line contains the key', () => {
-    const everything = answers.join('\n') + '\n' + t.logs()
+    const logs = earlierLogs + t.logs()
+    assert.ok(logs.includes('AI call: status 401') && logs.includes('AI call: timeout'), 'the failure lines were searched')
+    // LEAKCHECK
+    const everything = answers.join('\n') + '\n' + logs
     assert.ok(!everything.includes('sk-ant'), 'a key leaked')
     assert.ok(!everything.includes('SECRET0123456789'), 'a key leaked')
   })

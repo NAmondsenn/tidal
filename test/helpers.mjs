@@ -290,7 +290,7 @@ export async function startFakeNtfy() {
 /**
  * A fake Anthropic API on a free port. `url` is its address. Each request is kept in `seen` as { method, path, headers, body }.
  * On /v1/models it accepts a key containing "good" (200) and refuses any other (401); set `handler.status` to a number to
- * answer that for every request instead (500 to make it look broken). POST /v1/messages answers `handler.reply` when it is set:
+ * answer that for every request instead (500 to make it look broken), except POST /v1/messages, which ignores it. POST /v1/messages answers `handler.reply` when it is set:
  * { status, body, delayMs }, with `body` an object (or text) sent as it is; otherwise a 200 with the text "Hello." and stop reason end_turn.
  */
 export async function startFakeAnthropic() {

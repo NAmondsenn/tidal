@@ -13,7 +13,7 @@ He says the upgrades themselves are fine, but the step from pressing End to seei
 
 ## What it does
 
-- **When it shows:** after End is pressed in Tidal and the server's reply saves the session. It shows whenever the session counted at least a minute. It does not show for sessions ended in Notes or GetFlashed; the card's existing drop-in covers those on the next open.
+- **When it shows:** after End is pressed in Tidal and the server's reply saves the session, and only when the session earned at least one new piece (his call, 18 Dec). A session that earned none ends quietly, as now. It does not show for sessions ended in Notes or GetFlashed; the card's existing drop-in covers those on the next open.
 - **What it shows:**
   - The current island, big, drawn from where it stood when the session started.
   - Every piece earned in this session drops in one after another. They are slower and bigger than the card's drop-in, using the same `fresh` build-step mechanism.
@@ -21,7 +21,6 @@ He says the upgrades themselves are fine, but the step from pressing End to seei
   - The island's progress bar fills from the old count to the new one.
   - The lines say the time added and its subject ("1h 20m on CSC2035"), then "Frost Isle: 38 of 60 upgrades, next in 14 min".
   - A Continue button closes it.
-- **A session with no new piece:** the same moment with nothing dropping in. It shows the time added and how long until the next piece.
 - **A session that finished an island:** the celebration has already played live as the timer crossed the line. The moment shows the new island, with the pieces earned on it since it started.
 - **Closing:**
   - It closes by itself about 3s after the last piece lands, or on Continue or Escape.

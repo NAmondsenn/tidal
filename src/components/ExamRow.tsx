@@ -10,7 +10,7 @@ const NO_SUBJECT = '#8e8e93'
  * one inside the other: the tick (coursework on a page that passes `onTick`) and the one that opens the entry. An exam, or coursework
  * on Summary, has just its dot in the tick's place. Only a subject that is kept names an entry; a deleted one leaves it grey. On
  * Summary a phone keeps to the kind and the time (the parts marked wide-only are left out there); `full` is the Exams page, which
- * always shows everything and ends the row with a chevron. `past` and done coursework dim the row, and a done one says "Done" where
+ * always shows everything and ends the row with a chevron. `past` and done coursework dim the row, and a done one says "Completed" where
  * the countdown was.
  */
 export function ExamRow({ exam, subjects, now, onOpen, onTick, full, past }: {
@@ -37,7 +37,7 @@ export function ExamRow({ exam, subjects, now, onOpen, onTick, full, past }: {
           type="button"
           className="exam-tick"
           style={{ '--tick': colour } as CSSProperties}
-          aria-label={`Mark ${exam.name} as ${done ? 'not done' : 'done'}`}
+          aria-label={`Mark ${exam.name} as ${done ? 'not completed' : 'completed'}`}
           aria-pressed={done}
           onClick={() => onTick(exam)}
         >
@@ -67,7 +67,7 @@ export function ExamRow({ exam, subjects, now, onOpen, onTick, full, past }: {
         </span>
         <span className={soon && !done ? 'exam-count soon' : 'exam-count'}>
           {done ? (
-            'Done'
+            'Completed'
           ) : !full && text.startsWith('in ') ? (
             <>
               <span className="wide-only">in </span>

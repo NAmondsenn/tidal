@@ -164,7 +164,7 @@ export function ExamSheet({ examId, onClose }: { examId?: string; onClose: () =>
           )}
           {examId && coursework && (
             <div className="field-switch">
-              <label htmlFor={`${id}-done`}>Mark as done</label>
+              <label htmlFor={`${id}-done`}>Mark as completed</label>
               <button
                 id={`${id}-done`}
                 type="button"

@@ -426,7 +426,7 @@ test('coursework has a tick button beside its open button, not pressed; an exam 
   await open()
   const row = rowOf('Practical 2')
   const tick = row.querySelector('button.exam-tick') as HTMLButtonElement
-  expect(tick.getAttribute('aria-label')).toBe('Mark Practical 2 as done')
+  expect(tick.getAttribute('aria-label')).toBe('Mark Practical 2 as completed')
   expect(tick.getAttribute('aria-pressed')).toBe('false')
   expect(tick.querySelector('svg')).toBeNull()
   expect(tick.style.getPropertyValue('--tick')).toBe('#2fb39a')
@@ -439,7 +439,7 @@ test('coursework has a tick button beside its open button, not pressed; an exam 
   expect(exam.querySelectorAll('button')).toHaveLength(1)
 })
 
-test('the tick sends done: true, and the row greys, says Done, and stays in Upcoming in date order', async () => {
+test('the tick sends done: true, and the row greys, says Completed, and stays in Upcoming in date order', async () => {
   await open()
   await click(rowOf('Practical 2').querySelector('.exam-tick')!)
   await settle()
@@ -447,11 +447,11 @@ test('the tick sends done: true, and the row greys, says Done, and stays in Upco
   expect(sheet()).toBeNull()
   const row = rowOf('Practical 2')
   expect(row.classList.contains('done')).toBe(true)
-  expect(row.querySelector('.exam-count')?.textContent).toBe('Done')
+  expect(row.querySelector('.exam-count')?.textContent).toBe('Completed')
   expect(row.querySelector('.exam-count')?.classList.contains('soon')).toBe(false)
   expect(row.querySelector('.exam-tick svg')).not.toBeNull()
   const tick = row.querySelector('.exam-tick')!
-  expect([tick.getAttribute('aria-label'), tick.getAttribute('aria-pressed')]).toEqual(['Mark Practical 2 as not done', 'true'])
+  expect([tick.getAttribute('aria-label'), tick.getAttribute('aria-pressed')]).toEqual(['Mark Practical 2 as not completed', 'true'])
   expect(rowNames('.exams-upcoming')).toEqual(['Running', 'Practical 2', 'Algorithms'])
 })
 
@@ -473,13 +473,13 @@ test('the tick does not open the sheet, and the open button still does', async (
   expect(sheet()).not.toBeNull()
 })
 
-test('a done entry past its date is in the past list, still ticked and saying Done', async () => {
+test('a done entry past its date is in the past list, still ticked and saying Completed', async () => {
   await open({ exams: exams.map((e) => (e.id === 'Old essay' ? { ...e, doneAt: at(4, 10) } : e)) })
   await click(button('Show 2 past entries')!)
   const row = rowOf('Old essay')
   expect(row.classList.contains('past')).toBe(true)
   expect(row.classList.contains('done')).toBe(true)
-  expect(row.querySelector('.exam-count')?.textContent).toBe('Done')
+  expect(row.querySelector('.exam-count')?.textContent).toBe('Completed')
   expect(row.querySelector('.exam-tick')?.getAttribute('aria-pressed')).toBe('true')
   // The past entry that is not done still says Past.
   expect(rowOf('Past paper').querySelector('.exam-count')?.textContent).toBe('Past')
@@ -494,26 +494,26 @@ test('a refused tick shows why and leaves the row as it was', async () => {
   expect(rowOf('Practical 2').classList.contains('done')).toBe(false)
 })
 
-test('the sheet of coursework has a Mark as done switch showing doneAt; an exam sheet has none', async () => {
+test('the sheet of coursework has a Mark as completed switch showing doneAt; an exam sheet has none', async () => {
   await open({ exams: exams.map((e) => (e.id === 'Practical 2' ? { ...e, doneAt: at(8, 10) } : e)) })
   await openRow('Practical 2')
-  const on = field<HTMLButtonElement>('Mark as done')
+  const on = field<HTMLButtonElement>('Mark as completed')
   expect([on.getAttribute('role'), on.getAttribute('aria-checked')]).toEqual(['switch', 'true'])
   // Named apart from the save button, so only one control in the sheet is called Done.
   expect(field('Done')).toBeNull()
   expect(qa('[role="dialog"] button').filter((b) => b.textContent?.trim() === 'Done')).toHaveLength(1)
   await click(button('Cancel')!)
   await openRow('Running')
-  expect(field('Mark as done')).toBeNull()
+  expect(field('Mark as completed')).toBeNull()
   expect(qa('[role="switch"]')).toHaveLength(0)
 })
 
-test('toggling the Mark as done switch and saving sends done; leaving it alone sends no done', async () => {
+test('toggling the Mark as completed switch and saving sends done; leaving it alone sends no done', async () => {
   await open()
   await openRow('Practical 2')
-  expect(field('Mark as done').getAttribute('aria-checked')).toBe('false')
-  await click(field('Mark as done'))
-  expect(field('Mark as done').getAttribute('aria-checked')).toBe('true')
+  expect(field('Mark as completed').getAttribute('aria-checked')).toBe('false')
+  await click(field('Mark as completed'))
+  expect(field('Mark as completed').getAttribute('aria-checked')).toBe('true')
   await click(button('Done')!)
   await settle()
   expect(sent()).toHaveLength(1)
@@ -525,26 +525,26 @@ test('toggling the Mark as done switch and saving sends done; leaving it alone s
   await settle()
   expect('done' in sent()[1].body).toBe(false)
   await openRow('Practical 2')
-  await click(field('Mark as done'))
+  await click(field('Mark as completed'))
   await click(button('Done')!)
   await settle()
   expect(sent()[2].body.done).toBe(false)
 })
 
-test('switching the kind to Exam hides the Mark as done switch and sends no done, even for a done entry', async () => {
+test('switching the kind to Exam hides the Mark as completed switch and sends no done, even for a done entry', async () => {
   await open({ exams: exams.map((e) => (e.id === 'Practical 2' ? { ...e, doneAt: at(8, 10) } : e)) })
   await openRow('Practical 2')
   await click(qa('[role="radio"]').find((r) => r.textContent === 'Exam')!)
-  expect(field('Mark as done')).toBeNull()
+  expect(field('Mark as completed')).toBeNull()
   await click(button('Done')!)
   await settle()
   expect(sent()[0].body.kind).toBe('exam')
   expect('done' in sent()[0].body).toBe(false)
 })
 
-test('a new entry has no Mark as done switch', async () => {
+test('a new entry has no Mark as completed switch', async () => {
   await open()
   await click(button('Add entry')!)
   await click(qa('[role="radio"]').find((r) => r.textContent === 'Coursework')!)
-  expect(field('Mark as done')).toBeNull()
+  expect(field('Mark as completed')).toBeNull()
 })

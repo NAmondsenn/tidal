@@ -236,13 +236,23 @@ Each app has its own key. Make one for each (`openssl rand -hex 24`) and put the
 
 ### 7. AI keys (Notes summaries, GetFlashed cards)
 
-Each account saves its own Anthropic key in Tidal's Settings (*AI*). Notes and GetFlashed hold no AI key and no AI setting: they ask Tidal, which uses the signed-in account's key. Tidal encrypts the keys with `TIDAL_DATA_KEY`, so add it to `/etc/tidal.env` before the first deploy of this version, with a command that never prints it:
+Each account saves its own Anthropic key in Tidal's Settings (*AI*). Notes and GetFlashed hold no AI key and no AI setting: they ask Tidal, which uses the signed-in account's key. Tidal encrypts the keys with `TIDAL_DATA_KEY`, so add it to `/etc/tidal.env` before the first deploy of this version. This command never prints the key and does nothing if one is already there:
 
 ```bash
-umask 077; printf 'TIDAL_DATA_KEY=%s\n' "$(openssl rand -hex 32)" >> /etc/tidal.env
+grep -q '^TIDAL_DATA_KEY=' /etc/tidal.env || (umask 077; printf 'TIDAL_DATA_KEY=%s\n' "$(openssl rand -hex 32)" >> /etc/tidal.env)
 ```
 
-Back up `/etc/tidal.env` first, and never replace the key later: keys saved under the old one can't be read again. Then, in the env files of the two apps, remove every `ANTHROPIC_*` and `OPENAI_*` line (and in `/etc/notes.env` also `NOTES_SUMMARY_MODEL` and `NOTES_SUMMARY_TIMEOUT_MS`; in GetFlashed's, `AI_TIMEOUT_MS`) if they are there: the apps ignore them now. The order on CT 105 is Tidal (env key, deploy, restart), then Notes (deploy, restart), then GetFlashed (deploy, restart). Until the apps are deployed, the old ones keep their own keys; once they are, summaries and explanations answer "Add your AI key in Tidal." until the account saves one. The way back is each app's `/root/backups/pre-<app>-*` (from `deploy.sh`) plus the env backups; going back for Tidal alone (`accounts-down.mjs`) drops the saved AI keys.
+The deploys run from CT 109 (`deploy.sh` sends the code over ssh); the env edits, backups and restarts are on CT 105. Never replace the key later: keys saved under the old one can't be read again. Order:
+
+1. **Backups on CT 105, first.** Copy `/etc/tidal.env`, `/etc/notes.env` and GetFlashed's env file (`/opt/getflashed/.env`) somewhere safe. Stop Tidal (`systemctl stop tidal`), copy `/var/lib/tidal/tidal.db` (with any `tidal.db-wal` and `tidal.db-shm`) aside, and start it again after the deploy below. This is the belt and braces beside the deploy backups.
+2. **Tidal.** Add `TIDAL_DATA_KEY` (command above). On CT 109, from the checkout with the merged code: `DEPLOY_SRC=<the merged Tidal checkout> ./deploy.sh tidal --branch-ok`. Restart tidal. The first start moves `tidal.db` to version 3.
+3. **Notes.** On CT 105 remove any `ANTHROPIC_*`, `OPENAI_*`, `NOTES_SUMMARY_MODEL` and `NOTES_SUMMARY_TIMEOUT_MS` lines from `/etc/notes.env`. On CT 109: `DEPLOY_SRC=<the merged Notes checkout> ./deploy.sh notes --branch-ok`. Restart notes.
+4. **GetFlashed.** Remove any `ANTHROPIC_*`, `OPENAI_*` and `AI_TIMEOUT_MS` lines from its env file. On CT 109: `DEPLOY_SRC=<the merged GetFlashed checkout> ./deploy.sh getflashed --branch-ok`. Restart getflashed.
+5. He saves his Anthropic key in Tidal's Settings. Until then summaries and explanations say "Add your AI key in Tidal."
+
+(`deploy.sh` without `DEPLOY_SRC` uses `~/work/<app>`, which for Notes is `notes-src` on another branch: always name the checkout.)
+
+**The way back.** The new Tidal moves `tidal.db` to version 3, which the Tidal before it refuses to open. With Tidal stopped, as the tidal user, run `runuser -u tidal -- env TIDAL_DATA=/var/lib/tidal /opt/node24/bin/node /opt/tidal/deploy/ai-key-down.mjs`. It checks the file is at version 3, drops the saved AI keys and sets version 2, in one transaction, keeping everything else (grants included). Then put the old code back with the rollback command `deploy.sh` printed (`/root/backups/pre-tidal-*`) and start Tidal. Notes and GetFlashed go back the same way, from `/root/backups/pre-notes-*` and `pre-getflashed-*`, with their env backups put back (the old ones need their AI lines). `accounts-down.mjs` is the heavy option: it goes back to before accounts and drops every grant, so everyone signs in again. If something goes wrong with the file itself, the copy of `tidal.db` from step 1 is the last resort.
 
 ### Looking after it
 
@@ -329,5 +339,6 @@ The page itself uses `/api/*`, which needs the sign-in cookie, apart from signin
 | `deploy/set-password.mjs` | What that script runs: it changes the password in `tidal.db` and signs the account out everywhere |
 | `deploy/update-preview.sh` | Builds the page and updates the LAN preview (see "The LAN preview") |
 | `deploy/export-tidal-json.mjs` | Writes the admin's data from `tidal.db` to `tidal.json`, for switching back to the single-password Tidal |
+| `deploy/ai-key-down.mjs` | Takes `tidal.db` back from version 3 to version 2 (drops the saved AI keys, keeps all else), for going back to the Tidal before AI keys in Tidal (see "7. AI keys") |
 | `deploy/accounts-down.mjs` | Takes `tidal.db` back from version 2 or 3 to version 1 (drops the sign-in tables of Notes, GetFlashed and Blank, and going back from version 3 drops the saved AI keys), for switching back to the Tidal before accounts in those apps |
 | `.github/workflows/checks.yml` | The checks GitHub runs on every push |

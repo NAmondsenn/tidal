@@ -13,7 +13,11 @@ He says the upgrades themselves are fine, but the step from pressing End to seei
 
 ## What it does
 
-- **When it shows:** after End is pressed in Tidal and the server's reply saves the session, and only when the session earned at least one new piece (his call, 18 Dec). A session that earned none ends quietly, as now. It does not show for sessions ended in Notes or GetFlashed; the card's existing drop-in covers those on the next open.
+- **When it shows:** only when a saved session earned at least one new piece (his call, 18 Dec); a session that earned none ends quietly, as now. Sessions ended in Notes or GetFlashed count too (his call, 18 Dec, "next time Tidal opens"):
+  - End pressed in Tidal: as soon as the reply saves the session.
+  - Ended in Notes or GetFlashed while Tidal is open: as soon as Tidal's poll sees the timer stop and the session saved.
+  - Ended while Tidal was closed: when Tidal next opens, if the saved island has pieces beyond what this browser last showed. "From" is what the browser last showed; the time line adds up the sessions that ended since then ("2h 5m on CSC2031", or "2h 5m studied since you last looked" across several subjects). There is no time line when the browser's record has no time, or the gain came only from boosts.
+  - "Stop and fix the length" on the long-session question shows none, because the edit sheet opens next.
 - **What it shows:**
   - The current island, big, drawn from where it stood when the session started.
   - Every piece earned in this session drops in one after another. They are slower and bigger than the card's drop-in, using the same `fresh` build-step mechanism.

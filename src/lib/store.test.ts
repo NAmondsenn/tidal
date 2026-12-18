@@ -678,7 +678,7 @@ describe('the session moment', () => {
 
   test('pause and resume never set it, and clearSessionMoment empties it', async () => {
     const stop = await ready({ ...study(1, running({ startedAt: START })), journey: at(3) })
-    routes['POST /timer'] = ok({ ...study(2, running({ startedAt: START, paused: true })), journey: at(5) })
+    routes['POST /timer'] = ok({ ...study(2, running({ startedAt: START, paused: true })), journey: at(3) })
     await act(async () => { await timer('pause') })
     expect(view.app().sessionMoment).toBeNull()
     routes['POST /timer'] = ok(saved(at(5)))

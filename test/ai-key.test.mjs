@@ -88,7 +88,7 @@ test('loadConfig reads the AI settings with defaults and limits', () => {
   assert.equal(ai.apiUrl, 'https://api.anthropic.com')
   assert.equal(ai.strongModel, 'claude-sonnet-5-5')
   assert.equal(ai.fastModel, 'claude-haiku-5-5')
-  assert.equal(ai.timeoutMs, 120000)
+  assert.equal(ai.timeoutMs, 90000)
   const set = loadConfig({ TIDAL_ANTHROPIC_API_URL: 'http://127.0.0.1:9/', TIDAL_AI_STRONG_MODEL: 'a', TIDAL_AI_FAST_MODEL: 'b', TIDAL_AI_TIMEOUT_MS: '5000' }).ai
   assert.deepEqual([set.apiUrl, set.strongModel, set.fastModel, set.timeoutMs], ['http://127.0.0.1:9', 'a', 'b', 5000])
   for (const bad of ['999', '600001', 'x']) assert.throws(() => loadConfig({ TIDAL_AI_TIMEOUT_MS: bad }), /TIDAL_AI_TIMEOUT_MS/)

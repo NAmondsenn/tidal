@@ -180,7 +180,7 @@ export function loadConfig(env) {
     apiUrl: address('TIDAL_ANTHROPIC_API_URL') || 'https://api.anthropic.com',
     strongModel: text('TIDAL_AI_STRONG_MODEL') || 'claude-sonnet-5-5',
     fastModel: text('TIDAL_AI_FAST_MODEL') || 'claude-haiku-5-5',
-    timeoutMs: whole('TIDAL_AI_TIMEOUT_MS', 120000, 1000, 600000, 'a whole number of milliseconds from 1000 to 600000'),
+    timeoutMs: whole('TIDAL_AI_TIMEOUT_MS', 90000, 1000, 600000, 'a whole number of milliseconds from 1000 to 600000'),
   }
 
   return {

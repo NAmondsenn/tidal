@@ -1159,7 +1159,8 @@ async function accountRoutes(req, res, route, userId, given, timerApps) {
   }
   if (route === '/notes/item' && req.method === 'GET') {
     const id = new URL(req.url, 'http://tidal').searchParams.get('id')
-    if (!id || id.length > 200) fail(400, 'Name a note.')
+    // The same rule for an id as Blank's, and never . or .., which would climb out of the note's place in Notes' path.
+    if (!id || !NOTE_ID.test(id) || id === '.' || id === '..') fail(400, 'Name a note.')
     const answer = await callApp(config, 'notes', { path: `/notes/${encodeURIComponent(id)}`, account: userId })
     if (!isRecord(answer?.note)) badAnswer('notes')
     const subjectId = noteSubjects(store.get(userId)).get(answer.note.notebookId) ?? null
@@ -1192,6 +1193,7 @@ async function accountRoutes(req, res, route, userId, given, timerApps) {
   send(res, 404, { error: 'Not found.' })
 }
 
+const NOTE_ID = /^[\w.:-]{1,200}$/
 const isRecord = (value) => value !== null && typeof value === 'object' && !Array.isArray(value)
 
 /* ---------- The app itself ---------- */

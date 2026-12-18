@@ -204,13 +204,13 @@ describe("the relay for Blank, with Notes and GetFlashed set up", () => {
     notes.answer(() => ({ body: { note: { ...note, notebookId: physics.id } } }))
     assert.equal((await asBlank('GET', '/notes/item?id=n4')).body.note.subjectId, physics.id)
 
-    // An id is sent as one part of the path, however it is written.
+    // An id of letters, digits, _ . : and - is sent as it is, as one part of the path.
     notes.requests.length = 0
-    await asBlank('GET', `/notes/item?id=${encodeURIComponent('a/b?c#d')}`)
-    assert.equal(notes.requests[0].path, '/internal/tidal/notes/a%2Fb%3Fc%23d')
+    await asBlank('GET', `/notes/item?id=${encodeURIComponent('Note_1.v2:a-b')}`)
+    assert.equal(notes.requests[0].path, '/internal/tidal/notes/Note_1.v2%3Aa-b')
   })
 
-  test("Notes' 404 for a note is passed through, with Notes' words; no id or a long one is 400 and Notes is not asked", async () => {
+  test("Notes' 404 for a note is passed through, with Notes' words; no id, a long one, . or .. or any other character is 400 and Notes is not asked", async () => {
     notes.answer(() => ({ status: 404, body: { error: 'Note not found.' } }))
     const missing = await asBlank('GET', '/notes/item?id=gone')
     assert.equal(missing.status, 404); assert.deepEqual(missing.body, { error: 'Note not found.' })
@@ -218,7 +218,10 @@ describe("the relay for Blank, with Notes and GetFlashed set up", () => {
     const plain = await asBlank('GET', '/notes/item?id=gone')
     assert.equal(plain.status, 404); assert.deepEqual(plain.body, { error: 'Not found.' })
     notes.requests.length = 0
-    for (const query of ['', '?id=', `?id=${'x'.repeat(201)}`]) {
+    const bad = ['.', '..', 'a/b', '../x', 'a b', 'a?b', 'a#b', 'a%2Fb', 'é', 'a\\b']
+    assert.equal((await asBlank('GET', `/notes/item?id=${'x'.repeat(200)}`)).status, 404, '200 characters is allowed (and Notes says 404 here)')
+    notes.requests.length = 0
+    for (const query of ['', '?id=', `?id=${'x'.repeat(201)}`, ...bad.map((id) => `?id=${encodeURIComponent(id)}`)]) {
       const res = await asBlank('GET', `/notes/item${query}`)
       assert.equal(res.status, 400, query); assert.deepEqual(res.body, { error: 'Name a note.' })
     }

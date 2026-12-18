@@ -30,13 +30,30 @@ button {
   font-family: inherit;
 }
 
+/* The app's width: 1180px, wider on big screens so the pages fill more of them. */
+:root {
+  --page-max: 1180px;
+}
+
+@media (min-width: 1600px) {
+  :root {
+    --page-max: 1440px;
+  }
+}
+
+@media (min-width: 2200px) {
+  :root {
+    --page-max: 1640px;
+  }
+}
+
 .topbar {
   display: flex;
   flex-wrap: wrap;
   gap: 16px;
   align-items: center;
   justify-content: space-between;
-  max-width: 1180px;
+  max-width: var(--page-max);
   margin: 0 auto;
   padding: 18px 32px;
   border-bottom: 1px solid var(--nav-border);
@@ -555,19 +572,20 @@ button {
 
 /* ---------- The map ---------- */
 
-/* The map is 400 wide in its own units and as tall as its ten rows; its box is at most 480px so it never grows past a phone's
-   look on a wide screen. It is as wide as its box and as tall as its shape (width 100%, height auto), so it scrolls up and down only. */
+/* The map is 400 wide in its own units and as tall as its ten rows. The picture is at most 600px wide; on a wide screen the sea
+   carries on either side of it (the card is up to 960px), so the map is not a narrow strip. It is as wide as its box and as tall as its shape (width 100%, height auto), so it scrolls up and down only. */
 .map-card {
-  max-width: 480px;
+  max-width: 960px;
   margin: 20px auto 0;
   padding: 0;
   overflow: hidden;
-  background: var(--sea);
+  /* Wave marks like the picture's, at its scale, so the sea either side of it looks the same. */
+  background: var(--sea) url('data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20width%3D%22160%22%20height%3D%22250%22%20viewBox%3D%220%200%20160%20250%22%3E%3Cg%20stroke%3D%22%233f86c0%22%20stroke-opacity%3D%220.7%22%20stroke-width%3D%221.6%22%20fill%3D%22none%22%20stroke-linecap%3D%22round%22%3E%3Cpath%20d%3D%22M14%2022%20q2.2%20-2.4%204.4%200%20t4.4%200%22/%3E%3Cpath%20d%3D%22M92%2014%20q2.3%20-2.4%204.7%200%20t4.7%200%22/%3E%3Cpath%20d%3D%22M51%2061%20q2.9%20-2.4%205.8%200%20t5.8%200%22/%3E%3Cpath%20d%3D%22M131%2048%20q2.2%20-2.4%204.4%200%20t4.4%200%22/%3E%3Cpath%20d%3D%22M22%20112%20q2.3%20-2.4%204.5%200%20t4.5%200%22/%3E%3Cpath%20d%3D%22M104%2096%20q2.4%20-2.4%204.8%200%20t4.8%200%22/%3E%3Cpath%20d%3D%22M66%20151%20q1.8%20-2.4%203.6%200%20t3.6%200%22/%3E%3Cpath%20d%3D%22M143%20139%20q2.3%20-2.4%204.5%200%20t4.5%200%22/%3E%3Cpath%20d%3D%22M9%20189%20q2.4%20-2.4%204.9%200%20t4.9%200%22/%3E%3Cpath%20d%3D%22M87%20203%20q2.7%20-2.4%205.4%200%20t5.4%200%22/%3E%3Cpath%20d%3D%22M127%20228%20q1.6%20-2.4%203.3%200%20t3.3%200%22/%3E%3Cpath%20d%3D%22M40%20236%20q2.0%20-2.4%203.9%200%20t3.9%200%22/%3E%3C/g%3E%3C/svg%3E') center top / 240px 375px repeat;
 }
 
 .map-scene {
   position: relative;
-  max-width: 480px;
+  max-width: 600px;
   margin: 0 auto;
 }
 
@@ -640,7 +658,7 @@ button {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 20px;
-  max-width: 1180px;
+  max-width: var(--page-max);
   margin: 0 auto;
   padding: 28px 32px 40px;
 }
@@ -1146,7 +1164,7 @@ button {
 }
 
 .page {
-  max-width: 1180px;
+  max-width: var(--page-max);
   min-width: 0;
   margin: 0 auto;
   padding: 28px 32px 40px;
@@ -1758,6 +1776,7 @@ kbd {
   flex-direction: column;
   gap: 16px;
   max-width: 680px;
+  margin-inline: auto;
 }
 
 .page-sub {
@@ -2838,6 +2857,7 @@ kbd {
   flex-direction: column;
   gap: 22px;
   max-width: 680px;
+  margin-inline: auto;
 }
 
 .settings-section h2 {
@@ -3102,7 +3122,7 @@ a.btn {
 /* ---------- Admin ---------- */
 
 .admin-page {
-  max-width: 1180px;
+  max-width: var(--page-max);
 }
 
 .admin-list {

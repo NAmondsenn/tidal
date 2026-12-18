@@ -8,7 +8,9 @@ import { useEffect, useState, useSyncExternalStore } from 'react'
 import { ApiError, OfflineError, SignedOutError, SOMETHING_WRONG, api } from './api'
 import { liveSecs } from './stats'
 import { applyAppearance } from './theme'
-import type { MeReply, StateReply, StudyState, User } from './types'
+import { sessionGain } from './journey'
+import { readSeen } from './seenPieces'
+import type { MeReply, Session, SessionMoment, StateReply, StudyState, User } from './types'
 
 export type Phase = 'loading' | 'signedOut' | 'pending' | 'declined' | 'ready' | 'offline'
 
@@ -26,6 +28,8 @@ export interface AppState {
   replays: number
   /** A journey overlay (the celebration or the walkthrough) is on screen: the long-session question waits until it closes. */
   momentOpen: boolean
+  /** What the session just stopped with End earned, waiting for its pop-up (JourneyMoments); null when there is nothing to show. */
+  sessionMoment: SessionMoment | null
   /** When (ms) the page last became visible (0: it never was hidden). Nothing the page held before then is known to be current. */
   visibleSince: number
   /** When (ms) the server last answered with the study data (or said it was unchanged): fresh once it is not before visibleSince. */
@@ -38,7 +42,7 @@ const TOAST_MS = 4000
 const ACTIVITY_EVENTS = ['keydown', 'pointerdown', 'pointermove', 'wheel', 'touchstart', 'scroll'] as const
 
 const initial = (): AppState => ({
-  phase: 'loading', user: null, study: null, syncedAt: 0, toast: null, notice: null, selectedSubjectId: null, replays: 0, momentOpen: false, visibleSince: 0, freshAt: 0,
+  phase: 'loading', user: null, study: null, syncedAt: 0, toast: null, notice: null, selectedSubjectId: null, replays: 0, momentOpen: false, sessionMoment: null, visibleSince: 0, freshAt: 0,
 })
 
 let state: AppState = initial()
@@ -137,7 +141,8 @@ const notOlder = (reply: StudyState) => !state.study || reply.rev >= state.study
 function applyStudy(reply: StudyState, extra: Partial<AppState> = {}): void {
   const now = Date.now()
   applied++
-  set({ study: { ...reply, receivedAt: now }, syncedAt: now, freshAt: now, selectedSubjectId: chooseSubject(reply, state.selectedSubjectId), ...extra })
+  const earned = momentFor(state.study, reply, extra.user ?? state.user)
+  set({ study: { ...reply, receivedAt: now }, syncedAt: now, freshAt: now, selectedSubjectId: chooseSubject(reply, state.selectedSubjectId), ...extra, ...(earned ? { sessionMoment: earned } : {}) })
   if (reply.settings?.appearance) applyAppearance(reply.settings.appearance)
 }
 
@@ -245,9 +250,10 @@ export async function markJourneySeen(): Promise<void> {
 
 /**
  * Start (on `subjectId`, else the chosen subject), pause, resume or stop the timer, or confirm it: "I'm still studying", which
- * moves the timer's checked point up to now so the time since it counts towards the islands again.
+ * moves the timer's checked point up to now so the time since it counts towards the islands again. A stop that saved a session
+ * which earned pieces sets the session moment (the pop-up after End), unless `opts.moment` is false.
  */
-export async function timer(action: 'start' | 'pause' | 'resume' | 'stop' | 'confirm', subjectId?: string): Promise<void> {
+export async function timer(action: 'start' | 'pause' | 'resume' | 'stop' | 'confirm', subjectId?: string, opts: { moment?: boolean } = {}): Promise<void> {
   if (action === 'start') {
     const id = subjectId ?? state.selectedSubjectId
     if (!id) return
@@ -258,7 +264,51 @@ export async function timer(action: 'start' | 'pause' | 'resume' | 'stop' | 'con
   // The subject that was running stays chosen after it stops, so the next start is on the same one.
   const running = state.study?.timer.subjectId
   if (action === 'stop' && running) selectSubject(running)
-  await mutate('POST', '/timer', { action })
+  // A stop that goes straight on to something else (the long-session question's "fix the length") shows no session moment.
+  quietStop = action === 'stop' && opts.moment === false ? (state.study?.timer.startedAt ?? null) : null
+  try {
+    await mutate('POST', '/timer', { action })
+  } finally {
+    quietStop = null
+  }
+}
+
+/** The start of a timer whose stop is to show no session moment, while that stop is being saved. */
+let quietStop: number | null = null
+
+/**
+ * The session moment a new reply brings, if any (see SessionMoment in types). Two ways:
+ * - the reply saved sessions the page did not have (a timer stopped here, in Notes, GetFlashed or Blank, or one added by hand):
+ *   the pieces from where the saved journey stood before (which leaves a running timer out, so it is where the session started);
+ * - the page's first state: the pieces beyond what this browser last showed the account (the island card's record), with the
+ *   sessions that ended since then (their time, and their subject if they share one).
+ * Either way only when it earned a piece on the island it ends on.
+ */
+function momentFor(before: StudyState | null, reply: StudyState, user: User | null): SessionMoment | null {
+  if (!user || !reply.journey) return null
+  const { island, upgrades } = reply.journey
+  if (before) {
+    // The sessions this reply saved: a timer's (stopped here, in Notes, GetFlashed or Blank) or one added by hand.
+    const known = new Set(before.sessions.map((x) => x.id))
+    const saved = reply.sessions.filter((x) => !known.has(x.id) && x.startTime !== quietStop)
+    const gain = saved.length ? sessionGain(before.journey, reply.journey) : null
+    return gain ? momentOf(user.id, island, gain.from, upgrades, saved) : null
+  }
+  const seen = readSeen(user.id)
+  const gain = seen ? sessionGain(seen, reply.journey) : null
+  if (!seen || !gain) return null
+  return momentOf(user.id, island, gain.from, upgrades, seen.at === undefined ? [] : reply.sessions.filter((x) => x.endTime > seen.at!))
+}
+
+/** A session moment over `sessions`: their time added up, and their subject when they share one. */
+function momentOf(userId: string, island: number, from: number, to: number, sessions: Session[]): SessionMoment {
+  const subjects = new Set(sessions.map((x) => x.subjectId))
+  return { userId, island, from, to, secs: sessions.reduce((sum, x) => sum + x.duration, 0), subjectId: subjects.size === 1 ? [...subjects][0] : null }
+}
+
+/** The session moment has played (or been closed): nothing waits any more. */
+export function clearSessionMoment(): void {
+  if (state.sessionMoment) set({ sessionMoment: null })
 }
 
 export function selectSubject(id: string | null): void {

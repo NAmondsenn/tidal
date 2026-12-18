@@ -46,8 +46,10 @@ function endTimer(secs: number, counted?: number) {
   const made: Session = {
     id: `made-${t.startedAt}`, subjectId: t.subjectId!, startTime: t.startedAt!, endTime: t.startedAt! + secs * 1000, duration: secs, source: t.source, countedMax,
   }
-  server = { ...server, rev: server.rev + 1, timer: idle, sessions: [...server.sessions, made] }
+  server = { ...server, rev: server.rev + 1, timer: idle, sessions: [...server.sessions, made], journey: { ...server.journey, upgrades: server.journey.upgrades + stopUpgrades } }
 }
+/** How many upgrades the saved session adds to the island (0 unless a test says). */
+let stopUpgrades = 0
 fetchMock.mockImplementation(async (url: string, init: RequestInit = {}) => {
   const method = init.method ?? 'GET'
   const path = url.replace(/^\/api/, '')
@@ -120,6 +122,7 @@ async function closePage() {
 beforeEach(() => {
   vi.useFakeTimers({ now: NOW, toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] })
   refuseStop = false
+  stopUpgrades = 0
   refuseConfirm = false
   fetchMock.mockClear()
   vi.stubGlobal('fetch', fetchMock)
@@ -311,6 +314,28 @@ test('Stop and fix the length stops the timer, then opens the edit sheet for the
   const hours = dialog()!.querySelector<HTMLInputElement>('input[aria-label="Hours"]')!
   expect(hours.value).toBe('3')
   expect(toast()).toBe('')
+})
+
+test('Stop and fix the length after a session that earned pieces opens only the edit sheet, not the session moment over it', async () => {
+  stopUpgrades = 3
+  await open({ timer: running(3 * H + 2000) })
+  await advance(1000)
+  await click(button('Stop and fix the length')!)
+  await settle()
+  await settle()
+  expect(dialogTitle()).toBe('Edit session')
+  expect(q('.moment-session')).toBeNull()
+  expect(host.querySelectorAll('[role="dialog"]').length).toBe(1)
+})
+
+test('Stop now after a session that earned pieces shows the session moment, as End does', async () => {
+  stopUpgrades = 3
+  await open({ timer: running(3 * H + 2000) })
+  await advance(1000)
+  await click(button('Stop now')!)
+  await settle()
+  await settle()
+  expect(q('.moment-session')).not.toBeNull()
 })
 
 test('if the stop is refused the question stays, so nothing is lost', async () => {

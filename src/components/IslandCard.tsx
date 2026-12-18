@@ -47,6 +47,13 @@ function workOut(userId: string, island: number, upgrades: number, before: Drop 
   return from < shown ? { ...plain, fresh: from, gained: shown - from } : plain
 }
 
+/** A drop-in whose pieces the browser already records as seen on this island (the session moment showed them): it does not play. */
+const shownElsewhere = (d: Drop) => {
+  if (d.fresh === undefined || !d.userId) return false
+  const seen = readSeen(d.userId)
+  return !!seen && seen.island === d.island && seen.upgrades >= d.upgrades
+}
+
 const sameDrop = (d: Drop, userId: string, island: number, upgrades: number) =>
   d.userId === userId && d.island === island && d.upgrades === upgrades
 
@@ -108,12 +115,17 @@ export function IslandCard({ journey, figures, onMap, onReplay, preview = false,
       return
     }
     if (waiting) return
+    if (shownElsewhere(now)) {
+      setDrop((d) => (d === now ? { ...d, fresh: undefined, gained: 0 } : d))
+      return
+    }
     const played = setTimeout(() => setDrop((d) => (d === now ? { ...d, fresh: undefined, gained: 0 } : d)), DROP_MS)
     return () => clearTimeout(played)
   }, [now, waiting])
-  // What the picture and the tag show: the drop-in only while someone can see it.
-  const fresh = waiting ? undefined : now.fresh
-  const gained = waiting ? 0 : now.gained
+  // What the picture and the tag show: the drop-in only while someone can see it, and not again for pieces another overlay has
+  // already shown (the session moment after End marks them seen as it closes).
+  const fresh = waiting || shownElsewhere(now) ? undefined : now.fresh
+  const gained = fresh === undefined ? 0 : now.gained
   // The tag's pill comes one tick after the card mounts, so the live region is already on the page when it appears and a
   // screen reader says it (one opened with its words already in it is not read out).
   const [mounted, setMounted] = useState(false)

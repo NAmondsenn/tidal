@@ -1729,25 +1729,6 @@ kbd {
 }
 
 .exam-name {
-  color: var(--accent);
-}
-
-.exam-text {
-  display: block;
-  min-width: 0;
-}
-
-.exam-row:last-child {
-  border-bottom: 0;
-}
-
-.exam-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-}
-
-.exam-name {
   display: block;
   font-size: 14px;
   font-weight: 600;

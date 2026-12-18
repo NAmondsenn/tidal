@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from 'react'
-import { Layers, NotebookPen, Sparkles, type LucideIcon } from 'lucide-react'
 import { ApiError } from '../lib/api'
 import { approveConnect, cancelConnect, leave, readConnect, type ConnectAppId, type ConnectMark, type ConnectRequest } from '../lib/connect'
 import { sessionEnded, signOut, useApp, type Phase } from '../lib/store'
@@ -9,22 +8,22 @@ import { useGoogleOffered } from '../components/useGoogleOffered'
 import { clearAddressMessage, messageFromAddress } from './FrontPage'
 import { SignInCard, type Mode } from './SignInCard'
 import { OfflineCard } from './WaitingCard'
+import blankIcon from '../assets/apps/blank.svg'
+import flashcardsIcon from '../assets/apps/flashcards.svg'
+import notesIcon from '../assets/apps/notes.svg'
 
 const FAILED = "That didn't work. Try again."
 
 /** What GET /api/connect answered while the page was in `phase`: the answer is only good for that phase (a sign-in changes what `auto` means). */
 type Read = { phase: Phase; request: ConnectRequest | null } | { phase: Phase; failed: true }
 
-/** Each app's own icon, so that the card shows which app is asking. */
-const APP_ICONS: Record<ConnectAppId, LucideIcon> = { notes: NotebookPen, flashcards: Layers, blank: Sparkles }
+/** Each app's own icon (the same as its site's), so that the card shows which app is asking. */
+const APP_ICONS: Record<ConnectAppId, string> = { notes: notesIcon, flashcards: flashcardsIcon, blank: blankIcon }
 
 function AppRow({ app }: { app: ConnectRequest['app'] }) {
-  const Icon = APP_ICONS[app.id]
   return (
     <div className="connect-app">
-      <span className="connect-app-icon">
-        <Icon size={22} aria-hidden="true" />
-      </span>
+      <img className="connect-app-icon" src={APP_ICONS[app.id]} alt="" width={40} height={40} data-app={app.id} />
       <span className="connect-app-name">{app.name}</span>
     </div>
   )

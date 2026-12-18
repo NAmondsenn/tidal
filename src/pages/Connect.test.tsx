@@ -379,18 +379,18 @@ test('Blank is named as Blank, with its own icon', async () => {
   await mount()
   expect(host.querySelector('h3')?.textContent).toBe('Continue to Blank as Sam Kerr')
   expect(host.querySelector('.connect-app-name')?.textContent).toBe('Blank')
-  expect(host.querySelector('.connect-app-icon svg')?.classList.contains('lucide-sparkles')).toBe(true)
+  expect(host.querySelector('img.connect-app-icon')?.getAttribute('data-app')).toBe('blank')
   await click(button('Continue'))
   expect(leave.to).toHaveBeenCalledWith(APP_CODE)
 })
 
 test('each app has its own icon: Notes, GetFlashed and Blank', async () => {
-  const icons: [string, string, string][] = [['notes', 'Notes', 'lucide-notebook-pen'], ['flashcards', 'GetFlashed', 'lucide-layers'], ['blank', 'Blank', 'lucide-sparkles']]
+  const icons: [string, string, string][] = [['notes', 'Notes', 'notes'], ['flashcards', 'GetFlashed', 'flashcards'], ['blank', 'Blank', 'blank']]
   for (const [id, name, icon] of icons) {
     serve(sam, { app: { id, name }, via: 'password', auto: false })
     await mount()
-    expect(host.querySelector('.connect-app-icon svg')?.classList.contains(icon), `${name}: ${icon}`).toBe(true)
-    expect(host.querySelectorAll('.connect-app-icon svg'), name).toHaveLength(1)
+    expect(host.querySelector('img.connect-app-icon')?.getAttribute('data-app'), `${name}: ${icon}`).toBe(icon)
+    expect(host.querySelectorAll('.connect-app-icon'), name).toHaveLength(1)
     await act(async () => root.unmount())
     resetStoreForTests()
     root = createRoot(host)
@@ -402,7 +402,7 @@ test('signed out, Blank gets the sign-in card headed "Sign in to continue to Bla
   await mount()
   expect(host.querySelector('#signin-title')?.textContent).toBe('Sign in to continue to Blank')
   expect(text()).toContain('Blank uses your Tidal account.')
-  expect(host.querySelector('.connect-app-icon svg')?.classList.contains('lucide-sparkles')).toBe(true)
+  expect(host.querySelector('img.connect-app-icon')?.getAttribute('data-app')).toBe('blank')
 })
 
 test('an app Tidal does not know is no sign-in: the link-expired card', async () => {

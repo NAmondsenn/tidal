@@ -714,14 +714,11 @@ button {
 }
 
 .connect-app-icon {
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  display: block;
+  flex: none;
   width: 40px;
   height: 40px;
-  border-radius: 12px;
-  background: var(--raised);
-  color: var(--text-2);
+  border-radius: 9px;
 }
 
 .connect-actions {

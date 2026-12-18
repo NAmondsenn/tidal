@@ -494,23 +494,26 @@ test('a refused tick shows why and leaves the row as it was', async () => {
   expect(rowOf('Practical 2').classList.contains('done')).toBe(false)
 })
 
-test('the sheet of coursework has a Done switch showing doneAt; an exam sheet has none', async () => {
+test('the sheet of coursework has a Mark as done switch showing doneAt; an exam sheet has none', async () => {
   await open({ exams: exams.map((e) => (e.id === 'Practical 2' ? { ...e, doneAt: at(8, 10) } : e)) })
   await openRow('Practical 2')
-  const on = field<HTMLButtonElement>('Done')
+  const on = field<HTMLButtonElement>('Mark as done')
   expect([on.getAttribute('role'), on.getAttribute('aria-checked')]).toEqual(['switch', 'true'])
+  // Named apart from the save button, so only one control in the sheet is called Done.
+  expect(field('Done')).toBeNull()
+  expect(qa('[role="dialog"] button').filter((b) => b.textContent?.trim() === 'Done')).toHaveLength(1)
   await click(button('Cancel')!)
   await openRow('Running')
-  expect(field('Done')).toBeNull()
+  expect(field('Mark as done')).toBeNull()
   expect(qa('[role="switch"]')).toHaveLength(0)
 })
 
-test('toggling the Done switch and saving sends done; leaving it alone sends no done', async () => {
+test('toggling the Mark as done switch and saving sends done; leaving it alone sends no done', async () => {
   await open()
   await openRow('Practical 2')
-  expect(field('Done').getAttribute('aria-checked')).toBe('false')
-  await click(field('Done'))
-  expect(field('Done').getAttribute('aria-checked')).toBe('true')
+  expect(field('Mark as done').getAttribute('aria-checked')).toBe('false')
+  await click(field('Mark as done'))
+  expect(field('Mark as done').getAttribute('aria-checked')).toBe('true')
   await click(button('Done')!)
   await settle()
   expect(sent()).toHaveLength(1)
@@ -522,26 +525,26 @@ test('toggling the Done switch and saving sends done; leaving it alone sends no 
   await settle()
   expect('done' in sent()[1].body).toBe(false)
   await openRow('Practical 2')
-  await click(field('Done'))
+  await click(field('Mark as done'))
   await click(button('Done')!)
   await settle()
   expect(sent()[2].body.done).toBe(false)
 })
 
-test('switching the kind to Exam hides the Done switch and sends no done, even for a done entry', async () => {
+test('switching the kind to Exam hides the Mark as done switch and sends no done, even for a done entry', async () => {
   await open({ exams: exams.map((e) => (e.id === 'Practical 2' ? { ...e, doneAt: at(8, 10) } : e)) })
   await openRow('Practical 2')
   await click(qa('[role="radio"]').find((r) => r.textContent === 'Exam')!)
-  expect(field('Done')).toBeNull()
+  expect(field('Mark as done')).toBeNull()
   await click(button('Done')!)
   await settle()
   expect(sent()[0].body.kind).toBe('exam')
   expect('done' in sent()[0].body).toBe(false)
 })
 
-test('a new entry has no Done switch', async () => {
+test('a new entry has no Mark as done switch', async () => {
   await open()
   await click(button('Add entry')!)
   await click(qa('[role="radio"]').find((r) => r.textContent === 'Coursework')!)
-  expect(field('Done')).toBeNull()
+  expect(field('Mark as done')).toBeNull()
 })

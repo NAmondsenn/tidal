@@ -17,7 +17,7 @@ const HOW = { password: 'a password', google: 'Google' }
  * <reason>`.
  * @param {import('./config.mjs').Config} config
  * @param {{ displayName: string, username: string, method: 'password' | 'google', from?: string | null }} signup
- *   `method` is how they signed up; `from` is the name of the app they were signing in to (Notes or GetFlashed), if any
+ *   `method` is how they signed up; `from` is the name of the app they were signing in to (Notes, GetFlashed or Blank), if any
  * @returns {Promise<void>}
  */
 export async function notifySignup(config, { displayName, username, method, from = null }) {

@@ -3,6 +3,7 @@
  * server/stats.mjs (previewSummary) and server/server.mjs (the replies). Times are milliseconds since 1970; a session's
  * `duration` is in seconds.
  */
+import type { ConnectAppId } from './connect'
 
 export interface Subject {
   id: string
@@ -37,7 +38,7 @@ export interface Session {
   endTime: number
   /** Seconds studied. */
   duration: number
-  /** 'manual' for one added by hand, 'notes' or 'flashcards' from those apps, anything else (null, or missing in an old file) from Tidal's own timer. */
+  /** 'manual' for one added by hand, 'notes', 'flashcards' or 'blank' from those apps, anything else (null, or missing in an old file) from Tidal's own timer. */
   source?: string | null
   detail?: string | null
   /** Seconds. Set once a timed session's times are changed: islands count at most this much of it. Never set on one added by hand. */
@@ -113,7 +114,7 @@ export interface Timer {
   detail: string | null
   /** Paused because nobody was active in any app. */
   idle: boolean
-  /** How much of the running timer has been confirmed (ms of its time): by activity in Tidal, Notes or GetFlashed, or an answer to "Still studying?". 0 when no timer runs. */
+  /** How much of the running timer has been confirmed (ms of its time): by activity in Tidal, Notes or GetFlashed (or in a Blank sitting on that subject), or an answer to "Still studying?". 0 when no timer runs. */
   checkedMs: number
   /** How far past the checked point the timer's time still counts towards the islands (ms), which is the Check long sessions setting. */
   checkEveryMs: number
@@ -186,7 +187,7 @@ export interface PreviewReply {
   generatedAt: number
 }
 
-export type AdminAccount = User & { totalSecs: number; apps: ('notes' | 'flashcards')[] }
+export type AdminAccount = User & { totalSecs: number; apps: ConnectAppId[] }
 
 /** GET /api/admin/accounts. */
 export interface AdminAccountsReply {

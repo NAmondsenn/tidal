@@ -30,9 +30,9 @@ const account = (patch: Partial<AdminAccount>): AdminAccount => ({
 })
 const ACCOUNTS: AdminAccount[] = [
   account({ id: 'a0', username: 'nathaniel', displayName: 'Nathaniel', role: 'admin', createdAt: at(1, 8), lastSeenAt: at(9, 13, 30), totalSecs: 36000 }),
-  account({ id: 'u1', username: 'sam.k', displayName: 'Sam Kerr', hasGoogle: true, createdAt: at(2, 9), totalSecs: 5400, apps: ['notes', 'flashcards'] }),
+  account({ id: 'u1', username: 'sam.k', displayName: 'Sam Kerr', hasGoogle: true, createdAt: at(2, 9), totalSecs: 5400, apps: ['notes', 'flashcards', 'blank'] }),
   account({ id: 'p1', username: 'ada', displayName: 'Ada Lovelace', status: 'pending', hasPassword: false, hasGoogle: true, createdAt: at(8, 9, 5), approvedAt: null }),
-  account({ id: 'p2', username: 'bob.b', displayName: 'Bob Brown', status: 'pending', createdAt: at(9, 8, 40), approvedAt: null }),
+  account({ id: 'p2', username: 'bob.b', displayName: 'Bob Brown', status: 'pending', createdAt: at(9, 8, 40), approvedAt: null, apps: ['blank'] }),
   account({ id: 'd1', username: 'dee', displayName: 'Dee Dunne', status: 'declined', hasPassword: false, hasGoogle: true, createdAt: at(3, 9), approvedAt: null, lastSeenAt: at(5, 18, 15), apps: ['flashcards'] }),
 ]
 
@@ -318,8 +318,9 @@ test('Reset password shows the temporary password once, with Copy, and never kee
 test('each account shows the apps it has signed in to, or None', async () => {
   await open()
   const apps = (name: string) => row('Accounts', name).querySelector('[data-label="Apps"]')?.textContent
-  expect(apps('Sam Kerr')).toBe('Notes, GetFlashed')
+  expect(apps('Sam Kerr')).toBe('Notes, GetFlashed, Blank')
   expect(apps('Dee Dunne')).toBe('GetFlashed')
+  expect(apps('Bob Brown')).toBe('Blank')
   expect(apps('Nathaniel')).toBe('None')
   expect(qa('.admin-head span', section('Accounts')).map((s) => s.textContent)).toContain('Apps')
 })

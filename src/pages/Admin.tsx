@@ -4,6 +4,7 @@ import { PageHead } from '../components/PageHead'
 import { Sheet } from '../components/Sheet'
 import { Stepper } from '../components/Stepper'
 import { SOMETHING_WRONG, api } from '../lib/api'
+import { APP_NAMES } from '../lib/connect'
 import { fmtShort, fmtShortDate, fmtWhen } from '../lib/dates'
 import { sessionEnded, showToast, useApp } from '../lib/store'
 import type { AdminAccount, AdminAccountsReply, User } from '../lib/types'
@@ -29,9 +30,7 @@ function signsInWith(a: AdminAccount): string {
   return a.hasGoogle ? 'Google' : 'Password'
 }
 
-const APP_NAMES = { notes: 'Notes', flashcards: 'GetFlashed' } as const
-
-/** "Notes", "GetFlashed", "Notes, GetFlashed" or "None": the apps with a live sign-in. */
+/** "Notes", "GetFlashed", "Blank", "Notes, GetFlashed, Blank" and so on, in that order, or "None": the apps with a live sign-in. */
 const appsOf = (a: AdminAccount) => (a.apps.length ? a.apps.map((id) => APP_NAMES[id]).join(', ') : 'None')
 
 const STATUS_WORDS = { pending: 'Waiting', approved: 'Approved', declined: 'Declined' } as const

@@ -693,7 +693,7 @@ button {
   color: var(--text-muted);
 }
 
-/* ---------- An app signing in through Tidal (Notes, GetFlashed) ---------- */
+/* ---------- An app signing in through Tidal (Notes, GetFlashed, Blank) ---------- */
 
 /* One centred card, with the app's name above it. */
 .connect-main {

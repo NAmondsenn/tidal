@@ -34,7 +34,7 @@ function rememberToasted(id: string): void {
  * Stop now, or Stop and fix the length (which stops it and opens the saved session's edit sheet). Nothing stops unless you press
  * a button. Closing it with Escape or by tapping outside confirms nothing: it comes back when the next interval passes, or when the
  * page is loaded again. If a celebration or the walkthrough is showing, the question waits until it closes. If such a run ends some
- * other way (End, Space, Notes, GetFlashed) and part of it was left uncounted, a state that holds the saved session says once, in a
+ * other way (End, Space, Notes, GetFlashed, Blank) and part of it was left uncounted, a state that holds the saved session says once, in a
  * toast, how long it was and how much counted, unless this page's own Stop was the answer. Nothing is judged from a state the page
  * received before it last became visible: a hidden tab hears nothing, so it waits for a fresh reply before it asks.
  */

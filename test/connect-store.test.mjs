@@ -4,6 +4,7 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { APP_NAMES } from '../server/config.mjs'
 import { openDatabase } from '../server/db.mjs'
 import { createUser, setStatus } from '../server/accounts.mjs'
 import {
@@ -294,4 +295,60 @@ test('appsSignedIn lists the apps each account has a live grant for', () => {
   revokeGrants(db, sam.id, 'revoked', T0 + 5)
   assert.equal(appsSignedIn(db).has(sam.id), false)
   assert.equal(appsSignedIn(db).size, 2)
+})
+
+test('appsSignedIn lists Blank after Notes and GetFlashed, whatever order the grants were made in', () => {
+  const sam = approved('sam'), kim = approved('kim'), lee = approved('lee')
+  issueGrant(db, { app: 'blank', userId: sam.id, now: T0 })
+  issueGrant(db, { app: 'flashcards', userId: sam.id, now: T0 })
+  issueGrant(db, { app: 'notes', userId: sam.id, now: T0 })
+  issueGrant(db, { app: 'blank', userId: kim.id, now: T0 })
+  issueGrant(db, { app: 'notes', userId: kim.id, now: T0 })
+  issueGrant(db, { app: 'blank', userId: lee.id, now: T0 })
+  const map = appsSignedIn(db)
+  assert.deepEqual(map.get(sam.id), ['notes', 'flashcards', 'blank'])
+  assert.deepEqual(map.get(kim.id), ['notes', 'blank'])
+  assert.deepEqual(map.get(lee.id), ['blank'])
+  revokeGrants(db, kim.id, 'revoked', T0 + 5)
+  assert.equal(appsSignedIn(db).has(kim.id), false)
+  assert.equal(appsSignedIn(db).size, 2)
+})
+
+test("appsSignedIn lists the apps in the order APP_NAMES has them, whichever order the grants were made in", () => {
+  const order = Object.keys(APP_NAMES)
+  const permutations = (apps) => (apps.length < 2 ? [apps] : apps.flatMap((app, i) => permutations([...apps.slice(0, i), ...apps.slice(i + 1)]).map((rest) => [app, ...rest])))
+  const all = permutations(order)
+  assert.equal(all.length, 6)
+  all.forEach((made, n) => {
+    const user = approved(`user${n}`)
+    made.forEach((app, i) => issueGrant(db, { app, userId: user.id, now: T0 + i }))
+    assert.deepEqual(appsSignedIn(db).get(user.id), order, `made in the order ${made.join(', ')}`)
+  })
+})
+
+test("Blank has codes and grants of its own: the tables take 'blank', and no other app can swap or use them", () => {
+  const sam = approved('sam')
+  const { v, c } = pkce()
+  const blankCode = () => createCode(db, { app: 'blank', userId: sam.id, challenge: c, now: T0 })
+  assert.equal(takeCode(db, { app: 'notes', code: blankCode(), codeVerifier: v, now: T0 + 1 }), null, "Notes can't swap Blank's code")
+  assert.equal(takeCode(db, { app: 'flashcards', code: blankCode(), codeVerifier: v, now: T0 + 1 }), null, "GetFlashed can't swap Blank's code")
+  assert.equal(takeCode(db, { app: 'blank', code: blankCode(), codeVerifier: v, now: T0 + 59_999 }), sam.id)
+  for (const app of ['notes', 'flashcards']) {
+    const code = createCode(db, { app, userId: sam.id, challenge: c, now: T0 })
+    assert.equal(takeCode(db, { app: 'blank', code, codeVerifier: v, now: T0 + 1 }), null, `Blank can't swap ${app}'s code`)
+  }
+
+  const grant = issueGrant(db, { app: 'blank', userId: sam.id, now: T0 })
+  assert.equal(grantRow(grant).app, 'blank')
+  assert.equal(checkGrant(db, { app: 'blank', grant, now: T0 + 1 }).user.id, sam.id)
+  for (const app of ['notes', 'flashcards']) {
+    assert.deepEqual(checkGrant(db, { app, grant, now: T0 + 1 }), { status: 401, body: { error: 'unknown_grant' } }, `${app} can't use Blank's grant`)
+    const theirs = issueGrant(db, { app, userId: sam.id, now: T0 })
+    assert.equal(checkGrant(db, { app: 'blank', grant: theirs, now: T0 + 1 }).status, 401, `Blank can't use ${app}'s grant`)
+  }
+  // Blank's live grants are kept 50 at a time, as for the others, and the other apps' are not counted.
+  for (let i = 0; i < GRANTS_PER_APP; i++) issueGrant(db, { app: 'blank', userId: sam.id, now: T0 + 10 })
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM grants WHERE user_id = ? AND app = 'blank' AND revoked_at IS NULL").get(sam.id).n, GRANTS_PER_APP)
+  assert.equal(checkGrant(db, { app: 'blank', grant, now: T0 + 11 }).status, 401, 'the oldest ended')
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM grants WHERE user_id = ? AND app != 'blank' AND revoked_at IS NULL").get(sam.id).n, 2)
 })

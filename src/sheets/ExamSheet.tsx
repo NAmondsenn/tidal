@@ -191,7 +191,7 @@ export function ExamSheet({ examId, onClose }: { examId?: string; onClose: () =>
       {asking && exam && (
         <Alert
           title={`Delete “${exam.name}”?`}
-          message="It’s removed from GetFlashed too."
+          message="It’s removed from GetFlashed and Blank too."
           confirmLabel="Delete"
           danger
           onCancel={() => setAsking(false)}

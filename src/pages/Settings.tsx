@@ -390,7 +390,7 @@ function GoogleRow({ user }: { user: User }) {
 function Account({ user }: { user: User }) {
   const [asking, setAsking] = useState(false)
   return (
-    <Section title="Account" foot="Subjects stay in sync with your Notes notebooks and GetFlashed decks.">
+    <Section title="Account" foot="Subjects stay in sync with your Notes notebooks and GetFlashed decks. Blank reads them too.">
       <Row title="Username" detail={user.username} />
       <ProfileForm user={user} />
       {/* Keyed on whether there is a password, so the form starts afresh when a first one is set. */}
@@ -407,7 +407,7 @@ function Account({ user }: { user: User }) {
       {asking && (
         <Alert
           title="Sign out everywhere?"
-          message="This signs you out of Tidal, Notes and GetFlashed on every device, this one too."
+          message="This signs you out of Tidal, Notes, GetFlashed and Blank on every device, this one too."
           confirmLabel="Sign out everywhere"
           danger
           onCancel={() => setAsking(false)}
@@ -579,8 +579,8 @@ function SettingsPage({ study, user }: { study: StudyState; user: User }) {
         <Section
           title="Auto-pause"
           foot={[
-            'A session started in Notes or GetFlashed pauses when there’s been no typing, clicking or scrolling in Notes, GetFlashed or Tidal for this long. The idle time isn’t counted, and it carries on by itself when you’re back. Sessions you start here never pause on their own, so you can study away from the screen.',
-            'When a timer has run this long with no typing, clicking or scrolling in Tidal, Notes or GetFlashed, Tidal asks whether you’re still studying. Until you answer, the time after that doesn’t count towards your islands.',
+            'A session started in Notes, GetFlashed or Blank pauses when there’s been no typing, clicking or scrolling in Notes, GetFlashed or Tidal, or in a Blank sitting on that subject, for this long. The idle time isn’t counted, and it carries on by itself when you’re back. Sessions you start here never pause on their own, so you can study away from the screen.',
+            'When a timer has run this long with no typing, clicking or scrolling in Tidal, Notes or GetFlashed, or in a Blank sitting on that subject, Tidal asks whether you’re still studying. Until you answer, the time after that doesn’t count towards your islands.',
           ]}
         >
           <Row icon={<Pause size={16} />} tone="orange" title="Pause when idle" detail={shown.autoPauseMins === 0 ? 'Off' : `after ${shown.autoPauseMins} min`}>

@@ -1215,10 +1215,14 @@ async function aiCall(req, res, app, grant) {
   if (!aiCallLimit.take(checked.user.id, Date.now())) return send(res, 429, { error: 'busy' })
 
   const strong = body.tier === 'strong'
+  // If the app hangs up before the answer is sent, stop waiting on Anthropic too.
+  const hangup = new AbortController()
+  res.on('close', () => { if (!res.writableFinished) hangup.abort() })
   const answer = await askAnthropic({
     apiUrl: config.ai.apiUrl, key, model: strong ? config.ai.strongModel : config.ai.fastModel, strong,
-    maxTokens: body.maxTokens, content: body.content, timeoutMs: config.ai.timeoutMs,
+    maxTokens: body.maxTokens, content: body.content, timeoutMs: config.ai.timeoutMs, signal: hangup.signal,
   })
+  if (answer.error === 'aborted') return   // nobody is left to answer
   if (answer.ok) {
     if (answer.stopReason === 'refusal') return send(res, 422, { error: 'refused' })
     if (answer.stopReason === 'max_tokens') return send(res, 422, { error: 'too_long' })

@@ -225,6 +225,38 @@ describe('POST /internal/ai', () => {
     await restart({ TIDAL_DATA_KEY: DATA_KEY })
   })
 
+  test('an app that hangs up stops the call to Anthropic, which is logged once without the key and is not a timeout', async () => {
+    await restart()
+    const timeoutsBefore = t.logs().split('AI call: timeout').length - 1
+    const unhandled = []
+    const onUnhandled = (e) => unhandled.push(e)
+    process.on('unhandledRejection', onUnhandled)
+    fake.handler.reply = { body: textBlock('late'), delayMs: 5000 }
+    const seenBefore = messagesSeen(fake)
+    const controller = new AbortController()
+    const call = fetch(`${t.base}/internal/ai`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${APP_KEYS.notes}`, 'X-Tidal-Grant': grants.notes },
+      body: JSON.stringify(ASK),
+      signal: controller.signal,
+    }).catch((e) => e)
+    const start = Date.now()
+    while (messagesSeen(fake) <= seenBefore && Date.now() - start < 3000) await new Promise((r) => setTimeout(r, 25))
+    const droppedBefore = fake.dropped.messages
+    controller.abort()
+    assert.equal((await call).name, 'AbortError')
+    while (fake.dropped.messages === droppedBefore && Date.now() - start < 4500) await new Promise((r) => setTimeout(r, 25))
+    assert.equal(fake.dropped.messages, droppedBefore + 1, 'Anthropic saw its request closed')
+    const logs = t.logs()
+    assert.equal(logs.split('AI call: caller hung up').length - 1, 1)
+    assert.equal(logs.split('AI call: timeout').length - 1, timeoutsBefore, 'a hang-up is not a timeout')
+    assert.ok(!logs.includes('sk-ant'))
+    fake.handler.reply = { body: textBlock('ok') }
+    assert.equal((await ask(ASK)).status, 200, 'and it still answers afterwards')
+    process.off('unhandledRejection', onUnhandled)
+    assert.deepEqual(unhandled, [])
+  })
+
   test('the 61st call in an hour is 429 busy, across the apps, and it is not sent on', async () => {
     await restart()   // a fresh count
     fake.handler.reply = { body: textBlock('ok') }

@@ -296,7 +296,9 @@ export async function startFakeNtfy() {
 export async function startFakeAnthropic() {
   const seen = []
   const handler = { status: null, reply: null }
+  const dropped = { messages: 0 }   // POST /v1/messages requests whose caller closed the connection before the answer
   const server = http.createServer((req, res) => {
+    if (req.method === 'POST' && req.url === '/v1/messages') res.on('close', () => { if (!res.writableFinished) dropped.messages++ })
     const chunks = []
     req.on('data', (chunk) => chunks.push(chunk))
     req.on('end', async () => {
@@ -320,6 +322,7 @@ export async function startFakeAnthropic() {
     url: `http://127.0.0.1:${server.address().port}`,
     seen,
     handler,
+    dropped,
     close: () => new Promise((resolve) => {
       server.closeAllConnections()
       server.close(resolve)

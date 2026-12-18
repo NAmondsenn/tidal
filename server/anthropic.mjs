@@ -32,9 +32,9 @@ function block(part) {
 /**
  * Asks Anthropic one question for an account. `strong` adds the server-side refusal fallback. Gives { ok: true, text, stopReason }
  * when it answers, { ok: false, status, body } when it refuses or fails (body is for the caller to read, never to pass on), and
- * { ok: false, status: null, error: 'timeout' | 'network' } when nothing came back. The key is only ever sent to Anthropic.
+ * { ok: false, status: null, error: 'timeout' | 'network' | 'aborted' } when nothing came back ('aborted': the caller's `signal` fired, which is not a timeout). The key is only ever sent to Anthropic.
  */
-export async function askAnthropic({ apiUrl, key, model, strong, maxTokens, content, timeoutMs }) {
+export async function askAnthropic({ apiUrl, key, model, strong, maxTokens, content, timeoutMs, signal }) {
   const headers = { 'x-api-key': key, 'anthropic-version': VERSION, 'content-type': 'application/json' }
   const request = { model, max_tokens: maxTokens, output_config: { effort: 'low' }, messages: [{ role: 'user', content: content.map(block) }] }
   if (strong) {
@@ -43,9 +43,13 @@ export async function askAnthropic({ apiUrl, key, model, strong, maxTokens, cont
   }
   let res, text
   try {
-    res = await fetch(`${apiUrl}/v1/messages`, { method: 'POST', headers, body: JSON.stringify(request), signal: AbortSignal.timeout(timeoutMs) })
+    res = await fetch(`${apiUrl}/v1/messages`, { method: 'POST', headers, body: JSON.stringify(request), signal: signal ? AbortSignal.any([AbortSignal.timeout(timeoutMs), signal]) : AbortSignal.timeout(timeoutMs) })
     text = await res.text()
   } catch (err) {
+    if (signal?.aborted) {
+      console.warn('AI call: caller hung up')
+      return { ok: false, status: null, error: 'aborted' }
+    }
     const timeout = err?.name === 'TimeoutError' || err?.name === 'AbortError'
     console.warn(`AI call: ${timeout ? 'timeout' : `network error (${err?.name ?? 'unknown'})`}`)
     return { ok: false, status: null, error: timeout ? 'timeout' : 'network' }

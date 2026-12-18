@@ -195,27 +195,23 @@ function midnightOf(key, timeZone) {
   while (dayKey(ms, timeZone) < key) ms += 15 * MIN
   return ms
 }
-test("today's made-up study has ended by now: in the small hours it is only as long as the day so far, from half past two all of it", () => {
+test("today's made-up study is two and a half hours and the streak eight days at every hour, and never starts before midnight", () => {
   for (const timeZone of ['Europe/London', 'Pacific/Kiritimati', 'America/Los_Angeles']) {
     for (let d = 0; d < 9; d++) {
       const day = dayKey(Date.UTC(2026, 9, 20 + d, 12), timeZone)
       const midnight = midnightOf(day, timeZone)
-      for (const mins of [0, 1, 30, 60, 90, 149, 150, 8 * 60, 11 * 60 + 59]) {
+      const all = []
+      for (const mins of [0, 1, 30, 149, 150, 8 * 60, 11 * 60 + 59, 23 * 60 + 59]) {
         const at = midnight + mins * MIN
         const what = `${timeZone} ${new Date(at).toISOString()}`
-        const { journey, preview, fixed } = examplePreview(at, timeZone)
+        const { journey, preview } = examplePreview(at, timeZone)
         assert.equal(journey.day, day, what)
         assert.equal(journey.island, 4, what); assert.equal(journey.upgrades, 30, what)
-        // Never more study today than the day has had so far.
-        assert.ok(preview.todaySecs <= mins * 60, `${what}: ${preview.todaySecs}s today`)
-        if (mins < 150) {
-          // Under today's length, the session began at midnight and is still going: the rest of the day will be different.
-          assert.equal(preview.todaySecs, mins * 60, what); assert.equal(fixed, false, what)
-        } else {
-          // By half past two all of today's session is in, the eighth day of the streak, and the example stays as it is until midnight.
-          assert.equal(preview.todaySecs, 150 * 60, what); assert.equal(preview.streakDays, 8, what); assert.equal(fixed, true, what)
-        }
+        assert.equal(preview.todaySecs, 150 * 60, what); assert.equal(preview.streakDays, 8, what)
+        all.push(preview)
       }
+      // The same all day, so the server makes it once a day.
+      for (const p of all) assert.deepEqual(p, all[0], `${timeZone} ${day}`)
     }
   }
 })

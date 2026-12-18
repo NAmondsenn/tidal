@@ -16,7 +16,7 @@
 - The AI key is never sent to Notes, GetFlashed, Blank or a browser, and never appears in an answer, log line, error or test output.
 - Anthropic only. `anthropic-version: 2026-10-21`. Tiers: `strong` = `claude-sonnet-5-5` (env `TIDAL_AI_STRONG_MODEL`), `fast` = `claude-haiku-5-5` (env `TIDAL_AI_FAST_MODEL`). `output_config: { effort: 'low' }` on both. Strong tier also sends `anthropic-beta: server-side-fallback-2026-07-01` and `fallbacks: 'default'`. No `temperature`, `top_p`, `top_k`, `thinking` or prefill.
 - Key format check: starts `sk-ant-`. Encryption: AES-256-GCM, base64(iv 12 | tag 16 | ciphertext), key from `TIDAL_DATA_KEY` (64 hex).
-- `/internal/ai` limits: body 12 MB, at most 20 images (`image/jpeg` or `image/png`), `maxTokens` 1 to 16000, 60 calls an hour per account across all apps, provider timeout `TIDAL_AI_TIMEOUT_MS` default 120000. Callers wait 150000 ms.
+- `/internal/ai` limits: body 12 MB, at most 20 images (`image/jpeg` or `image/png`), `maxTokens` 1 to 16000, 60 calls an hour per account across all apps, provider timeout `TIDAL_AI_TIMEOUT_MS` default 90000. Callers wait 95000 ms (under Cloudflare's 100 s cut).
 - Copy (exact): "Add your AI key in Tidal." / "AI isn't set up on this server." / "Anthropic refused your AI key. Check it in Tidal." / "Anthropic is busy. Try again in a minute." / "Anthropic didn't answer properly." / "That doesn't look like an Anthropic key (they start with sk-ant-)." / "Anthropic refused that key." / "Couldn't reach Anthropic to check the key. Try again." / "Tidal can't be reached right now."
 - CT 109 load rules for every build and test: check `cat /proc/loadavg` first (wait if above 3), prefix `nice -n 19 timeout 600`, Node tests `--max-old-space-size=768 --test --test-concurrency=1`, vitest `--no-file-parallelism`, one suite at a time, no repeat runs, no equality asserts on DOM nodes or large objects. Node is `$HOME/tools/node/bin` (put it on PATH).
 - British spelling in copy and comments. Comments in the repos' own plain style.
@@ -27,7 +27,7 @@
 - A key, or any part of it, leaking: in `GET /api/me`, an error message passed through from Anthropic, a log line on failure, or a test snapshot. Expected: only `aiKey: true|false` ever leaves Tidal.
 - A grant that is pending, revoked, declined or for a deleted account calling `/internal/ai`. Expected: 401/403 as other internal routes, and no request reaches Anthropic.
 - Notes' biggest summary (20 JPEG pictures, about 9.5 MB of base64) going through Tidal. Expected: accepted (12 MB limit), not cut off by the 2 MB limit other internal routes use.
-- Tidal slow or down while Notes or GetFlashed waits. Expected: the app answers "Tidal can't be reached right now." within 150 s, and Notes' one-summary-at-a-time lock is released.
+- Tidal slow or down while Notes or GetFlashed waits. Expected: the app answers within 95 s ("Tidal can't be reached right now." when Tidal is down, the timeout copy when it is slow), and Notes' one-summary-at-a-time lock is released.
 - `TIDAL_DATA_KEY` missing or changed. Expected: Tidal starts; saving or using a key answers 503 "AI isn't set up on this server."; a key that no longer decrypts answers 409 `no_key` (as if none were saved) rather than crashing.
 
 ---
@@ -43,7 +43,7 @@
 
 **Interfaces:**
 - Produces: `encryptSecret(dataKey: Buffer, text: string): string`, `decryptSecret(dataKey: Buffer, blob: string): string | null` (null when it doesn't decrypt), `saveAiKey(db, dataKey, userId, key): void`, `readAiKey(db, dataKey, userId): string | null`, `removeAiKey(db, userId): void`, `hasAiKey(db, userId): boolean` in `server/ai-key.mjs`.
-- Produces: `config.dataKey: Buffer | null` (from `TIDAL_DATA_KEY`, 64 hex or blank; anything else fails `loadConfig`), `config.ai = { apiUrl, strongModel, fastModel, timeoutMs }` from `TIDAL_ANTHROPIC_API_URL` (default `https://api.anthropic.com`), `TIDAL_AI_STRONG_MODEL`, `TIDAL_AI_FAST_MODEL`, `TIDAL_AI_TIMEOUT_MS` (1000 to 600000, default 120000).
+- Produces: `config.dataKey: Buffer | null` (from `TIDAL_DATA_KEY`, 64 hex or blank; anything else fails `loadConfig`), `config.ai = { apiUrl, strongModel, fastModel, timeoutMs }` from `TIDAL_ANTHROPIC_API_URL` (default `https://api.anthropic.com`), `TIDAL_AI_STRONG_MODEL`, `TIDAL_AI_FAST_MODEL`, `TIDAL_AI_TIMEOUT_MS` (1000 to 600000, default 90000).
 - Migration 3: `ALTER TABLE users ADD COLUMN ai_key_enc TEXT`.
 
 - [ ] **Step 1: Write the failing tests** in `test/ai-key.test.mjs`:
@@ -116,13 +116,13 @@
 ### Task 4: Summaries through Tidal, for every account
 
 **Files:**
-- Modify: `server/summary-ai.mjs` (keep the prompt, `defang`, the picture checks and limits; replace the Anthropic call), `server/tidal-client.mjs` (add `ai(grant, body)` with a 150000 ms timeout), `server/config.mjs` (drop `ANTHROPIC_API_KEY`, `ANTHROPIC_API_URL`, `NOTES_SUMMARY_MODEL`), `server/server.mjs` (`summary()` at :168-236; drop the admin-only 403 at :469-471 and the 404 "not set up" for a missing key), `src/components/SummaryPanel.tsx`, `src/editor/NoteView.tsx:198-199`, `src/lib/summary.ts` (`summaryMessage`)
+- Modify: `server/summary-ai.mjs` (keep the prompt, `defang`, the picture checks and limits; replace the Anthropic call), `server/tidal-client.mjs` (add `ai(grant, body)` with a 95000 ms timeout), `server/config.mjs` (drop `ANTHROPIC_API_KEY`, `ANTHROPIC_API_URL`, `NOTES_SUMMARY_MODEL`), `server/server.mjs` (`summary()` at :168-236; drop the admin-only 403 at :469-471 and the 404 "not set up" for a missing key), `src/components/SummaryPanel.tsx`, `src/editor/NoteView.tsx:198-199`, `src/lib/summary.ts` (`summaryMessage`)
 - Delete: `server/testing/fake-anthropic.mjs` once nothing imports it
 - Test: `server/server.test.mjs` (summary tests), `server/tidal-client.test.mjs`, `src/components/SummaryPanel.test.tsx`, `src/lib/summary.test.ts`; `server/testing/fake-tidal.mjs` gains a `/internal/ai` handler with `aiSeen` and an overridable `aiHandler`
 
 **Interfaces:**
 - Consumes: Tidal's `POST /internal/ai` (Task 3), body `{ tier: 'strong', maxTokens: 4096, content }`.
-- Produces: `summaryAi({ tidal }).summarise({ grant, title, text, images }): Promise<{ ok: true, summary } | { ok: false, status, error }>` in `server/summary-ai.mjs`. Mapping: Tidal 409 → 409 "Add your AI key in Tidal."; 422 refused/too_long → 422 with the current refusal and too-long copy; 429 → 429 (current "too many" copy); 502 → 502 with Tidal's `message`; 503 → 503 "AI isn't set up on this server."; 504 or no answer in 150 s → 504 (current timeout copy); unreachable → 502 "Tidal can't be reached right now.".
+- Produces: `summaryAi({ tidal }).summarise({ grant, title, text, images }): Promise<{ ok: true, summary } | { ok: false, status, error }>` in `server/summary-ai.mjs`. Mapping: Tidal 409 → 409 "Add your AI key in Tidal."; 422 refused/too_long → 422 with the current refusal and too-long copy; 429 → 429 (current "too many" copy); 502 → 502 with Tidal's `message`; 503 → 503 "AI isn't set up on this server."; 504 or no answer in 95 s → 504 (current timeout copy); unreachable → 502 "Tidal can't be reached right now.".
 - Front end: summaries show for every signed-in account (not the demo); a 409 shows "Add your AI key in Tidal." with a link to Tidal's `/settings` (the account's `tidalUrl`).
 
 - [ ] **Step 1: Write the failing tests**: in `server/server.test.mjs` replace `aiEnv` with fake-Tidal AI handlers and assert `a non-admin account gets a summary`, `the request Tidal saw has tier strong, the note in <note> tags and the JPEG pictures as image parts`, `Tidal 409 → 409 with the exact copy`, `Tidal unreachable → 502 "Tidal can't be reached right now." and the next summary is not refused as busy`, `the server has no ANTHROPIC_ setting left` (grep config for the names in a test). In `SummaryPanel.test.tsx`: `shows for a non-admin account`, `409 shows the Tidal link`.
@@ -136,7 +136,7 @@
 ### Task 5: Explain and generate through Tidal
 
 **Files:**
-- Modify: `server.js` (`askModel` at :2889-2920 calls Tidal; remove `PUT/DELETE /api/settings/api-key` at :2671-2700, `checkApiKey` :2658, the OpenAI branch, the `ANTHROPIC_*`/`OPENAI_*` settings at :33-36, `hasKey`/`provider` in `settingsFor` :2540; migration 12 sets `api_key_enc = NULL`), `lib/tidal-client.js` (`ai(grant, body)` with `timeoutMs: 150000`), `public/app.js` (Settings "AI card generation" :3628-3710 becomes one line "Uses the AI key in your Tidal account." with a link to Tidal settings; remove `saveApiKey`/`removeApiKey` :968-1010; no-key copy at :3885-3888 and :1410-1416 becomes "Add your AI key in Tidal.")
+- Modify: `server.js` (`askModel` at :2889-2920 calls Tidal; remove `PUT/DELETE /api/settings/api-key` at :2671-2700, `checkApiKey` :2658, the OpenAI branch, the `ANTHROPIC_*`/`OPENAI_*` settings at :33-36, `hasKey`/`provider` in `settingsFor` :2540; migration 12 sets `api_key_enc = NULL`), `lib/tidal-client.js` (`ai(grant, body)` with `timeoutMs: 95000`), `public/app.js` (Settings "AI card generation" :3628-3710 becomes one line "Uses the AI key in your Tidal account." with a link to Tidal settings; remove `saveApiKey`/`removeApiKey` :968-1010; no-key copy at :3885-3888 and :1410-1416 becomes "Add your AI key in Tidal.")
 - Test: `test/study.test.js` and the other files listing `startMockProvider`/`api-key` (`auth`, `demo`, `accounts-migration`, `security`), `test/fake-tidal.js` (adds `/internal/ai` with `aiSeen`/`aiHandler`), `test/helpers.js` (drop the AI URLs and `startMockProvider`)
 
 **Interfaces:**

@@ -80,6 +80,46 @@ describe('the AI key on your account', () => {
   })
 })
 
+describe('more about the AI key', () => {
+  test('the 11th check in an hour is 429 and never reaches Anthropic', async () => {
+    const fake = await startFakeAnthropic()
+    const t = await startServer({ env: { TIDAL_DATA_KEY: DATA_KEY, TIDAL_ANTHROPIC_API_URL: fake.url } })
+    try {
+      const sam = await t.approved('sam')
+      for (let i = 0; i < 10; i++) assert.equal((await call(t, sam.cookie, 'PUT', '/me/ai-key', { key: GOOD })).status, 204)
+      const seen = fake.seen.length
+      const res = await call(t, sam.cookie, 'PUT', '/me/ai-key', { key: GOOD })
+      assert.equal(res.status, 429); assert.deepEqual(res.body, { error: 'Too many tries. Try again later.' })
+      assert.equal(fake.seen.length, seen)
+    } finally { await t.stop(); await fake.close() }
+  })
+
+  test('DELETE without a session is 401', async () => {
+    const fake = await startFakeAnthropic()
+    const t = await startServer({ env: { TIDAL_DATA_KEY: DATA_KEY, TIDAL_ANTHROPIC_API_URL: fake.url } })
+    try {
+      const res = await fetch(`${t.base}/api/me/ai-key`, { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: '{}' })
+      assert.equal(res.status, 401)
+    } finally { await t.stop(); await fake.close() }
+  })
+
+  test('after a restart with a different TIDAL_DATA_KEY, aiKey is false and the failed check logs no key', async () => {
+    const fake = await startFakeAnthropic()
+    const t = await startServer({ env: { TIDAL_DATA_KEY: DATA_KEY, TIDAL_ANTHROPIC_API_URL: fake.url } })
+    try {
+      const sam = await t.approved('sam')
+      await call(t, sam.cookie, 'PUT', '/me/ai-key', { key: GOOD })
+      assert.equal((await call(t, sam.cookie, 'GET', '/me')).body.user.aiKey, true)
+      await t.restart({ TIDAL_DATA_KEY: 'cd'.repeat(32) })
+      assert.equal((await call(t, sam.cookie, 'GET', '/me')).body.user.aiKey, false)
+      fake.handler.status = 500
+      await call(t, sam.cookie, 'PUT', '/me/ai-key', { key: GOOD })
+      assert.match(t.logs(), /AI key check: status 500/)
+      assert.ok(!t.logs().includes('sk-ant'))
+    } finally { await t.stop(); await fake.close() }
+  })
+})
+
 describe('the AI key without TIDAL_DATA_KEY', () => {
   test("PUT answers 503 \"AI isn't set up on this server.\" and aiKey is false", async () => {
     const fake = await startFakeAnthropic()

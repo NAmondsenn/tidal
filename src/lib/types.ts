@@ -189,7 +189,7 @@ export interface PreviewReply {
   generatedAt: number
 }
 
-export type AdminAccount = User & { totalSecs: number; apps: ConnectAppId[] }
+export type AdminAccount = Omit<User, 'aiKey'> & { totalSecs: number; apps: ConnectAppId[] }
 
 /** GET /api/admin/accounts. */
 export interface AdminAccountsReply {

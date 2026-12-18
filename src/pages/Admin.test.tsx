@@ -26,7 +26,7 @@ const STUDY: StudyState = {
 }
 const account = (patch: Partial<AdminAccount>): AdminAccount => ({
   id: 'x', username: 'x', displayName: 'X', email: null, role: 'user', status: 'approved',
-  createdAt: at(1, 9), approvedAt: at(1, 10), lastSeenAt: null, hasPassword: true, hasGoogle: false, aiKey: false, totalSecs: 0, apps: [], ...patch,
+  createdAt: at(1, 9), approvedAt: at(1, 10), lastSeenAt: null, hasPassword: true, hasGoogle: false, totalSecs: 0, apps: [], ...patch,
 })
 const ACCOUNTS: AdminAccount[] = [
   account({ id: 'a0', username: 'nathaniel', displayName: 'Nathaniel', role: 'admin', createdAt: at(1, 8), lastSeenAt: at(9, 13, 30), totalSecs: 36000 }),
@@ -46,7 +46,7 @@ let me: User
 let refusals: Record<string, { status: number; error: string }>
 const fetchMock = vi.fn()
 const reply = (status: number, body: unknown) => ({ ok: status < 400, status, json: async () => body })
-const toUser = ({ totalSecs, apps, ...user }: AdminAccount): User => (void totalSecs, void apps, user)
+const toUser = ({ totalSecs, apps, ...user }: AdminAccount): User => (void totalSecs, void apps, { ...user, aiKey: false })
 fetchMock.mockImplementation(async (url: string, init: RequestInit = {}) => {
   const method = init.method ?? 'GET'
   const path = url.replace(/^\/api/, '')

@@ -475,7 +475,8 @@ function AiSection({ user }: { user: User }) {
             <input
               id={`${id}-key`}
               type="password"
-              autoComplete="off"
+              name="anthropic-api-key"
+              autoComplete="new-password"
               autoCapitalize="none"
               spellCheck={false}
               placeholder="sk-ant-..."
@@ -499,7 +500,7 @@ function AiSection({ user }: { user: User }) {
         <>
           <Row title="AI key" detail="Saved" />
           <div className="settings-actions">
-            <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => setReplacing(true)}>
+            <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => { setError(''); setReplacing(true) }}>
               Replace
             </button>
             <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => void remove()}>

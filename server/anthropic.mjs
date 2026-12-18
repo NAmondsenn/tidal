@@ -14,8 +14,11 @@ export async function checkKey(apiUrl, key) {
     })
     await res.body?.cancel()
     if (res.ok) return 'ok'
-    return res.status === 401 || res.status === 403 ? 'refused' : 'unreachable'
-  } catch {
+    if (res.status === 401 || res.status === 403) return 'refused'
+    console.warn(`AI key check: status ${res.status}`)
+    return 'unreachable'
+  } catch (err) {
+    console.warn(`AI key check: network error (${err?.name ?? 'unknown'})`)
     return 'unreachable'
   }
 }

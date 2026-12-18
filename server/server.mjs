@@ -225,6 +225,8 @@ const usernameLockout = createLockout({ windowMs: 24 * HOUR, softLimit: 10, capM
 // answers no sooner than this after it came in, so how long it takes says nothing about which it was.
 const FAILED_SIGN_IN_MS = 500
 // Five sign-ups an hour from one address. Only the sign-ups that are made count.
+// Each check of a typed AI key is a call to Anthropic, so an account may make only so many an hour.
+const aiKeyCheckLimit = createRateLimit({ windowMs: HOUR, max: 10 })
 const signupLimit = createRateLimit({ windowMs: HOUR, max: 5 })
 const SIGN_UPS_CLOSED = 'Sign-ups are closed for now.'
 const signInCookie = (req, token) => setCookie(req, COOKIE, token, COOKIE_SECS)
@@ -782,6 +784,7 @@ async function saveOwnAiKey(req, res, user) {
   const body = (await readJson(req, 10_000)) ?? {}
   const key = typeof body.key === 'string' ? body.key.trim() : ''
   if (!key.startsWith('sk-ant-')) fail(400, "That doesn't look like an Anthropic key (they start with sk-ant-).")
+  if (!aiKeyCheckLimit.take(user.id, Date.now())) fail(429, 'Too many tries. Try again later.')
   const verdict = await checkKey(config.ai.apiUrl, key)
   if (verdict === 'refused') fail(400, 'Anthropic refused that key.')
   if (verdict !== 'ok') fail(502, "Couldn't reach Anthropic to check the key. Try again.")

@@ -800,4 +800,5 @@ test('an error from the server is shown under the field, and the key stays to be
   await settle()
   expect(section('AI')!.querySelector('.form-error')?.textContent).toBe('Anthropic refused that key.')
   expect(button('Save', section('AI')!)).toBeTruthy()
+  expect(field('Anthropic key', section('AI')!).value).toBe('sk-ant-nope')
 })

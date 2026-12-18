@@ -26,7 +26,7 @@ const STUDY: StudyState = {
 }
 const account = (patch: Partial<AdminAccount>): AdminAccount => ({
   id: 'x', username: 'x', displayName: 'X', email: null, role: 'user', status: 'approved',
-  createdAt: at(1, 9), approvedAt: at(1, 10), lastSeenAt: null, hasPassword: true, hasGoogle: false, totalSecs: 0, apps: [], ...patch,
+  createdAt: at(1, 9), approvedAt: at(1, 10), lastSeenAt: null, hasPassword: true, hasGoogle: false, aiKey: false, totalSecs: 0, apps: [], ...patch,
 })
 const ACCOUNTS: AdminAccount[] = [
   account({ id: 'a0', username: 'nathaniel', displayName: 'Nathaniel', role: 'admin', createdAt: at(1, 8), lastSeenAt: at(9, 13, 30), totalSecs: 36000 }),

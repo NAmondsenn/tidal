@@ -18,7 +18,7 @@ const flush = () => act(async () => { await new Promise((r) => setTimeout(r, 0))
 
 const user = (over: Partial<User> = {}): User => ({
   id: 'u1', username: 'sam.k', displayName: 'Sam Kerr', email: null, role: 'user', status: 'approved',
-  createdAt: 0, approvedAt: 0, lastSeenAt: null, hasPassword: true, hasGoogle: false, ...over,
+  createdAt: 0, approvedAt: 0, lastSeenAt: null, hasPassword: true, hasGoogle: false, aiKey: false, ...over,
 })
 const study = (over: Partial<StudyState> = {}): StudyState => ({
   rev: 1,

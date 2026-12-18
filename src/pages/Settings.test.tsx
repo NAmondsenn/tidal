@@ -27,7 +27,7 @@ const idle: Timer = { active: false, paused: false, subjectId: null, startedAt: 
 const SETTINGS: Settings = { dailyGoalMins: 120, appearance: 'light', autoPauseMins: 10, promptEnabled: true, promptAfterMins: 2, longSessionHours: 3 }
 const baseUser: User = {
   id: 'u1', username: 'sam.k', displayName: 'Sam Kerr', email: 'sam@example.com', role: 'user', status: 'approved',
-  createdAt: 0, approvedAt: 0, lastSeenAt: null, hasPassword: true, hasGoogle: false,
+  createdAt: 0, approvedAt: 0, lastSeenAt: null, hasPassword: true, hasGoogle: false, aiKey: false,
 }
 
 /* ---------- A pretend server ---------- */
@@ -59,6 +59,14 @@ fetchMock.mockImplementation(async (url: string, init: RequestInit = {}) => {
     const { displayName, email, newPassword } = body
     me = { ...me, ...(displayName !== undefined && { displayName }), ...(email !== undefined && { email: email || null }), ...(newPassword && { hasPassword: true }) }
     return reply(200, { user: me })
+  }
+  if (path === '/me/ai-key' && method === 'PUT') {
+    me = { ...me, aiKey: true }
+    return { ok: true, status: 204, json: async () => { throw new Error('no body') } }
+  }
+  if (path === '/me/ai-key' && method === 'DELETE') {
+    me = { ...me, aiKey: false }
+    return { ok: true, status: 204, json: async () => { throw new Error('no body') } }
   }
   if (path === '/me' && method === 'DELETE') return reply(200, { ok: true })
   if (path === '/me/google' && method === 'DELETE') {
@@ -177,7 +185,7 @@ test('Settings has its sections in order, each with its footer, British "colour"
   await open()
   expect(text('.page-head h1')).toBe('Settings')
   expect(qa('.settings-section h2').map((h) => h.textContent)).toEqual([
-    'Daily goal', 'Auto-pause', 'Study question', 'Appearance', 'Subjects', 'Account', 'Data', 'Delete account',
+    'Daily goal', 'Auto-pause', 'Study question', 'Appearance', 'Subjects', 'Account', 'AI', 'Data', 'Delete account',
   ])
   expect(section('Daily goal')!.querySelector('.settings-foot')?.textContent).toBe('Meet your goal on more days each week to grow a bigger island.')
   expect(section('Auto-pause')!.querySelector('.settings-foot')?.textContent).toBe(
@@ -749,4 +757,47 @@ test('a Google-only account deletes with the username alone; told to sign in aga
 test('the admin account has no Delete account (the server refuses it)', async () => {
   await open({}, { role: 'admin' })
   expect(section('Delete account')).toBeUndefined()
+})
+
+/* ---------- The AI key ---------- */
+
+test('the AI section shows Save when there is no key, and Saved with Replace and Remove when there is', async () => {
+  await open()
+  const none = section('AI')!
+  expect(none.querySelector('.settings-foot')?.textContent).toBe('Used for Notes summaries and GetFlashed cards. Billed to your Anthropic account.')
+  expect(field('Anthropic key', none).type).toBe('password')
+  expect(button('Save', none)).toBeTruthy()
+  expect(button('Remove', none)).toBeUndefined()
+  await closePage()
+  await open({}, { aiKey: true })
+  const saved = section('AI')!
+  expect(saved.textContent).toContain('Saved')
+  expect(button('Replace', saved)).toBeTruthy()
+  expect(button('Remove', saved)).toBeTruthy()
+  expect(qa('input', saved).length).toBe(0)
+})
+
+test('saving sends PUT /me/ai-key with the typed key, clears the field and then shows Saved', async () => {
+  await open()
+  await type(field('Anthropic key', section('AI')!), 'sk-ant-typed-123')
+  await click(button('Save', section('AI')!)!)
+  await settle()
+  expect(sent('/me/ai-key', 'PUT')).toEqual([{ method: 'PUT', body: { key: 'sk-ant-typed-123' } }])
+  expect(section('AI')!.textContent).toContain('Saved')
+  expect(host.textContent).not.toContain('sk-ant')
+  await click(button('Remove', section('AI')!)!)
+  await settle()
+  expect(sent('/me/ai-key', 'DELETE').length).toBe(1)
+  expect(button('Save', section('AI')!)).toBeTruthy()
+  expect(field('Anthropic key', section('AI')!).value).toBe('')
+})
+
+test('an error from the server is shown under the field, and the key stays to be fixed', async () => {
+  refusals['PUT /me/ai-key'] = { status: 400, error: 'Anthropic refused that key.' }
+  await open()
+  await type(field('Anthropic key', section('AI')!), 'sk-ant-nope')
+  await click(button('Save', section('AI')!)!)
+  await settle()
+  expect(section('AI')!.querySelector('.form-error')?.textContent).toBe('Anthropic refused that key.')
+  expect(button('Save', section('AI')!)).toBeTruthy()
 })

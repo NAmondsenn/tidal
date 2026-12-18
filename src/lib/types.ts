@@ -158,6 +158,8 @@ export interface User {
   lastSeenAt: number | null
   hasPassword: boolean
   hasGoogle: boolean
+  /** Whether an AI key is saved that Tidal can use. */
+  aiKey: boolean
 }
 
 /** GET /api/me (also what PATCH /api/me answers). Sign-in and sign-up answer { status, user }. */

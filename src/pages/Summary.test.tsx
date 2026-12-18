@@ -53,7 +53,7 @@ const idle: Timer = { active: false, paused: false, subjectId: null, startedAt: 
 
 const me: User = {
   id: 'u1', username: 'sam.k', displayName: 'Sam Kerr', email: null, role: 'user', status: 'approved',
-  createdAt: 0, approvedAt: 0, lastSeenAt: null, hasPassword: true, hasGoogle: false,
+  createdAt: 0, approvedAt: 0, lastSeenAt: null, hasPassword: true, hasGoogle: false, aiKey: false,
 }
 
 /* ---------- A pretend server that runs the timer ---------- */

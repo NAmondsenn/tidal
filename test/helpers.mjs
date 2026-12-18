@@ -284,3 +284,37 @@ export async function startFakeNtfy() {
     }),
   }
 }
+
+/* ---------- A stand-in for Anthropic ---------- */
+
+/**
+ * A fake Anthropic API on a free port. `url` is its address. Each request is kept in `seen` as { method, path, headers, body }.
+ * On /v1/models it accepts a key containing "good" (200) and refuses any other (401); set `handler.status` to a number to
+ * answer that for every request instead (500 to make it look broken).
+ */
+export async function startFakeAnthropic() {
+  const seen = []
+  const handler = { status: null }
+  const server = http.createServer((req, res) => {
+    const chunks = []
+    req.on('data', (chunk) => chunks.push(chunk))
+    req.on('end', () => {
+      seen.push({ method: req.method, path: req.url, headers: req.headers, body: Buffer.concat(chunks).toString('utf8') })
+      const key = String(req.headers['x-api-key'] ?? '')
+      const status = handler.status ?? (req.url === '/v1/models' && key.includes('good') ? 200 : 401)
+      res.writeHead(status, { 'Content-Type': 'application/json' })
+      res.end('{}')
+    })
+  })
+  server.unref()
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
+  return {
+    url: `http://127.0.0.1:${server.address().port}`,
+    seen,
+    handler,
+    close: () => new Promise((resolve) => {
+      server.closeAllConnections()
+      server.close(resolve)
+    }),
+  }
+}

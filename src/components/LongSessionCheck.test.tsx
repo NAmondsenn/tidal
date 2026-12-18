@@ -20,7 +20,7 @@ const STARTED = NOW - 5 * H // the timers below began five hours ago (wall clock
 const subjects: Subject[] = [{ id: 's1', name: 'CSC2031', color: '#007aff' }]
 const baseUser: User = {
   id: 'u1', username: 'sam.k', displayName: 'Sam Kerr', email: null, role: 'user', status: 'approved',
-  createdAt: 0, approvedAt: 0, lastSeenAt: null, hasPassword: true, hasGoogle: false,
+  createdAt: 0, approvedAt: 0, lastSeenAt: null, hasPassword: true, hasGoogle: false, aiKey: false,
 }
 const SETTINGS: Settings = { dailyGoalMins: 120, appearance: 'dark', autoPauseMins: 10, promptEnabled: false, promptAfterMins: 2, longSessionHours: 3 }
 const idle: Timer = { active: false, paused: false, subjectId: null, startedAt: null, elapsedMs: 0, source: null, detail: null, idle: false, checkedMs: 0, checkEveryMs: 10_800_000 }

@@ -27,7 +27,7 @@ const calls = (key: string) => fetchMock.mock.calls.filter(([url, init]) => `${i
 const ok = (body: unknown): Answer => ({ status: 200, body })
 const idle: Timer = { active: false, paused: false, subjectId: null, startedAt: null, elapsedMs: 0, source: null, detail: null, idle: false, checkedMs: 0, checkEveryMs: 10_800_000 }
 const user = (status: User['status'] = 'approved'): User => ({
-  id: 'u1', username: 'nat', displayName: 'Nat', email: null, role: 'user', status, createdAt: 0, approvedAt: null, lastSeenAt: null, hasPassword: true, hasGoogle: false,
+  id: 'u1', username: 'nat', displayName: 'Nat', email: null, role: 'user', status, createdAt: 0, approvedAt: null, lastSeenAt: null, hasPassword: true, hasGoogle: false, aiKey: false,
 })
 function study(rev = 1, timerPatch: Partial<Timer> = {}): StudyState {
   return {

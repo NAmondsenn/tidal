@@ -29,7 +29,7 @@ const preview: Omit<Preview, 'journey'> = {
   totalSecs: 3600, todaySecs: 0, goalSecs: 7200, week: { start: '2026-12-07', days: [0, 0, 0, 0, 0, 0, 0], goalDays: 0 }, streakDays: 0, weeksActive: 0,
 }
 const sam: User = {
-  id: 'u1', username: 'sam', displayName: ' Sam Kerr ', email: null, role: 'user', status: 'approved', createdAt: 0, approvedAt: null, lastSeenAt: null, hasPassword: true, hasGoogle: false,
+  id: 'u1', username: 'sam', displayName: ' Sam Kerr ', email: null, role: 'user', status: 'approved', createdAt: 0, approvedAt: null, lastSeenAt: null, hasPassword: true, hasGoogle: false, aiKey: false,
 }
 const study = { rev: 1, subjects: [], exams: [], sessions: [], timer: { active: false }, settings: {}, journey: NEW_JOURNEY }
 const NOTES = { app: { id: 'notes', name: 'Notes' }, via: 'password', auto: false }

@@ -61,6 +61,8 @@ import { dayKey } from './stats.mjs'
 import { examplePreview } from './example.mjs'
 import { islandTable } from './journey.mjs'
 import { createStore } from './store.mjs'
+import { saveAiKey, readAiKey, removeAiKey } from './ai-key.mjs'
+import { checkKey } from './anthropic.mjs'
 import {
   emptyState, normaliseState, addSubject, updateSubject, deleteSubject, reconcile, reconcileExams, createExam, updateExam, deleteExam,
   addManualSession, updateSession, deleteSession, clearSessions, timerAction, noteActivity, canIdlePause, pauseIfIdle, appTimerState, appTimerAction, blankStudy, blankSubject, updateSettings, publicState,
@@ -270,7 +272,7 @@ async function signup(req, res) {
   // The admin's phone is told, but the reply doesn't wait for it. notifySignup never throws, and were it ever to, the catch
   // keeps that from ending the server.
   notifySignup(config, { displayName: user.displayName, username: user.username, method: 'password', from: connecting ? connecting.app.name : null }).catch(() => {})
-  send(res, 200, { status: user.status, user: findUser(db, user.id) }, { 'Set-Cookie': [signInCookie(req, token), ...connectCookieAfterSignIn(req, connecting, token, now)] })
+  send(res, 200, { status: user.status, user: withAiKey(findUser(db, user.id)) }, { 'Set-Cookie': [signInCookie(req, token), ...connectCookieAfterSignIn(req, connecting, token, now)] })
 }
 
 /**
@@ -311,7 +313,7 @@ async function login(req, res) {
   const signedInAt = Date.now()
   const token = startSession(db, user.id, signedInAt, 'password')
   const cookies = [signInCookie(req, token), ...connectCookieAfterSignIn(req, connectRequest(req, signedInAt), token, signedInAt)]
-  send(res, 200, { status: user.status, user: findUser(db, user.id) }, { 'Set-Cookie': cookies })
+  send(res, 200, { status: user.status, user: withAiKey(findUser(db, user.id)) }, { 'Set-Cookie': cookies })
 }
 
 /* ---------- Signing in with Google ---------- */
@@ -640,10 +642,12 @@ async function api(req, res, route) {
   if (!user) return send(res, 401, { error: 'Sign in first.' })
   // Sent with the replies the app polls for, so the cookie lasts as long as the session it stands for.
   const keepSignedIn = { 'Set-Cookie': signInCookie(req, token) }
-  if (route === '/me' && method === 'GET') return send(res, 200, { user }, keepSignedIn)
+  if (route === '/me' && method === 'GET') return send(res, 200, { user: withAiKey(user) }, keepSignedIn)
   // The person's own account: open to a waiting account as well as an approved one, as /me is, but each of these refuses a
   // declined one (refuseDeclined).
   if (route === '/me' && method === 'PATCH') return changeOwnAccount(req, res, token, user)
+  if (route === '/me/ai-key' && method === 'PUT') return saveOwnAiKey(req, res, user)
+  if (route === '/me/ai-key' && method === 'DELETE') return removeOwnAiKey(res, user)
   if (route === '/me' && method === 'DELETE') return deleteOwnAccount(req, res, token, user)
   if (route === '/me/google' && method === 'DELETE') return unlinkGoogle(req, res, token, user)
   if (route === '/connect/approve' && method === 'POST') return approveConnect(req, res, user)
@@ -764,6 +768,35 @@ async function proveCurrentPassword(req, user, hash, currentPassword) {
   }
 }
 
+/** The account as the page gets it: with whether it has an AI key that can be used (one that decrypts under this server's key). */
+function withAiKey(user) {
+  return { ...user, aiKey: config.dataKey ? readAiKey(db, config.dataKey, user.id) !== null : false }
+}
+
+/**
+ * Saves the account's own Anthropic key, once Anthropic has accepted it. The key is never sent back, logged or put in an error.
+ */
+async function saveOwnAiKey(req, res, user) {
+  refuseDeclined(user)
+  if (!config.dataKey) fail(503, "AI isn't set up on this server.")
+  const body = (await readJson(req, 10_000)) ?? {}
+  const key = typeof body.key === 'string' ? body.key.trim() : ''
+  if (!key.startsWith('sk-ant-')) fail(400, "That doesn't look like an Anthropic key (they start with sk-ant-).")
+  const verdict = await checkKey(config.ai.apiUrl, key)
+  if (verdict === 'refused') fail(400, 'Anthropic refused that key.')
+  if (verdict !== 'ok') fail(502, "Couldn't reach Anthropic to check the key. Try again.")
+  saveAiKey(db, config.dataKey, user.id, key)
+  res.writeHead(204, { 'Cache-Control': 'no-store', ...SECURITY_HEADERS })
+  res.end()
+}
+
+function removeOwnAiKey(res, user) {
+  refuseDeclined(user)
+  removeAiKey(db, user.id)
+  res.writeHead(204, { 'Cache-Control': 'no-store', ...SECURITY_HEADERS })
+  res.end()
+}
+
 /**
  * Changes the signed-in account's display name, email address and/or password, whichever the body has. A new password needs
  * the current one (see proveCurrentPassword). An account with no password yet, which signs in with Google alone, has none to
@@ -812,7 +845,7 @@ async function changeOwnAccount(req, res, token, user) {
     }
   })
   forgive?.()
-  send(res, 200, { user: findUser(db, user.id) }, fresh ? { 'Set-Cookie': signInCookie(req, fresh) } : {})
+  send(res, 200, { user: withAiKey(findUser(db, user.id)) }, fresh ? { 'Set-Cookie': signInCookie(req, fresh) } : {})
 }
 
 /**
@@ -874,7 +907,7 @@ async function unlinkGoogle(req, res, token, user) {
     fresh = replaceToken(db, token)
   })
   forgive()
-  send(res, 200, { user: findUser(db, user.id) }, fresh ? { 'Set-Cookie': signInCookie(req, fresh) } : {})
+  send(res, 200, { user: withAiKey(findUser(db, user.id)) }, fresh ? { 'Set-Cookie': signInCookie(req, fresh) } : {})
 }
 
 /* ---------- The admin's API ---------- */

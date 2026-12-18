@@ -1,6 +1,7 @@
 // POST /internal/ai: an app asks Anthropic something for an account, and Tidal adds that account's own key.
 import { test, describe, before, after } from 'node:test'
 import assert from 'node:assert/strict'
+import http from 'node:http'
 import { startServer, startFakeAnthropic, APP_KEYS } from './helpers.mjs'
 
 const DATA_KEY = 'ab'.repeat(32)
@@ -15,7 +16,7 @@ describe('POST /internal/ai', () => {
   let t, fake, sam, grants
   const answers = []   // every answer, to search for the key at the end
   let earlierLogs = ''   // what the server printed before each restart, which t.logs() forgets
-  const restart = async (more) => { earlierLogs += t.logs() + '\n'; await t.restart(more) }
+  const restart = async (more) => { await t.halt(); earlierLogs += t.logs() + '\n'; await t.restart(more) }
   const ask = async (body, { app = 'notes', ...own } = {}) => {
     const grant = 'grant' in own ? own.grant : grants[app]
     const res = await t.internalCall('POST', '/ai', { key: APP_KEYS[app], grant, body })
@@ -126,6 +127,26 @@ describe('POST /internal/ai', () => {
     assert.equal(messagesSeen(fake), before)
   })
 
+  test('a chunked upload with no Content-Length that passes 12 MB is 413 too_large', async () => {
+    const before = messagesSeen(fake)
+    const answer = await new Promise((resolve, reject) => {
+      const url = new URL(`${t.base}/internal/ai`)
+      const req = http.request(url, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${APP_KEYS.notes}`, 'X-Tidal-Grant': grants.notes } }, (res) => {
+        const chunks = []
+        res.on('data', (c) => chunks.push(c))
+        res.on('end', () => resolve({ status: res.statusCode, body: JSON.parse(Buffer.concat(chunks).toString('utf8')) }))
+      })
+      req.on('error', reject)
+      const piece = Buffer.alloc(1_000_000, 'a')
+      req.write('{"tier":"fast","maxTokens":5,"content":[{"type":"text","text":"')
+      for (let i = 0; i < 14; i++) req.write(piece)
+      req.end('"}]}')
+    })
+    assert.equal(answer.status, 413)
+    assert.deepEqual(answer.body, { error: 'too_large' })
+    assert.equal(messagesSeen(fake), before)
+  })
+
   test('pending, revoked, declined and unknown grants are refused and the fake sees nothing', async () => {
     const before = messagesSeen(fake)
     const waiting = await t.signup('wendy', 'Wendy-password-1')
@@ -140,7 +161,7 @@ describe('POST /internal/ai', () => {
     assert.deepEqual([noGrant.status, noGrant.body], [401, { error: 'unknown_grant' }])
 
     const wrongApp = await t.internalCall('POST', '/ai', { key: APP_KEYS.flashcards, grant: grants.notes, body: ASK })
-    assert.ok(wrongApp.status === 401 || wrongApp.status === 403)
+    assert.deepEqual([wrongApp.status, wrongApp.body], [401, { error: 'unknown_grant' }])
 
     const wrongKey = await t.internalCall('POST', '/ai', { key: 'x'.repeat(40), grant: grants.notes, body: ASK })
     assert.equal(wrongKey.status, 401)
@@ -218,7 +239,6 @@ describe('POST /internal/ai', () => {
   test('no answer or log line contains the key', () => {
     const logs = earlierLogs + t.logs()
     assert.ok(logs.includes('AI call: status 401') && logs.includes('AI call: timeout'), 'the failure lines were searched')
-    // LEAKCHECK
     const everything = answers.join('\n') + '\n' + logs
     assert.ok(!everything.includes('sk-ant'), 'a key leaked')
     assert.ok(!everything.includes('SECRET0123456789'), 'a key leaked')

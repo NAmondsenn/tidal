@@ -1141,11 +1141,18 @@ const AI_PROVIDER_COPY = {
 }
 
 // The request body as text, or null when it goes over the limit, in which case the 413 has been sent already: before anything is
-// read when Content-Length says so, otherwise as soon as the limit is passed, and then the connection is closed.
+// read when Content-Length says so, otherwise as soon as the limit is passed.
 function readAiBody(req, res) {
   const tooLarge = () => {
-    send(res, 413, { error: 'too_large' }, { Connection: 'close' })
-    res.once('finish', () => req.destroy())
+    send(res, 413, { error: 'too_large' })
+    // Closing the connection with upload still coming would reset it and could lose the 413 (Connection: close does that too: Node
+    // destroys the socket once the answer is out), so the rest is read and thrown away, nothing kept, and the connection is
+    // destroyed only if that has not finished in 5 seconds.
+    const giveUp = setTimeout(() => req.destroy(), 5000)
+    giveUp.unref()
+    req.once('end', () => clearTimeout(giveUp))
+    req.once('close', () => clearTimeout(giveUp))
+    req.resume()
     return null
   }
   if (Number(req.headers['content-length']) > AI_BODY_LIMIT) return Promise.resolve(tooLarge())

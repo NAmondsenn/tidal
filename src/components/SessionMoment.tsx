@@ -22,14 +22,15 @@ export function landsBy(markup: string): number {
 /**
  * The pop-up after End, when the session earned pieces: the island big, drawn as it stood when the session started, with every
  * piece the session added dropping in one after another; the count going up to "+N upgrades" as they land and the bar filling
- * from where it was. Under it, the time and subject and where the island stands now. It goes by itself SESSION_HOLD_MS after the
+ * from where it was. Under it, the time and subject (when known) and where the island stands now. It goes by itself SESSION_HOLD_MS after the
  * last piece lands, or on Continue or Escape; with reduced motion everything is in place at once and it waits for Continue.
  * The heading's accessible name is the final count from the start, so a screen reader is not read a count part way up.
  */
 export function SessionMoment({ moment, journey, subjectName, still, onClose }: {
   moment: Earned
   journey: Journey
-  subjectName: string
+  /** The sessions' subject, or null when they were on more than one. */
+  subjectName: string | null
   still: boolean
   onClose: () => void
 }) {
@@ -64,9 +65,11 @@ export function SessionMoment({ moment, journey, subjectName, still, onClose }: 
             <h2 id={titleId} aria-label={count(gained)}>
               {count(shown)}
             </h2>
-            <p className="moment-line">
-              {fmtShort(moment.secs)} on {subjectName}
-            </p>
+            {moment.secs > 0 && (
+              <p className="moment-line">
+                {subjectName === null ? `${fmtShort(moment.secs)} studied since you last looked` : `${fmtShort(moment.secs)} on ${subjectName}`}
+              </p>
+            )}
             {total !== null && (
               <svg className="session-bar" viewBox="0 0 100 6" preserveAspectRatio="none" aria-hidden="true">
                 <rect className="session-bar-track" width="100" height="6" rx="3" />

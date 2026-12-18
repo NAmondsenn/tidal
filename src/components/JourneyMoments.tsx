@@ -135,8 +135,9 @@ export function JourneyMoments() {
   }
   if (playing.kind === 'session') {
     if (!study) return null
-    const subject = study.subjects.find((x) => x.id === playing.moment.subjectId)
-    return <SessionMoment key={`session-${playing.moment.island}-${playing.moment.to}`} moment={playing.moment} journey={study.journey} subjectName={subject?.name ?? 'a deleted subject'} still={playing.still} onClose={endSession} />
+    const { subjectId } = playing.moment
+    const subject = subjectId === null ? null : (study.subjects.find((x) => x.id === subjectId)?.name ?? 'a deleted subject')
+    return <SessionMoment key={`session-${playing.moment.island}-${playing.moment.to}`} moment={playing.moment} journey={study.journey} subjectName={subject} still={playing.still} onClose={endSession} />
   }
   return <Walkthrough journey={playing.journey} still={playing.still} onDone={endWalk} />
 }

@@ -9,6 +9,8 @@ const KEY = 'tidal_seen_pieces'
 export interface SeenPieces {
   island: number
   upgrades: number
+  /** When (ms) it was written; missing in records from before it was kept. The session moment counts the sessions since. */
+  at?: number
 }
 
 function readAll(): Record<string, unknown> {
@@ -24,13 +26,13 @@ function readAll(): Record<string, unknown> {
 export function readSeen(userId: string): SeenPieces | null {
   const seen = readAll()[userId] as Partial<SeenPieces> | undefined
   if (!seen || typeof seen !== 'object' || !Number.isInteger(seen.island) || !Number.isInteger(seen.upgrades)) return null
-  return { island: seen.island!, upgrades: seen.upgrades! }
+  return typeof seen.at === 'number' ? { island: seen.island!, upgrades: seen.upgrades!, at: seen.at } : { island: seen.island!, upgrades: seen.upgrades! }
 }
 
 export function writeSeen(userId: string, seen: SeenPieces): void {
   try {
     const all = readAll()
-    all[userId] = { island: seen.island, upgrades: seen.upgrades }
+    all[userId] = { island: seen.island, upgrades: seen.upgrades, at: Date.now() }
     localStorage.setItem(KEY, JSON.stringify(all))
   } catch {
     // Blocked or full: the next visit shows no drop-in.

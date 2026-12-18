@@ -81,12 +81,12 @@ test('new upgrades since the card was last shown drop in, say "+N pieces", then 
   // Still playing just before the end: nothing written yet.
   await wait(3400)
   expect(tag()).toBe('+3 pieces')
-  expect(readSeen('u1')).toEqual({ island: 3, upgrades: 9 })
+  expect(readSeen('u1')).toMatchObject({ island: 3, upgrades: 9 })
   await wait(100)
   expect(tag()).toBe('')
   expect(picture()).not.toMatch(/piece-(new|grown)/)
   expect(picture()).not.toContain('piece-halo')
-  expect(readSeen('u1')).toEqual({ island: 3, upgrades: 12 })
+  expect(readSeen('u1')).toMatchObject({ island: 3, upgrades: 12 })
 })
 
 test('one new upgrade is "+1 piece"', async () => {
@@ -99,7 +99,7 @@ test('no record yet: no drop-in, and the count is remembered', async () => {
   await show(frost(12), 'u1')
   expect(tag()).toBe('')
   expect(picture()).not.toMatch(/piece-(new|grown)/)
-  expect(readSeen('u1')).toEqual({ island: 3, upgrades: 12 })
+  expect(readSeen('u1')).toMatchObject({ island: 3, upgrades: 12 })
 })
 
 test('a new island since last time: everything built on it so far drops in', async () => {
@@ -108,14 +108,14 @@ test('a new island since last time: everything built on it so far drops in', asy
   expect(tag()).toBe('+5 pieces')
   expect(picture()).toMatch(/piece-(new|grown)/)
   await wait(3500)
-  expect(readSeen('u1')).toEqual({ island: 3, upgrades: 5 })
+  expect(readSeen('u1')).toMatchObject({ island: 3, upgrades: 5 })
 })
 
 test('a new island with nothing built yet: no drop-in, the island remembered', async () => {
   writeSeen('u1', { island: 2, upgrades: 40 })
   await show(frost(0), 'u1')
   expect(tag()).toBe('')
-  expect(readSeen('u1')).toEqual({ island: 3, upgrades: 0 })
+  expect(readSeen('u1')).toMatchObject({ island: 3, upgrades: 0 })
 })
 
 test('fewer upgrades than last time (the data was cleared): no drop-in, the record set down', async () => {
@@ -123,11 +123,11 @@ test('fewer upgrades than last time (the data was cleared): no drop-in, the reco
   await show(frost(12), 'u1')
   expect(tag()).toBe('')
   expect(picture()).not.toMatch(/piece-(new|grown)/)
-  expect(readSeen('u1')).toEqual({ island: 3, upgrades: 12 })
+  expect(readSeen('u1')).toMatchObject({ island: 3, upgrades: 12 })
   writeSeen('u2', { island: 6, upgrades: 3 })
   await show(frost(12), 'u2')
   expect(tag()).toBe('')
-  expect(readSeen('u2')).toEqual({ island: 3, upgrades: 12 })
+  expect(readSeen('u2')).toMatchObject({ island: 3, upgrades: 12 })
 })
 
 test('no account (the front page): no drop-in and nothing written', async () => {
@@ -160,7 +160,7 @@ test('the seconds of a running timer do not draw it again; an upgrade landing dr
   await wait(3500)
   expect(tag()).toBe('')
   expect(draws()).toBe(4)
-  expect(readSeen('u1')).toEqual({ island: 3, upgrades: 13 })
+  expect(readSeen('u1')).toMatchObject({ island: 3, upgrades: 13 })
 })
 
 test('an upgrade landing while pieces are still dropping in: only the newest drops in next', async () => {
@@ -172,14 +172,14 @@ test('an upgrade landing while pieces are still dropping in: only the newest dro
   expect(tag()).toBe('+1 piece')
   await wait(3500)
   expect(tag()).toBe('')
-  expect(readSeen('u1')).toEqual({ island: 3, upgrades: 13 })
+  expect(readSeen('u1')).toMatchObject({ island: 3, upgrades: 13 })
 })
 
 test('the Grand Isle past its 40 steps: nothing new to show, so no drop-in, the count remembered', async () => {
   writeSeen('u1', { island: 9, upgrades: 44 })
   await show(grand(45), 'u1')
   expect(tag()).toBe('')
-  expect(readSeen('u1')).toEqual({ island: 9, upgrades: 45 })
+  expect(readSeen('u1')).toMatchObject({ island: 9, upgrades: 45 })
   // Just before the end of its steps, only those that show count.
   writeSeen('u2', { island: 9, upgrades: 38 })
   await show(grand(45), 'u2')
@@ -194,15 +194,15 @@ test('a journey moment on screen (the celebration of the island just finished): 
   expect(tag()).toBe('')
   expect(picture()).not.toMatch(/piece-(new|grown)/)
   await wait(5000)
-  expect(readSeen('u1')).toEqual({ island: 2, upgrades: 40 })
+  expect(readSeen('u1')).toMatchObject({ island: 2, upgrades: 40 })
   await setMoment(false)
   expect(tag()).toBe('+5 pieces')
   expect(picture()).toMatch(/piece-(new|grown)/)
   await wait(3400)
-  expect(readSeen('u1')).toEqual({ island: 2, upgrades: 40 })
+  expect(readSeen('u1')).toMatchObject({ island: 2, upgrades: 40 })
   await wait(100)
   expect(tag()).toBe('')
-  expect(readSeen('u1')).toEqual({ island: 3, upgrades: 5 })
+  expect(readSeen('u1')).toMatchObject({ island: 3, upgrades: 5 })
 })
 
 test('a moment already on screen when the card opens: nothing drops in until it closes', async () => {
@@ -211,11 +211,11 @@ test('a moment already on screen when the card opens: nothing drops in until it 
   await show(frost(12), 'u1')
   expect(tag()).toBe('')
   await wait(3500)
-  expect(readSeen('u1')).toEqual({ island: 3, upgrades: 9 })
+  expect(readSeen('u1')).toMatchObject({ island: 3, upgrades: 9 })
   await setMoment(false)
   expect(tag()).toBe('+3 pieces')
   await wait(3500)
-  expect(readSeen('u1')).toEqual({ island: 3, upgrades: 12 })
+  expect(readSeen('u1')).toMatchObject({ island: 3, upgrades: 12 })
 })
 
 test('a hidden tab or locked phone: the drop-in waits until the page is seen, with every piece that landed meanwhile', async () => {
@@ -225,7 +225,7 @@ test('a hidden tab or locked phone: the drop-in waits until the page is seen, wi
   expect(tag()).toBe('')
   expect(picture()).not.toMatch(/piece-(new|grown)/)
   await wait(5000)
-  expect(readSeen('u1')).toEqual({ island: 3, upgrades: 9 })
+  expect(readSeen('u1')).toMatchObject({ island: 3, upgrades: 9 })
   // Another upgrade lands while it is still hidden: none of the four has been seen, so all four drop in.
   await show(frost(13), 'u1')
   expect(tag()).toBe('')
@@ -234,7 +234,7 @@ test('a hidden tab or locked phone: the drop-in waits until the page is seen, wi
   expect(picture()).toMatch(/piece-(new|grown)/)
   await wait(3500)
   expect(tag()).toBe('')
-  expect(readSeen('u1')).toEqual({ island: 3, upgrades: 13 })
+  expect(readSeen('u1')).toMatchObject({ island: 3, upgrades: 13 })
 })
 
 test('hidden part way through the drop-in: nothing is remembered, and it plays again from the start when seen', async () => {
@@ -243,11 +243,11 @@ test('hidden part way through the drop-in: nothing is remembered, and it plays a
   await wait(2000)
   await setVisibility('hidden')
   await wait(5000)
-  expect(readSeen('u1')).toEqual({ island: 3, upgrades: 9 })
+  expect(readSeen('u1')).toMatchObject({ island: 3, upgrades: 9 })
   await setVisibility('visible')
   expect(tag()).toBe('+3 pieces')
   await wait(3400)
-  expect(readSeen('u1')).toEqual({ island: 3, upgrades: 9 })
+  expect(readSeen('u1')).toMatchObject({ island: 3, upgrades: 9 })
   await wait(100)
-  expect(readSeen('u1')).toEqual({ island: 3, upgrades: 12 })
+  expect(readSeen('u1')).toMatchObject({ island: 3, upgrades: 12 })
 })

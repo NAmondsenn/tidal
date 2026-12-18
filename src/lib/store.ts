@@ -9,6 +9,7 @@ import { ApiError, OfflineError, SignedOutError, SOMETHING_WRONG, api } from './
 import { liveSecs } from './stats'
 import { applyAppearance } from './theme'
 import { sessionGain } from './journey'
+import { readSeen } from './seenPieces'
 import type { MeReply, SessionMoment, StateReply, StudyState, User } from './types'
 
 export type Phase = 'loading' | 'signedOut' | 'pending' | 'declined' | 'ready' | 'offline'
@@ -140,7 +141,8 @@ const notOlder = (reply: StudyState) => !state.study || reply.rev >= state.study
 function applyStudy(reply: StudyState, extra: Partial<AppState> = {}): void {
   const now = Date.now()
   applied++
-  set({ study: { ...reply, receivedAt: now }, syncedAt: now, freshAt: now, selectedSubjectId: chooseSubject(reply, state.selectedSubjectId), ...extra })
+  const earned = momentFor(state.study, reply, extra.user ?? state.user)
+  set({ study: { ...reply, receivedAt: now }, syncedAt: now, freshAt: now, selectedSubjectId: chooseSubject(reply, state.selectedSubjectId), ...extra, ...(earned ? { sessionMoment: earned } : {}) })
   if (reply.settings?.appearance) applyAppearance(reply.settings.appearance)
 }
 
@@ -262,19 +264,45 @@ export async function timer(action: 'start' | 'pause' | 'resume' | 'stop' | 'con
   // The subject that was running stays chosen after it stops, so the next start is on the same one.
   const running = state.study?.timer.subjectId
   if (action === 'stop' && running) selectSubject(running)
-  // What the saved journey and the timer were before the stop: the saved journey leaves the running timer out, so it is where
-  // the island stood when the session started.
-  // A stop that goes straight on to something else (the long-session question's "fix the length") says moment: false.
-  const before = action === 'stop' && opts.moment !== false ? state.study : null
-  const userId = state.user?.id
-  const saved = await mutate('POST', '/timer', { action })
-  if (!saved || !before || !userId || !state.study) return
-  const startedAt = before.timer.startedAt
-  const session = startedAt === null ? undefined : state.study.sessions.find((s) => s.startTime === startedAt)
-  const gain = session ? sessionGain(before.journey, state.study.journey) : null
-  if (!session || !gain) return
-  const { island, upgrades } = state.study.journey
-  set({ sessionMoment: { userId, island, from: gain.from, to: upgrades, secs: session.duration, subjectId: session.subjectId } })
+  // A stop that goes straight on to something else (the long-session question's "fix the length") shows no session moment.
+  quietStop = action === 'stop' && opts.moment === false ? (state.study?.timer.startedAt ?? null) : null
+  try {
+    await mutate('POST', '/timer', { action })
+  } finally {
+    quietStop = null
+  }
+}
+
+/** The start of a timer whose stop is to show no session moment, while that stop is being saved. */
+let quietStop: number | null = null
+
+/**
+ * The session moment a new reply brings, if any (see SessionMoment in types). Two ways:
+ * - a timer the page saw running (started here, in Notes or in GetFlashed) has stopped and its session is saved: the pieces from
+ *   where the saved journey stood while it ran (which leaves the running timer out, so it is where the session started);
+ * - the page's first state: the pieces beyond what this browser last showed the account (the island card's record), with the
+ *   sessions that ended since then (their time, and their subject if they share one).
+ * Either way only when it earned a piece on the island it ends on.
+ */
+function momentFor(before: StudyState | null, reply: StudyState, user: User | null): SessionMoment | null {
+  if (!user || !reply.journey) return null
+  const { island, upgrades } = reply.journey
+  if (before) {
+    const started = before.timer.active ? before.timer.startedAt : null
+    if (started === null || started === quietStop || (reply.timer.active && reply.timer.startedAt === started)) return null
+    const session = reply.sessions.find((x) => x.startTime === started)
+    const gain = session ? sessionGain(before.journey, reply.journey) : null
+    return session && gain ? { userId: user.id, island, from: gain.from, to: upgrades, secs: session.duration, subjectId: session.subjectId } : null
+  }
+  const seen = readSeen(user.id)
+  const gain = seen ? sessionGain(seen, reply.journey) : null
+  if (!seen || !gain) return null
+  const since = seen.at === undefined ? [] : reply.sessions.filter((x) => x.endTime > seen.at!)
+  const subjects = new Set(since.map((x) => x.subjectId))
+  return {
+    userId: user.id, island, from: gain.from, to: upgrades,
+    secs: since.reduce((sum, x) => sum + x.duration, 0), subjectId: subjects.size === 1 ? [...subjects][0] : null,
+  }
 }
 
 /** The session moment has played (or been closed): nothing waits any more. */

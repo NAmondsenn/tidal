@@ -5,6 +5,7 @@ import { OfflineError } from './api'
 import { boot, clearSessionMoment, elapsedSecs, mutate, resetStoreForTests, selectSubject, showToast, signOut, startLiveUpdates, timer, useApp, useNow } from './store'
 import type { StudyState, Timer, User } from './types'
 import { NEW_JOURNEY } from './journeyFixture'
+import { writeSeen } from './seenPieces'
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -647,6 +648,7 @@ test('useNow with always keeps ticking with no timer, and stops when unmounted',
 /* ---------- The session moment ---------- */
 
 describe('the session moment', () => {
+  beforeEach(() => localStorage.clear())
   const at = (upgrades: number, island = NEW_JOURNEY.island) => ({ ...NEW_JOURNEY, island, upgrades })
   const START = NOON - 4_800_000
   const saved = (journey: StudyState['journey'], sessions: StudyState['sessions'] = [{ id: 's1', subjectId: 'maths', startTime: START, endTime: NOON, duration: 4800 }]) =>
@@ -672,6 +674,74 @@ describe('the session moment', () => {
     const stop = await ready({ ...study(1, running({ startedAt: START })), journey: at(3) })
     routes['POST /timer'] = { status: 500, body: { error: 'Something went wrong.' } }
     await act(async () => { await timer('stop') })
+    expect(view.app().sessionMoment).toBeNull()
+    stop()
+  })
+
+  test('a session ended in Notes while the page is open sets the moment when the poll sees it saved', async () => {
+    const stop = await ready({ ...study(1, running({ startedAt: START, source: 'notes' })), journey: at(3) })
+    routes['GET /state?rev=1'] = ok(saved(at(6), [{ id: 's1', subjectId: 'maths', startTime: START, endTime: NOON, duration: 4800, source: 'notes' }]))
+    await advance(5000)
+    expect(view.app().sessionMoment).toEqual({ userId: 'u1', island: NEW_JOURNEY.island, from: 3, to: 6, secs: 4800, subjectId: 'maths' })
+    stop()
+  })
+
+  test('a session ended in Blank sets the moment the same way', async () => {
+    const stop = await ready({ ...study(1, running({ startedAt: START, source: 'blank' })), journey: at(3) })
+    routes['GET /state?rev=1'] = ok(saved(at(4), [{ id: 's1', subjectId: 'hist', startTime: START, endTime: NOON, duration: 4800, source: 'blank' }]))
+    await advance(5000)
+    expect(view.app().sessionMoment).toEqual({ userId: 'u1', island: NEW_JOURNEY.island, from: 3, to: 4, secs: 4800, subjectId: 'hist' })
+    stop()
+  })
+
+  test('a poll while the timer still runs, or one that saved nothing for it, sets nothing', async () => {
+    const stop = await ready({ ...study(1, running({ startedAt: START, source: 'notes' })), journey: at(3) })
+    routes['GET /state?rev=1'] = ok({ ...study(2, running({ startedAt: START, source: 'notes' })), journey: at(3) })
+    await advance(5000)
+    expect(view.app().sessionMoment).toBeNull()
+    stop()
+  })
+
+  test('opening the page after sessions elsewhere: the moment from what this browser last showed, with the time since', async () => {
+    writeSeen('u1', { island: NEW_JOURNEY.island, upgrades: 2 })
+    const seenAt = Date.now()
+    vi.setSystemTime(NOON + 3 * 3_600_000)
+    const sessions = [
+      { id: 'old', subjectId: 'maths', startTime: seenAt - 7_200_000, endTime: seenAt - 3_600_000, duration: 3600 },
+      { id: 'n1', subjectId: 'maths', startTime: seenAt + 600_000, endTime: seenAt + 2_400_000, duration: 1800, source: 'notes' },
+      { id: 'n2', subjectId: 'maths', startTime: seenAt + 3_000_000, endTime: seenAt + 6_000_000, duration: 3000, source: 'flashcards' },
+    ]
+    const stop = await ready({ ...study(1), journey: at(5), sessions })
+    expect(view.app().sessionMoment).toEqual({ userId: 'u1', island: NEW_JOURNEY.island, from: 2, to: 5, secs: 4800, subjectId: 'maths' })
+    stop()
+  })
+
+  test('opening the page: several subjects give no subject, and nothing new or no record sets nothing', async () => {
+    writeSeen('u1', { island: NEW_JOURNEY.island, upgrades: 2 })
+    const seenAt = Date.now()
+    vi.setSystemTime(NOON + 3 * 3_600_000)
+    const sessions = [
+      { id: 'n1', subjectId: 'maths', startTime: seenAt + 600_000, endTime: seenAt + 2_400_000, duration: 1800 },
+      { id: 'n2', subjectId: 'hist', startTime: seenAt + 3_000_000, endTime: seenAt + 6_000_000, duration: 3000 },
+    ]
+    let stop = await ready({ ...study(1), journey: at(5), sessions })
+    expect(view.app().sessionMoment).toEqual({ userId: 'u1', island: NEW_JOURNEY.island, from: 2, to: 5, secs: 4800, subjectId: null })
+    stop()
+    resetStoreForTests()
+    stop = await ready({ ...study(1), journey: at(2), sessions })
+    expect(view.app().sessionMoment).toBeNull()
+    stop()
+    resetStoreForTests()
+    localStorage.clear()
+    stop = await ready({ ...study(1), journey: at(5), sessions })
+    expect(view.app().sessionMoment).toBeNull()
+    stop()
+  })
+
+  test('a stop with moment: false (Stop and fix the length) sets nothing', async () => {
+    const stop = await ready({ ...study(1, running({ startedAt: START })), journey: at(3) })
+    routes['POST /timer'] = ok(saved(at(5)))
+    await act(async () => { await timer('stop', undefined, { moment: false }) })
     expect(view.app().sessionMoment).toBeNull()
     stop()
   })

@@ -114,7 +114,8 @@ export function LongSessionCheck() {
     }
     // Marked first: the stop is the person's answer, so it must not read as a stop nobody answered.
     stopped.current = run
-    await timerAction('stop')
+    // Fixing the length opens the edit sheet next, so no session moment comes up over it.
+    await timerAction('stop', undefined, { moment: !fix })
     setBusy(false)
     const after = currentState().study?.timer
     if (after?.active && after.startedAt === run) {

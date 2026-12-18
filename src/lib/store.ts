@@ -248,9 +248,10 @@ export async function markJourneySeen(): Promise<void> {
 
 /**
  * Start (on `subjectId`, else the chosen subject), pause, resume or stop the timer, or confirm it: "I'm still studying", which
- * moves the timer's checked point up to now so the time since it counts towards the islands again.
+ * moves the timer's checked point up to now so the time since it counts towards the islands again. A stop that saved a session
+ * which earned pieces sets the session moment (the pop-up after End), unless `opts.moment` is false.
  */
-export async function timer(action: 'start' | 'pause' | 'resume' | 'stop' | 'confirm', subjectId?: string): Promise<void> {
+export async function timer(action: 'start' | 'pause' | 'resume' | 'stop' | 'confirm', subjectId?: string, opts: { moment?: boolean } = {}): Promise<void> {
   if (action === 'start') {
     const id = subjectId ?? state.selectedSubjectId
     if (!id) return
@@ -263,7 +264,8 @@ export async function timer(action: 'start' | 'pause' | 'resume' | 'stop' | 'con
   if (action === 'stop' && running) selectSubject(running)
   // What the saved journey and the timer were before the stop: the saved journey leaves the running timer out, so it is where
   // the island stood when the session started.
-  const before = action === 'stop' ? state.study : null
+  // A stop that goes straight on to something else (the long-session question's "fix the length") says moment: false.
+  const before = action === 'stop' && opts.moment !== false ? state.study : null
   const userId = state.user?.id
   const saved = await mutate('POST', '/timer', { action })
   if (!saved || !before || !userId || !state.study) return

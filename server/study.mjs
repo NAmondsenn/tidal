@@ -359,7 +359,8 @@ export function deleteExam(s, id, now) {
 
 /** An exam as GetFlashed holds it: the subject is that app's deck id. */
 function examForApp(s, entry) {
-  const { id, kind, name, at, location, notes, durationMin, doneAt, createdAt, updatedAt } = entry
+  const { id, kind, name, at, location, notes, durationMin, createdAt, updatedAt } = entry
+  const doneAt = entry.doneAt ?? null // an entry saved before coursework could be done has none
   const subject = liveSubject(s, entry.subjectId)
   return { id, kind, name, subjectItemId: (subject && s.links.flashcards[subject.id]) || null, at, location, notes, durationMin, doneAt, createdAt, updatedAt }
 }
@@ -609,7 +610,8 @@ export function publicState(s, now, journeyOptions = {}) {
   return {
     rev: s.rev,
     subjects: s.subjects.map(({ id, name, color, createdAt, updatedAt, deletedAt }) => ({ id, name, color, createdAt, updatedAt, deletedAt })),
-    exams: s.exams.filter((e) => !e.deletedAt),
+    // Entries saved before coursework could be done have no doneAt: they read as not done.
+    exams: s.exams.filter((e) => !e.deletedAt).map((e) => ({ ...e, doneAt: e.doneAt ?? null })),
     sessions: s.sessions,
     timer: {
       active: t.active, paused: t.paused, subjectId: t.subjectId, startedAt: t.active ? (t.startedAt ?? null) : null,

@@ -1,5 +1,7 @@
 import { test, beforeEach, afterEach } from 'node:test'
 import assert from 'node:assert/strict'
+import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { startServer } from './helpers.mjs'
 
 const DAY = 24 * 3600 * 1000
@@ -487,4 +489,31 @@ test('a bad doneAt drops the item like any bad row', async () => {
   const ids = liveExams(t.readState()).map((e) => e.id)
   assert.ok(ids.includes('good-done'))
   assert.ok(!ids.some((id) => id.startsWith('bad-done')))
+})
+
+test('entries the store holds without doneAt read as not done, in the state and in sync actions', async () => {
+  const work = await addWork({ name: 'Saved before' })
+  await t.api('PATCH', `/exams/${work.id}`, { done: true })
+  // Take doneAt out of what the database holds, as a state saved before this change has it, and start again on it.
+  await t.halt()
+  const db = new DatabaseSync(path.join(t.dir, 'tidal.db'))
+  try {
+    const row = db.prepare("SELECT user_id, json FROM user_state WHERE user_id = (SELECT id FROM users WHERE role = 'admin')").get()
+    const saved = JSON.parse(row.json)
+    for (const exam of saved.exams) delete exam.doneAt
+    db.prepare('UPDATE user_state SET json = ? WHERE user_id = ?').run(JSON.stringify(saved), row.user_id)
+  } finally {
+    db.close()
+  }
+  await t.restart()
+  assert.ok(!('doneAt' in liveExams(t.readState())[0]), 'the store still holds it without doneAt')
+  const mine = findExam(await t.api('GET', '/state'), work.id)
+  assert.equal(mine.doneAt, null)
+  // Sync hands it to the app with doneAt null (the app's copy is older, so Tidal's goes back as an update).
+  const actions = await t.exams([item({ id: work.id, kind: 'coursework', name: 'Older', at: work.at, location: '', durationMin: null, updatedAt: 1 })])
+  assert.equal(actions.update[0].doneAt, null)
+  assert.equal((await t.exams([])).create[0].doneAt, null)
+  // An edit of it works and keeps it not done; ticking it done then stamps a time.
+  assert.equal(findExam(await t.api('PATCH', `/exams/${work.id}`, { name: 'Edited' }), work.id).doneAt, null)
+  assert.equal(typeof findExam(await t.api('PATCH', `/exams/${work.id}`, { done: true }), work.id).doneAt, 'number')
 })

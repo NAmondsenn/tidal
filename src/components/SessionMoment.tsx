@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { islandCard } from '../islands/scenes'
 import { fmtShort } from '../lib/dates'
 import { ISLANDS, fmtNextIn, upgradesText } from '../lib/journey'
@@ -6,8 +6,6 @@ import type { Journey, SessionMoment as Earned } from '../lib/types'
 import { IslandPicture } from './IslandPicture'
 import { Moment } from './Moment'
 
-/** How long it stays up by itself once the last piece has landed. */
-export const SESSION_HOLD_MS = 3000
 /** The gap between one piece's drop and the next (the stylesheet's .moment-session .piece-dN delays) and one drop's length. */
 const GAP_S = 0.35
 const DROP_S = 0.8
@@ -22,8 +20,8 @@ export function landsBy(markup: string): number {
 /**
  * The pop-up after End, when the session earned pieces: the island big, drawn as it stood when the session started, with every
  * piece the session added dropping in one after another; the count going up to "+N upgrades" as they land and the bar filling
- * from where it was. Under it, the time and subject (when known) and where the island stands now. It goes by itself SESSION_HOLD_MS after the
- * last piece lands, or on Continue or Escape; with reduced motion everything is in place at once and it waits for Continue.
+ * from where it was. Under it, the time and subject (when known) and where the island stands now. It stays until Continue or
+ * Escape (his call, 18 Dec); with reduced motion everything is in place at once.
  * The heading's accessible name is the final count from the start, so a screen reader is not read a count part way up.
  */
 export function SessionMoment({ moment, journey, subjectName, still, onClose }: {
@@ -38,17 +36,11 @@ export function SessionMoment({ moment, journey, subjectName, still, onClose }: 
   const lands = useMemo(() => landsBy(markup), [markup])
   const gained = moment.to - moment.from
   const [shown, setShown] = useState(still ? gained : 0)
-  const close = useRef(onClose)
-  close.current = onClose
   useEffect(() => {
     if (still) return
     const step = (lands * 1000) / gained
     const ticks = Array.from({ length: gained }, (_, k) => setTimeout(() => setShown(k + 1), step * (k + 1)))
-    const gone = setTimeout(() => close.current(), lands * 1000 + SESSION_HOLD_MS)
-    return () => {
-      ticks.forEach(clearTimeout)
-      clearTimeout(gone)
-    }
+    return () => ticks.forEach(clearTimeout)
   }, [still, lands, gained])
 
   const island = ISLANDS[moment.island]

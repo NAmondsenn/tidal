@@ -472,7 +472,7 @@ const endSaves = (progress: number) => {
 const sessionDialog = () => q('.moment-session')
 const cardPieces = () => host.querySelectorAll('.island-card .piece-new').length
 
-test('End after a session that earned pieces opens the session moment, which goes by itself after the drop and three seconds', async () => {
+test('End after a session that earned pieces opens the session moment, which stays until Continue', async () => {
   const before = journeyAt(FROST.countedSecs)
   const after = journeyAt(FROST.countedSecs + MINS_80)
   const gained = after.upgrades - before.upgrades
@@ -494,7 +494,9 @@ test('End after a session that earned pieces opens the session moment, which goe
   expect(button('Continue')).toBeDefined()
   await run(3000)
   expect(q('.moment h2')?.textContent).toBe(`+${gained} upgrades`)
-  await run(9000)
+  await run(60_000)
+  expect(sessionDialog()).not.toBeNull()
+  await click(button('Continue')!)
   expect(sessionDialog()).toBeNull()
 })
 

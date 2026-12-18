@@ -27,7 +27,7 @@ He says the upgrades themselves are fine, but the step from pressing End to seei
   - A Continue button closes it.
 - **A session that finished an island:** the celebration has already played live as the timer crossed the line. The moment shows the new island, with the pieces earned on it since it started.
 - **Closing:**
-  - It closes by itself about 3s after the last piece lands, or on Continue or Escape.
+  - It stays until Continue or Escape (his call, 18 Dec: it used to close by itself 3s after the last piece landed).
   - With reduced motion it shows the end state and waits for Continue, as the celebration does.
 - **No double play:** once the moment has played, the Summary card treats those pieces as seen, so its own drop-in does not repeat them.
 - **Order with the other overlays:** the moment never plays over the celebration or the walkthrough; it waits until they close. The long-session question waits for it, as it does for the others.

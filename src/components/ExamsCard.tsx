@@ -8,12 +8,12 @@ import { ExamRow } from './ExamRow'
 const SHOWN = 5
 
 /**
- * The next five exams and coursework deadlines, soonest first, each a button that opens it. Each shows its subject's colour, what
+ * The next five exams and coursework deadlines, soonest first (coursework that is done is left out), each a button that opens it. Each shows its subject's colour, what
  * and when, and how long to go (refreshed every 30 seconds).
  */
 export function ExamsCard({ exams, subjects, onOpen }: { exams: Exam[]; subjects: Subject[]; onOpen: (exam: Exam) => void }) {
   const now = useNow(30_000, true)
-  const upcoming = exams.filter((e) => now < examEnd(e)).sort((a, b) => a.at - b.at).slice(0, SHOWN)
+  const upcoming = exams.filter((e) => !e.doneAt && now < examEnd(e)).sort((a, b) => a.at - b.at).slice(0, SHOWN)
   return (
     <Card className="exams-card span-2">
       <div className="card-title-row exams-head">

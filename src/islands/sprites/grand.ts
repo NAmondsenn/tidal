@@ -62,6 +62,17 @@ sprite('pool', (c, x, y) => {
   c.line(x + 4.2, y - 3.6, x + 4.2, y - 6.2, '#c9c3b4', 0.7)
 })
 
+/** A raised flower bed: a marble planter with a gold band, full of pink, white and pale gold flowers. */
+sprite('flowerbed', (c, x, y) => {
+  c.shadow(x + 3, y + 2, 9, 2.4)
+  c.box(x, y - 4, 7, 4, MARBLE, 2.5)
+  c.rect(x - 7, y - 0.6, 14, 0.9, GOLD)
+  for (const [dx, dy] of [[-4.5, -7], [0, -7.8], [4.5, -7], [-2.4, -5.6], [2.4, -5.6]] as const) c.circ(x + dx, y + dy, 2.4, '#2f8a47')
+  for (const [dx, dy] of [[-3.6, -8], [1, -8.8], [4.8, -7.8]] as const) c.circ(x + dx, y + dy, 1.4, '#45a95c')
+  const flowers = [[-5, -8.6, '#ff8fc0'], [-1.8, -9.8, '#ffffff'], [1.6, -8.6, '#ff8fc0'], [5, -9, '#ffffff'], [-3, -6.4, GOLD_L], [3.4, -6.6, '#ff5fa2']] as const
+  for (const [dx, dy, col] of flowers) c.circ(x + dx, y + dy, 1.1, col)
+})
+
 sprite('tower', (c, x, y) => {
   c.shadow(x + 7, y + 2, 9, 3)
   c.cylinder(x, y, 6, 44, '#fbf9f4', '#e2ddd0')

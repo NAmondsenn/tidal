@@ -115,7 +115,7 @@ test('the picture is drawn once for a journey, however often the card renders, a
   await show(card(at(FROST.countedSecs + 24 * 60)))
   expect(text('.island-upgrades')).toBe('13 of 60 upgrades')
   expect(draw).toHaveBeenCalledTimes(2)
-  // A feature that grows (more weeks studied, past 60% of the island) is a new picture too.
+  // A feature that grows (more weeks studied) is a new picture too.
   const far = at((1800 + 1200) * 60)
   await show(card(far))
   await show(card({ ...far, features: { ...far.features, weeksActive: 9 } }))

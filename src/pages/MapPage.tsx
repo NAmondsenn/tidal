@@ -99,12 +99,12 @@ export function PreviewMapPage() {
         </div>
       </header>
       <main className="page">
-        <PageHead eyebrow="Live preview · read only" title="Map" />
+        <PageHead eyebrow="Example · read only" title="Map" />
         {preview ? (
           <MapBody journey={preview.journey} figures={preview.journey.features} />
         ) : (
           <section className="card preview-note" aria-live="polite">
-            {failed ? 'The live preview is not available right now.' : 'Loading the live preview…'}
+            {failed ? 'The example is not available right now.' : 'Loading the example…'}
           </section>
         )}
       </main>

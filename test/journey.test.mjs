@@ -281,7 +281,7 @@ test("the state carries the account's journey: the admin's hand-added time count
   assert.equal((await t.apiAs(sam.cookie, 'GET', '/state')).body.journey.seenAt, null, "another account's is its own")
 })
 
-test("the preview carries the admin's journey with nothing hidden in it, and follows the switch at once", async () => {
+test("the preview's journey is the made-up example, with nothing of the admin's in it, and the hand-added switch does not move it", async () => {
   t = await startServer()
   const subject = (await t.api('POST', '/subjects', { name: 'Secret Subject' })).body.subjects[0]
   await t.api('POST', '/exams', { name: 'Secret Exam', at: Date.now() - 86400000, location: 'Room 9' })
@@ -292,9 +292,11 @@ test("the preview carries the admin's journey with nothing hidden in it, and fol
   const text = await read()
   const { journey: j } = JSON.parse(text)
   for (const hidden of ['Secret Subject', 'Secret Exam', 'Room 9', '"timer"', '"seenAt"', subject.id]) assert.equal(text.includes(hidden), false, hidden)
-  assert.equal(j.countedSecs, 3600); assert.deepEqual(j.features.subjectHours, [1]); assert.equal(j.features.examsPassed, 1)
+  // Candy Isle with 30 upgrades, four subjects and two exams passed: not the admin's one hour, one subject and one exam.
+  assert.equal(j.island, 4); assert.equal(j.upgrades, 30)
+  assert.equal(j.features.subjectHours.length, 4); assert.equal(j.features.examsPassed, 2)
   assert.match(j.day, /^\d{4}-\d{2}-\d{2}$/)
   assert.ok(j.features.subjectHours.every((h) => typeof h === 'number'))
   await t.api('PATCH', '/admin/config', { adminHandAddedCount: false })
-  assert.equal(JSON.parse(await read()).journey.countedSecs, 0)
+  assert.equal(await read().then((body) => JSON.parse(body).journey.countedSecs), j.countedSecs)
 })

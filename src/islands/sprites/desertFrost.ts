@@ -114,6 +114,75 @@ sprite('gate', (c, x, y) => {
   }
 })
 
+// A felucca on the river: a wooden hull curving up at both ends and a tall slanted sail on its yard; `sail` is its colour.
+sprite('felucca', (c, x, y, o) => {
+  const sail: string = o.sail ?? '#fbf3df'
+  c.ell(x, y + 2.5, 12, 2.6, '#ffffff', ' opacity="0.25"')
+  c.path(`M${f1(x - 11)} ${f1(y - 4)} Q${f1(x)} ${f1(y + 5)} ${f1(x + 11)} ${f1(y - 4)} Q${f1(x)} ${f1(y)} ${f1(x - 11)} ${f1(y - 4)} Z`, '#8a5a33')
+  c.path(`M${f1(x - 9)} ${f1(y - 2.4)} Q${f1(x)} ${f1(y + 1.6)} ${f1(x + 9)} ${f1(y - 2.4)}`, { stroke: '#c49a62', sw: 0.9 })
+  c.line(x - 1, y - 1, x - 1, y - 17, '#6e4524', 1)
+  c.poly([[x - 7, y - 4], [x + 5, y - 25], [x + 6, y - 3]], sail)
+  c.poly([[x - 0.5, y - 14], [x + 5, y - 25], [x + 6, y - 3]], shade(sail, -0.1))
+  c.line(x - 8, y - 3, x + 5.5, y - 26, '#8a5a33', 0.9)
+})
+
+// A market stall: a wooden counter of fruit under a striped awning on two poles; `c` is the awning's colour.
+sprite('stall', (c, x, y, o) => {
+  const col: string = o.c ?? '#2f6fd6'
+  c.shadow(x + 4, y + 2, 12, 3.5)
+  for (const dx of [-9, 9]) c.line(x + dx, y + 1, x + dx, y - 19, '#8a5a33', 1.2)
+  c.box(x, y - 9, 9, 6, ['#c99a62', '#a8773f', '#8a5c36'], 3)
+  for (const [dx, col2] of [[-6, '#ff9a2a'], [-3.5, '#ff9a2a'], [-1, '#8fc04a'], [2, '#7a4e26'], [4.5, '#7a4e26'], [6.5, '#ff9a2a']] as const) {
+    c.circ(x + dx, y - 10.2, 1.5, col2)
+  }
+  c.poly([[x - 11, y - 20], [x + 11, y - 20], [x + 12.5, y - 15.5], [x - 12.5, y - 15.5]], col)
+  for (const dx of [-7.5, -2.5, 2.5, 7.5]) c.poly([[x + dx - 1.2, y - 20], [x + dx + 1.2, y - 20], [x + dx * 1.13 + 1.3, y - 15.5], [x + dx * 1.13 - 1.3, y - 15.5]], '#ffffff')
+  for (let k = 0; k < 5; k++) c.circ(x - 10 + k * 5, y - 15.5, 2.5, k % 2 ? '#ffffff' : col)
+})
+
+// Three clay pots of different sizes, terracotta with a dark painted band.
+sprite('pots', (c, x, y) => {
+  c.shadow(x + 2, y + 1.5, 9, 2.6)
+  for (const [dx, dy, s] of [[-5, -1, 0.8], [4, -1.5, 0.95], [-0.5, 1.5, 1.1]] as const) {
+    const px = x + dx
+    const py = y + dy
+    c.rect(px - 1.5 * s, py - 10 * s, 3 * s, 3 * s, '#b85a30')
+    c.ell(px, py - 4.2 * s, 3.6 * s, 4.2 * s, '#c8693a')
+    c.ell(px + 1.3 * s, py - 3.8 * s, 2 * s, 3.4 * s, '#a8532c')
+    c.rect(px - 3.4 * s, py - 5.6 * s, 6.8 * s, 1 * s, '#3a2a1a')
+    c.ell(px, py - 10 * s, 2.2 * s, 0.8 * s, '#5e2f18')
+    c.ell(px - 1.4 * s, py - 6 * s, 0.8 * s, 1.4 * s, '#ffffff', ' opacity="0.3"')
+  }
+})
+
+// A ruin of two sandstone columns with lotus tops and a painted stone beam across them.
+sprite('columns', (c, x, y) => {
+  c.shadow(x + 5, y + 1.5, 14, 3.5)
+  for (const dx of [-7, 7]) {
+    c.cylinder(x + dx, y, 2.8, 21, STONE, STONE_SIDE)
+    for (const by of [-6, -14]) c.rect(x + dx - 2.8, y + by, 5.6, 0.8, STONE_DARK)
+    c.poly([[x + dx - 2.6, y - 21], [x + dx + 2.6, y - 21], [x + dx + 4, y - 24.5], [x + dx - 4, y - 24.5]], '#e6c584')
+    c.line(x + dx - 3.4, y - 23, x + dx + 3.4, y - 23, '#2f6fd6', 0.7)
+  }
+  c.box(x, y - 29.5, 12, 3, [shade(STONE, 0.12), STONE_SIDE, STONE_DARK], 2)
+  for (let k = 0; k < 4; k++) c.rect(x - 9 + k * 5, y - 26.6, 3, 1, [GOLD, '#2f6fd6', '#c2362c', GOLD][k])
+})
+
+// A sacred scarab on a sandstone plinth: a lapis-blue beetle edged in gold, holding up a gold sun.
+sprite('scarab', (c, x, y) => {
+  c.shadow(x + 3, y + 1, 8, 2.6)
+  c.box(x, y - 6.5, 6, 4, [shade(STONE, 0.1), STONE_SIDE, STONE_DARK], 2.5)
+  const by = y - 8.5
+  for (const k of [-1, 1]) for (const dy of [-1, -3]) c.line(x + 2.4 * k, by + dy, x + 5 * k, by + dy + 1.2, '#173c86', 0.7)
+  c.ell(x, by - 3, 4.4, 3.2, GOLD_D)
+  c.ell(x, by - 3, 3.8, 2.7, '#1f4fae')
+  c.line(x, by - 5.6, x, by - 0.4, GOLD, 0.6)
+  c.ell(x, by - 6.4, 2, 1.3, '#173c86')
+  c.circ(x, by - 10, 2.6, GOLD)
+  c.circ(x - 0.8, by - 10.8, 0.8, '#ffffff', ' opacity="0.6"')
+  c.ell(x - 1.6, by - 4, 1, 0.6, '#ffffff', ' opacity="0.35"')
+})
+
 sprite('igloo', (c, x, y, o) => {
   const r: number = o.r ?? 11
   c.shadow(x + 4, y + 2, r + 3, 4)
@@ -186,6 +255,120 @@ sprite('cabin', (c, x, y) => {
   ;([[8, -31, 2.4], [10, -36, 3], [13, -42, 3.6]] as const).forEach(([dx, dy, r], k) => {
     c.circ(x + dx, y + dy, r, '#ffffff', ` opacity="${(0.6 - k * 0.15).toFixed(2)}"`)
   })
+})
+
+// A wooden sled with curled red runners and a rope to pull it by.
+sprite('sled', (c, x, y) => {
+  c.shadow(x + 1, y + 1, 10, 2.2, 0.16)
+  for (const [dx, dy] of [[2, -2], [0, 0]] as const) {
+    c.path(`M${f1(x - 9 + dx)} ${f1(y + dy)} L${f1(x + 7 + dx)} ${f1(y + dy)} Q${f1(x + 10.5 + dx)} ${f1(y + dy)} ${f1(x + 10 + dx)} ${f1(y + dy - 3.5)}`, {
+      stroke: '#c2362c',
+      sw: 1.2,
+    })
+    for (const sx of [-6, 4]) c.line(x + sx + dx, y + dy, x + sx + dx, y + dy - 3, '#8c6538', 0.9)
+  }
+  c.poly([[x - 8, y - 3], [x + 7, y - 3], [x + 9.5, y - 5.5], [x - 5.5, y - 5.5]], '#c99a62')
+  for (const sx of [-3, 1, 5]) c.line(x + sx, y - 3, x + sx + 2.3, y - 5.5, '#8c6538', 0.6)
+  c.path(`M${f1(x + 10)} ${f1(y - 3.5)} Q${f1(x + 14)} ${f1(y - 3)} ${f1(x + 13)} ${f1(y + 1.5)}`, { stroke: '#e6d3a8', sw: 0.7 })
+})
+
+// Two pairs of skis and their poles leaning on a wooden rack in the snow.
+sprite('skirack', (c, x, y) => {
+  c.shadow(x + 3, y + 1, 9, 2.4, 0.16)
+  for (const dx of [-8, 8]) c.line(x + dx, y + 0.5, x + dx, y - 11, '#7a5230', 1.4)
+  c.line(x - 9.5, y - 10, x + 9.5, y - 10, '#8a5a33', 1.4)
+  for (const [dx, col] of [[-5.5, '#e5483e'], [-3.5, '#e5483e'], [1.5, '#2f6fd6'], [3.5, '#2f6fd6']] as const) {
+    c.line(x + dx, y + 1, x + dx + 1.6, y - 17, col, 1.5)
+    c.line(x + dx + 1.6, y - 17, x + dx + 2.6, y - 18, col, 1.5)
+  }
+  for (const dx of [6, 7.5]) {
+    c.line(x + dx, y + 1, x + dx - 1, y - 15, '#3a3a40', 0.6)
+    c.ell(x + dx - 0.1, y - 1, 1.2, 0.5, '#3a3a40')
+  }
+})
+
+// A snow fort: a wall of packed snow blocks with a red flag, and a pile of snowballs in front.
+sprite('snowfort', (c, x, y) => {
+  c.shadow(x + 3, y + 2, 13, 3.5, 0.14)
+  c.box(x, y - 11, 11, 8, ['#ffffff', '#eef4f9', '#c3d2df'], 3)
+  for (const bx of [-10, -3.5, 3, 9.5]) {
+    c.rect(x + bx - 1.8, y - 17.5, 3.6, 3.5, '#ffffff')
+    c.rect(x + bx + 0.9, y - 17.5, 0.9, 3.5, '#dfe8f0')
+  }
+  c.line(x - 11, y - 4, x + 11, y - 4, '#c3d2df', 0.6)
+  for (const bx of [-7, 0, 7]) c.line(x + bx, y - 8, x + bx, y - 4, '#c3d2df', 0.6)
+  for (const bx of [-3.5, 3.5]) c.line(x + bx, y - 4, x + bx, y, '#c3d2df', 0.6)
+  c.line(x + 9.5, y - 17.5, x + 9.5, y - 27, '#7a5230', 0.9)
+  c.poly([[x + 9.5, y - 27], [x + 15, y - 25], [x + 9.5, y - 23]], '#e5483e')
+  for (const [dx, dy] of [[-8, 3], [-5.4, 3.2], [-6.7, 1.3]] as const) {
+    c.circ(x + dx, y + dy, 1.5, '#ffffff')
+    c.circ(x + dx + 0.5, y + dy + 0.4, 0.9, '#dfe8f0')
+  }
+})
+
+// A fishing hole cut in the ice: dark water in a rim of snow, a rod propped over it and a fish caught beside it.
+sprite('fishhole', (c, x, y) => {
+  c.ell(x, y, 6.5, 3.6, '#eef8fd')
+  c.ell(x, y + 0.2, 5, 2.6, '#1f5f8a')
+  c.ell(x - 1.2, y - 0.5, 2.6, 0.8, '#4fa3d0', ' opacity="0.6"')
+  c.line(x + 6.5, y + 1.5, x + 5.5, y - 5, '#7a5230', 0.9)
+  c.line(x + 9.5, y + 1.2, x - 0.5, y - 12, '#7a5230', 0.9)
+  c.line(x - 0.5, y - 12, x - 0.5, y, '#ffffff', 0.5, ' opacity="0.85"')
+  c.poly([[x - 11.5, y + 2.3], [x - 13.5, y + 0.8], [x - 13.5, y + 3.8]], '#6f97b0')
+  c.ell(x - 8.8, y + 2.3, 3, 1.2, '#8fb3c9')
+  c.circ(x - 7, y + 2, 0.35, '#26262b')
+})
+
+// A polar bear ambling along, cream-white with a black nose and eye.
+sprite('polarbear', (c, x, y) => {
+  const fur = '#f6efdc'
+  const far = '#d8ccae'
+  c.shadow(x + 1, y + 1, 12, 2.6, 0.18)
+  for (const dx of [-5, 5]) c.rect(x + dx, y - 5, 2.8, 5.4, far)
+  c.ell(x - 1, y - 7.5, 9, 4.8, far)
+  c.ell(x - 1, y - 7.8, 8.5, 4.4, fur)
+  c.ell(x + 4.5, y - 8.6, 4.2, 4.2, fur)
+  for (const dx of [-8, 2.5]) {
+    c.rect(x + dx, y - 5.5, 3.2, 6, fur)
+    c.rect(x + dx, y - 0.4, 3.2, 0.9, far)
+  }
+  c.ell(x - 1, y - 4.6, 6.5, 1.2, far, ' opacity="0.5"')
+  c.circ(x + 8.4, y - 10.4, 1.2, far)
+  c.ell(x + 10, y - 7.8, 3.8, 2.8, fur)
+  c.ell(x + 13, y - 7, 2, 1.5, fur)
+  c.circ(x + 14.6, y - 7.3, 0.8, '#26262b')
+  c.circ(x + 10.8, y - 8.8, 0.55, '#26262b')
+})
+
+// A flat ice floe drifting on the sea; with `seal` a grey seal lies on it.
+sprite('icefloe', (c, x, y, o) => {
+  const s: number = o.s ?? 1
+  const top: [number, number][] = [[-12, -1], [-7, -4.5], [4, -5], [12, -2], [9, 1.5], [-6, 2]]
+  c.ell(x, y + 2.5 * s, 14 * s, 3.6 * s, '#ffffff', ' opacity="0.25"')
+  c.poly(top.map(([a, b]) => [x + a * s, y + b * s + 2.2]), '#9cc9e2')
+  c.poly(top.map(([a, b]) => [x + a * s, y + b * s]), '#f4fbff')
+  c.ell(x - 3 * s, y - 2.5 * s, 4 * s, 1 * s, '#ffffff')
+  if (o.seal) {
+    c.poly([[x - 6, y - 2.5], [x - 9, y - 4.5], [x - 9, y - 1]], '#5f6b78')
+    c.ell(x, y - 3.4, 6.5, 2.5, '#7d8a96')
+    c.ell(x, y - 2.6, 5, 1.2, '#a7b2bc')
+    c.circ(x + 6.2, y - 5.4, 2.3, '#7d8a96')
+    c.circ(x + 7, y - 6, 0.45, '#26262b')
+    c.circ(x + 8.4, y - 5, 0.45, '#26262b')
+    c.ell(x + 2.5, y - 1.4, 1.6, 0.7, '#5f6b78')
+  }
+})
+
+// A lamp post with a warm lantern, a cap of snow on its top.
+sprite('snowlamp', (c, x, y) => {
+  c.shadow(x + 2, y + 1, 4, 1.6, 0.16)
+  c.glow(x, y - 20, 7, '#ffd97a', 0.22)
+  c.rect(x - 0.9, y - 17, 1.8, 17, '#2f3640')
+  c.rect(x - 2, y - 1.4, 4, 1.4, '#2f3640')
+  c.rect(x - 2.6, y - 23, 5.2, 6, '#2f3640')
+  c.rect(x - 1.8, y - 22.2, 3.6, 4.4, '#ffd97a')
+  c.poly([[x - 3.6, y - 23], [x + 3.6, y - 23], [x, y - 26.5]], '#2f3640')
+  c.ell(x, y - 25.4, 3, 1.3, '#ffffff')
 })
 
 const AURORA_BANDS: readonly (readonly [string, number])[] = [

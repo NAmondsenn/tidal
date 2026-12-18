@@ -127,6 +127,8 @@ beforeEach(() => {
   window.scrollTo = vi.fn() as unknown as typeof window.scrollTo
   setMedia(false)
   resetStoreForTests()
+  // What the island card last showed is kept per browser: each test starts with none, so nothing drops in on opening.
+  localStorage.removeItem('tidal_seen_pieces')
   window.history.replaceState(null, '', '/')
   host = document.createElement('div')
   document.body.append(host)
@@ -235,10 +237,17 @@ test('a running timer moves "next in" and the upgrades live and says where it co
   await advance(25_000)
   expect(q('.island-upgrades')?.textContent).toBe('13 of 60 upgrades')
   expect(q('.island-next')?.textContent).toBe('next in 30 min')
+  // The upgrade's new piece drops in live, then the island is drawn plainly once the drop-in has played.
+  expect(q('.pieces-tag')?.textContent).toBe('+1 piece')
+  expect(q('.island-picture')?.innerHTML).toMatch(/piece-(new|grown)/)
   expect(draw).toHaveBeenCalledTimes(2)
   await advance(60_000)
   expect(q('.island-next')?.textContent).toBe('next in 29 min')
-  expect(draw).toHaveBeenCalledTimes(2)
+  expect(q('.pieces-tag')?.textContent).toBe('')
+  expect(draw).toHaveBeenCalledTimes(3)
+  await advance(60_000)
+  expect(q('.island-next')?.textContent).toBe('next in 28 min')
+  expect(draw).toHaveBeenCalledTimes(3)
 })
 
 test("Today names the island boost once today has earned it, and says the boost needs timer time when the ring is full without it", async () => {
@@ -433,6 +442,14 @@ test('Exams and coursework lists the next five, soonest first, with their detail
   const all = [...card.querySelectorAll('a')].find((a) => a.textContent === 'All')!
   await click(all)
   expect(window.location.pathname).toBe('/exams')
+})
+
+test('done coursework is left out of the next five, so a sixth entry moves up, and the card has no tick', async () => {
+  await open({ exams: exams.map((e) => (e.id === 'Practical 2' ? { ...e, doneAt: at(8, 10) } : e)) })
+  const rows = qa('.exams-card .exam-row')
+  expect(rows.map((r) => r.querySelector('.exam-name')?.textContent)).toEqual(['Later today', 'Fourth', 'Fifth', 'Sixth', 'Algorithms'])
+  expect(qa('.exams-card .exam-tick')).toHaveLength(0)
+  expect(qa('.exams-card button')).toHaveLength(5)
 })
 
 test('an exam shows its length, place and subject, and the countdowns move every 30 seconds', async () => {

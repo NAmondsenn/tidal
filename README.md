@@ -48,7 +48,7 @@ The admin's own account can't be approved, declined, reset or deleted there. Its
 
 ### The public preview
 
-`GET /api/preview` needs no sign-in. It shows the admin's numbers and nothing else: today's study, this week day by day (Monday to Sunday) with how many of those days met the goal, the streak, the weeks active, the total, and the daily goal. It never sends subjects, exams, sessions, the timer or any setting but the goal. A session counts on the day it started, days run by `TIDAL_TIME_ZONE`, and a timer that is running counts once it stops. It also carries the admin's island journey (`journey`, as `/api/state` has it): the island, its upgrades, the finished islands and the numbers behind the living features, with subject hours as sizes only and without when the admin last looked at it.
+`GET /api/preview` needs no sign-in. It shows a made-up example (`server/example.mjs`), not anyone's account: no account is read for it, and nothing of the admin's is in it. The example is an account on Candy Isle (the fifth island), with 30 of its 40 upgrades, a daily goal of two hours and ten weeks of made-up study, with a best streak of 12, four subjects and two exams passed. It is worked out from the time alone, with days run by `TIDAL_TIME_ZONE`, so every visitor sees the same thing. Today's study has always ended by the time it is shown: in the small hours, before all of it can have happened, it runs from midnight to now, so today has not met the goal yet; by about 3am it is all there, and the example stays the same until midnight. The reply has the same shapes a real account's numbers have: today's study, this week day by day (Monday to Sunday) with how many of those days met the goal, the streak, the weeks active, the total and the daily goal (`preview`), and the island journey (`journey`, as `/api/state` has it: the island, its upgrades, the finished islands and the numbers behind the living features, with subject hours as sizes only and without `seenAt`).
 
 ### Your own account
 
@@ -306,7 +306,7 @@ The page itself uses `/api/*`, which needs the sign-in cookie, apart from signin
 | `dist/` | The built page, made by `npm run build` (git ignores it) |
 | `vite.config.ts`, `tsconfig.json` | The build, the dev server's proxy and the page tests' settings, and the type checks |
 | `server/server.mjs` | The server: the routes, the first start, the sync routes, and the page |
-| `server/*.mjs` | Its parts: the settings, the database, accounts, passwords, sign-ins, the limits, Google sign-in, the sign-up notification, the preview's sums, the island journey, each account's saved data and the study logic |
+| `server/*.mjs` | Its parts: the settings, the database, accounts, passwords, sign-ins, the limits, Google sign-in, the sign-up notification, the front page's numbers and its made-up example, the island journey, each account's saved data and the study logic |
 | `shared/islands.json` | The ten islands: their names, costs, unlock points and living features, the four-hour cap (for timer sessions saved before the timer checks) and the boosts. The server reads it at start-up (a missing or broken one stops it), and the page uses the same file |
 | `test/` | The tests |
 | `deploy/tidal.service` | systemd unit |

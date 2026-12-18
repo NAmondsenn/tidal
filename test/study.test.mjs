@@ -1021,6 +1021,15 @@ test('blankStudy gives Blank the subjects and the exams that are not deleted, wi
   assert.equal(fingerprint(s), before)
 })
 
+test('blankStudy leaves out coursework marked done, and an entry saved before doneAt existed counts as not done', () => {
+  const { s, maths } = linked()
+  createExam(s, { kind: 'coursework', name: 'Handed in', subjectId: maths.id, at: NOW + DAY }, 1)
+  createExam(s, { kind: 'coursework', name: 'Still to do', subjectId: maths.id, at: NOW + 2 * DAY }, 2)
+  s.exams[0].doneAt = NOW
+  delete s.exams[1].doneAt
+  assert.deepEqual(blankStudy(s).exams.map((e) => e.name), ['Still to do'])
+})
+
 test('blankStudy gives an exam whose subject has since been deleted no subject, as the page does, and an empty state nothing', () => {
   const { s, maths, physics } = linked()
   createExam(s, { name: 'Maths final', subjectId: maths.id, at: NOW + DAY }, 1)

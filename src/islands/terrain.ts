@@ -4,7 +4,9 @@
  * svg.ts (the later tasks add the real ones); terrain.py imported its sprite modules here, which the page's scene code does
  * instead.
  */
-import { Canvas, D, DP, S, Rng, drawSprite, grey, pyRound, seeded, shade, type SpriteOpts } from './svg'
+import { GROWTH, piecesOf, stagesAt, upgradesFor } from './build'
+import { drawStaged } from './growth'
+import { Canvas, D, DP, K, S, Rng, drawSprite, grey, pyRound, seeded, shade, type SpriteOpts } from './svg'
 
 /** top, cliff face, lip along the top of a cliff (or null) */
 export const KINDS: Record<string, readonly [string, string, string | null]> = {
@@ -40,13 +42,15 @@ export const WATER: Record<string, readonly [string, string]> = {
 const SPR = ['#ff5fa2', '#7ad7ff', '#ffe066', '#8ef0a0', '#ffffff', '#b07cf5']
 
 /**
- * [sprite name, column, row, options]. The options go to the sprite, except z (draw row shift), dx and dy (pixel shift), and
- * for a feature layer air and over.
+ * [sprite name, column, row, options]. The options go to the sprite, except z (draw row shift), dx and dy (pixel shift), stages
+ * (for the build list), and for a feature layer air and over.
  */
 export interface ObjOpts extends SpriteOpts {
   z?: number
   dx?: number
   dy?: number
+  /** How many upgrades this one piece takes, over its sprite's usual count (build.ts). */
+  stages?: number
   /** A feature sprite that does not stand on its tile (in the sky, over the sea, hovering): the tile keeps its ground detail. */
   air?: boolean
   /** A feature sprite that stands in for the design's own sprite of the same name on the same tile (its taller or bigger self). */
@@ -73,10 +77,20 @@ export interface IslandDesign {
 export interface DrawOpts {
   scale?: number
   locked?: boolean
-  /** 0..1: how far along the island is. Left out, the island is drawn whole. */
+  /** 0..1: how far along the island is, as a share of its upgrades. Left out, the island is drawn whole. */
   progress?: number
-  /** Feature layers, drawn on top of the island's own objects, from 60% like the sea and sky things (always when drawn whole). */
+  /**
+   * Feature layers, drawn on top of the island's own objects at any progress: a sprite on the land once its tile is built, a
+   * floating (`air`) one always.
+   */
   extras?: readonly FeatureLayer[]
+  /**
+   * The build list's steps from this index (from 0) on are new since the picture was last shown: the pieces they changed are
+   * drawn for the drop-in, each in a `piece-new` group (`piece-grown` for one already standing before them) with a delay class
+   * (`piece-d0` to `piece-d11`, in the order their steps came) and a `piece-halo` glow under it (not under a sky piece), which
+   * the page's stylesheet animates. Only with `progress`; nothing else moves.
+   */
+  fresh?: number
 }
 
 export interface Placed {
@@ -87,6 +101,10 @@ export interface Placed {
   cx: number
   cy: number
 }
+
+// The drop-in's delay classes (piece-d0 to piece-d11 in app.css), and the half width of the glow under a fresh piece: most of a tile.
+const FRESH_DELAYS = 12
+const HALO_RX = 0.7 * S
 
 type Land = Map<string, [string, number]>
 const key = (i: number, j: number) => `${i},${j}`
@@ -231,14 +249,16 @@ export function drawTile(c: Canvas, ox: number, oy: number, i: number, j: number
 /** How far an island of n by n tiles is built at `progress` (left out: whole): the square's first tile and side, and how far the heights have risen, 0 to 1. */
 export function builtAt(n: number, progress?: number): { start: number; size: number; rise: number } {
   if (progress === undefined) return { start: 0, size: n, rise: 1 }
-  const size = Math.max(3, Math.min(n, pyRound(3 + (n - 3) * Math.min(1, progress / 0.3))))
-  return { start: Math.floor((n - size) / 2), size, rise: clamp01((progress - 0.15) / 0.35) }
+  const size = Math.max(3, Math.min(n, pyRound(3 + (n - 3) * Math.min(1, progress / 0.2))))
+  return { start: Math.floor((n - size) / 2), size, rise: clamp01((progress - 0.1) / 0.3) }
 }
 
 /**
  * Draws an island centred on (cx, cy). With `progress` it is built up as it goes: a 3x3 floe growing to the whole footprint by
- * 30%, the heights rising from 15% to 50%, the objects appearing from 25% to 100% (in their listed order), and the sea and sky
- * extras and the feature layers from 60%. `locked` draws it in greys with the sea ring left off.
+ * 20%, the heights rising from 10% to 40%, and the pieces (the objects, the sea and sky things) going up one step an upgrade
+ * in the order of the build list (build.ts), a big one over two or three steps. A piece on the land waits for its tile. The
+ * sprites a living feature stands in for and the feature layers show from the start, once their tile is built (a floating one
+ * always). `locked` draws it in greys with the sea ring left off.
  */
 export function drawIsland(c: Canvas, design: IslandDesign, cx: number, cy: number, opts: DrawOpts = {}): Placed {
   const before = c.filter
@@ -260,14 +280,18 @@ function drawIslandBody(c: Canvas, design: IslandDesign, cx: number, cy: number,
   const { start, size, rise } = builtAt(n, progress)
   const ox = cx - (n * S) / 2
   const oy = cy - (n * DP) / 2
+  // A tile's height as built: water sits a little low, and above two levels the heights rise with `rise`.
+  const heightAt = (i: number, j: number) => {
+    let h = Number(heights[j][i]) - (kinds[j][i] in WATER ? 0.35 : 0)
+    if (progress !== undefined && h > 2) h = 2 + (h - 2) * rise
+    return h
+  }
   const land: Land = new Map()
   for (let j = start; j < start + size; j++) {
     for (let i = start; i < start + size; i++) {
       const k = kinds[j][i]
       if (k === '.') continue
-      let h = Number(heights[j][i]) - (k in WATER ? 0.35 : 0)
-      if (progress !== undefined && h > 2) h = 2 + (h - 2) * rise
-      land.set(key(i, j), [k, h])
+      land.set(key(i, j), [k, heightAt(i, j)])
     }
   }
   const x0 = ox + start * S
@@ -288,54 +312,103 @@ function drawIslandBody(c: Canvas, design: IslandDesign, cx: number, cy: number,
       `<rect x="${f1(x0 - 10)}" y="${f1(y0 - 3 * D)}" width="${f1(w + 20)}" height="${f1(hh + 3 * D + 12)}" rx="8" fill="none" stroke="#ffffff" stroke-opacity="0.25" stroke-width="1" stroke-dasharray="6 7"/>`,
     )
   }
+  // The height a thing at (i, j) stands at: its tile's; a floating thing over a tile not built yet takes the height that tile will
+  // have, so it does not move when the tile comes; off the tiles (or over a '.') two levels.
+  const standAt = (i: number, j: number) => {
+    const t = land.get(key(i, j))
+    if (t) return t[1]
+    const onGrid = Number.isInteger(i) && Number.isInteger(j) && i >= 0 && j >= 0 && i < n && j < n && kinds[j][i] !== '.'
+    return onGrid ? heightAt(i, j) : 2
+  }
   // The ground point of a thing at (i, j): on the tile's top (or at height h if given), moved by its dx and dy.
   const at = (i: number, j: number, h?: number, o?: ObjOpts): [number, number] => [
     ox + i * S + S / 2 + (o?.dx ?? 0),
-    oy + j * DP + DP / 2 - (h === undefined ? (land.get(key(i, j))?.[1] ?? 2) : h) * D + (o?.dy ?? 0),
+    oy + j * DP + DP / 2 - (h === undefined ? standAt(i, j) : h) * D + (o?.dy ?? 0),
   ]
-  const showExtras = progress === undefined || progress >= 0.6
-  const layers = showExtras ? extras.flat().filter((o) => land.has(key(o[1], o[2]))) : []
-  let objs = design.objects.filter((o) => land.has(key(o[1], o[2])))
-  if (progress !== undefined) objs = objs.slice(0, Math.floor(objs.length * clamp01((progress - 0.25) / 0.75) + 1e-9))
+  // How far each piece of the build list has got: its stage, 0 before its first step. Drawn whole, every piece is finished.
+  const pieces = piecesOf(design)
+  const pieceOf = new Map(pieces.map((p, k) => [p.spec, k]))
+  const reached = progress === undefined ? null : stagesAt(design, upgradesFor(design, progress))
+  const stageOf = (k: number) => (reached ? (reached.get(k)?.stage ?? 0) : pieces[k].stages)
+  // The drop-in: each piece a fresh step changed, by its delay, the order of its last step among them (the last few share one).
+  // A piece already standing before the fresh steps has grown, not come: it stays and pulses rather than dropping in again.
+  const delayOf = new Map<number, number>()
+  let grown = new Set<number>()
+  if (reached && opts.fresh !== undefined) {
+    const fresh = [...reached].filter(([, s]) => s.lastStep >= opts.fresh!).sort((a, b) => a[1].lastStep - b[1].lastStep)
+    fresh.forEach(([k], m) => delayOf.set(k, Math.min(m, FRESH_DELAYS - 1)))
+    const before = stagesAt(design, opts.fresh)
+    grown = new Set([...delayOf.keys()].filter((k) => (before.get(k)?.stage ?? 0) > 0))
+  }
+  const built = (o: ObjectSpec) => land.has(key(o[1], o[2]))
+  const layers = extras.flat().filter((o) => o[3]?.air || built(o))
+  // The design's objects standing: a piece once its first step has come, a sprite a feature stands in for (not a piece) at
+  // once; either only on a built tile.
+  let objs = design.objects.filter((o) => built(o) && (!pieceOf.has(o) || stageOf(pieceOf.get(o)!) > 0))
   // a feature sprite marked `over` takes the place of the design's own of the same name on the same tile
   const designShown = objs
   const stoodIn = new Set(layers.filter((o) => o[3]?.over).map((o) => `${o[0]}@${key(o[1], o[2])}`))
   if (stoodIn.size > 0) objs = objs.filter((o) => !stoodIn.has(`${o[0]}@${key(o[1], o[2])}`))
   const shown = [...objs, ...layers]
-  if (showExtras) for (const o of design.seaBack ?? []) drawSprite(c, o[0], ...at(o[1], o[2], 0))
-  const rows = new Map<number, { o: ObjectSpec; opt: ObjOpts }[]>()
-  for (const o of shown) {
+  // One thing drawn: a piece of the build list at the stage it has got to, anything else as it is. The options that are not
+  // the sprite's (z, dx, dy, air, over, stages) stay out of what the sprite is given.
+  const put = (o: ObjectSpec, h?: number, halo = true) => {
     const opt = o[3] ?? {}
-    const row = o[2] + (opt.z ?? 0)
-    if (!rows.has(row)) rows.set(row, [])
-    rows.get(row)!.push({ o, opt })
+    const { z: _z, dx: _dx, dy: _dy, air: _air, over: _over, stages: _stages, ...args } = opt
+    const [x, y] = at(o[1], o[2], h, opt)
+    const k = pieceOf.get(o)
+    if (k === undefined) {
+      drawSprite(c, o[0], x, y, args)
+      return
+    }
+    const delay = delayOf.get(k)
+    // A fresh piece: a warm glow on the ground under it (not under a thing in the sky), then the piece in a group of its own
+    // (piece-new, or piece-grown for one that was already there), both with its delay. The group has no transform attribute,
+    // so the stylesheet's movement (a CSS transform) takes the place of nothing.
+    if (delay !== undefined) {
+      if (halo) c.emit(`<ellipse class="piece-halo piece-d${delay}" cx="${f1(x)}" cy="${f1(y)}" rx="${f1(HALO_RX)}" ry="${f1(HALO_RX * K)}" fill="#fff2b0" fill-opacity="0.8"/>`)
+      c.emit(`<g class="${grown.has(k) ? 'piece-grown' : 'piece-new'} piece-d${delay}">`)
+    }
+    drawStaged(c, o[0], x, y, args, stageOf(k), pieces[k].stages, pieces[k].how, GROWTH[o[0]]?.height ?? 0)
+    if (delay !== undefined) c.emit('</g>')
   }
-  // The ground detail goes only from the tiles something stands on, not from those a floating sprite is anchored to. The detail
-  // of the tiles only a feature stands on is still worked out (and thrown away), so the detail everywhere else is the same
-  // whatever the feature has grown to: every step would otherwise shuffle the specks on the whole island.
-  const taken = new Set(designShown.map((o) => key(o[1], o[2])))
-  const featureTaken = new Set(layers.filter((o) => !o[3]?.air).map((o) => key(o[1], o[2])))
+  const sea = (list: readonly ObjectSpec[] | undefined, halo = true) => {
+    for (const o of list ?? []) if (pieceOf.has(o) && stageOf(pieceOf.get(o)!) > 0) put(o, 0, halo)
+  }
+  sea(design.seaBack)
+  const rows = new Map<number, ObjectSpec[]>()
+  for (const o of shown) {
+    const row = o[2] + (o[3]?.z ?? 0)
+    if (!rows.has(row)) rows.set(row, [])
+    rows.get(row)!.push(o)
+  }
+  // The ground detail goes only from the tiles nothing stands on: not those of a piece (at any stage) or of a feature sprite,
+  // but still those a floating sprite is anchored to. The detail of a covered tile is still worked out (and thrown away), so
+  // the random stream stays in step and the detail everywhere else is the same whatever stands where: each new piece or
+  // feature step would otherwise shuffle the specks on the whole island.
+  const covered = new Set([
+    ...designShown.map((o) => key(o[1], o[2])),
+    ...layers.filter((o) => !o[3]?.air).map((o) => key(o[1], o[2])),
+  ])
   const quiet = new Canvas()
   const r = seeded(design.seed ?? 1)
-  for (let j = start; j < start + size + 3; j++) {
+  // The rows run over the built square and three more in front (for z), and further for a floating sprite beyond it.
+  const rowKeys = [...rows.keys()]
+  const jFrom = Math.floor(Math.min(start, ...rowKeys))
+  const jTo = Math.max(start + size + 3, ...rowKeys.map((row) => row + 1))
+  for (let j = jFrom; j < jTo; j++) {
     for (let i = start; i < start + size; i++) {
       const t = land.get(key(i, j))
       if (t) drawTile(c, ox, oy, i, j, t[0], t[1], land)
     }
     for (let i = start; i < start + size; i++) {
       const t = land.get(key(i, j))
-      if (!t || taken.has(key(i, j))) continue
-      decor(featureTaken.has(key(i, j)) ? quiet : c, t[0], ox + i * S, oy + j * DP - t[1] * D, r)
+      if (t) decor(covered.has(key(i, j)) ? quiet : c, t[0], ox + i * S, oy + j * DP - t[1] * D, r)
     }
-    for (const { o, opt } of [...(rows.get(j) ?? [])].sort((a, b) => a.o[1] - b.o[1])) {
-      const { z: _z, dx: _dx, dy: _dy, air: _air, over: _over, ...args } = opt
-      drawSprite(c, o[0], ...at(o[1], o[2], undefined, opt), args)
-    }
+    for (const o of [...(rows.get(j) ?? [])].sort((a, b) => a[1] - b[1])) put(o)
   }
-  if (showExtras) {
-    for (const o of design.seaFront ?? []) drawSprite(c, o[0], ...at(o[1], o[2], 0))
-    for (const o of design.sky ?? []) drawSprite(c, o[0], ...at(o[1], o[2], 0))
-  }
+  sea(design.seaFront)
+  sea(design.sky, false)
   c.emit('</g>')
   return { ox, oy, n, scale, cx, cy }
 }

@@ -109,7 +109,7 @@ test('signed out: the card is headed "Sign in to continue to Notes" and says Not
   expect(host.querySelector('#signin-title')?.textContent).toBe('Sign in to continue to Notes')
   expect(text()).toContain('Notes uses your Tidal account.')
   expect(text()).not.toContain('Track your own study')
-  expect(text()).not.toContain('Live preview')
+  expect(text()).not.toContain('Example · read only')
   expect(calls('POST /connect/approve')).toHaveLength(0)
 })
 
@@ -311,7 +311,7 @@ test('?connect=invalid says the link has expired, and Open Tidal shows the front
   expect(text()).toContain('Go back to the app and sign in again.')
   expect(calls('GET /connect')).toHaveLength(0)
   await click(button('Open Tidal'))
-  expect(text()).toContain('Live preview · read only')
+  expect(text()).toContain('Example · read only')
   expect(window.location.search).not.toContain('connect')
 })
 

@@ -87,7 +87,7 @@ function SignInForm() {
 }
 
 /** The front page's sign-in card: Google when the server offers it, then a username and password, or creating an account. */
-export function SignInCard({ mode, onMode, messages, focusRequest, title = 'Track your own study', intro = 'Time your study and grow your own islands. New accounts are approved by hand.' }: Props) {
+export function SignInCard({ mode, onMode, messages, focusRequest, title = 'Track your own study', intro = 'Time your study and grow your own islands. New sign-ups require approval.' }: Props) {
   const card = useRef<HTMLElement>(null)
   const google = useGoogleOffered()
   // The notices go into the live region after it is on the page, so they are announced.

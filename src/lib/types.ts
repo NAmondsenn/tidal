@@ -25,6 +25,8 @@ export interface Exam {
   location: string
   durationMin: number | null
   notes: string
+  /** When the coursework was marked done; null (or missing in an old file) when it is not. Only coursework is ever done. */
+  doneAt?: number | null
   createdAt?: number
   updatedAt?: number
 }

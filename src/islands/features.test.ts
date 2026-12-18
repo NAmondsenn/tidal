@@ -4,7 +4,8 @@ import type { FeatureFigures } from '../lib/types'
 import { DESIGNS } from './designs'
 import { FEATURE_CAPS, featureLayer, featureLayerFor, featureLevel } from './features'
 import { Canvas, drawSprite, hasSprite } from './svg'
-import { drawIsland, type IslandDesign } from './terrain'
+import { builtAt, drawIsland, type IslandDesign } from './terrain'
+import { sameIds } from './testUtils'
 
 const figures = (over: Partial<FeatureFigures> = {}): FeatureFigures => ({
   totalHours: 0,
@@ -306,7 +307,7 @@ describe('the islands drawn with their features', () => {
   const draw = (k: number, extras: ReturnType<typeof featureLayerFor>[], progress?: number) => {
     const c = new Canvas()
     drawIsland(c, DESIGNS[k], 300, 280, { progress, extras })
-    return c.markup()
+    return sameIds(c.markup())
   }
   it('draw more with a feature than without, cleanly, at every island and level', () => {
     const grand = table.islands[9].unlockMins * 60 + 1000 * 3600
@@ -322,10 +323,16 @@ describe('the islands drawn with their features', () => {
       }
     })
   })
-  it('wait for 60% of the island, like its sea and sky', () => {
-    const extras = [featureLayerFor(6, full)]
-    expect(draw(6, extras, 0.59).length).toBe(draw(6, [], 0.59).length)
-    expect(draw(6, extras, 0.6).length).toBeGreaterThan(draw(6, [], 0.6).length)
-    expect(draw(6, extras).length).toBeGreaterThan(draw(6, []).length)
+  it('show from the start: each sprite once its tile is built, a floating one at once', () => {
+    const layer = featureLayerFor(6, full)
+    const { start, size } = builtAt(DESIGNS[6].kinds.length, 0.1)
+    const built = layer.filter((o) => o[1] >= start && o[1] < start + size && o[2] >= start && o[2] < start + size)
+    expect(built.length).toBeGreaterThan(0)
+    expect(built.length).toBeLessThan(layer.length)
+    expect(draw(6, [layer], 0.1) === draw(6, [built], 0.1)).toBe(true)
+    expect(draw(6, [layer], 0.1).length).toBeGreaterThan(draw(6, [], 0.1).length)
+    expect(draw(6, [layer]).length).toBeGreaterThan(draw(6, []).length)
+    // the floating islands hover, so they all show over a small floe
+    expect(draw(7, [featureLayerFor(7, full)], 0.02).length).toBeGreaterThan(draw(7, [], 0.02).length)
   })
 })

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { Canvas, D, DP, K, S, T, drawSprite, escapeText, grey, mix, rng, seeded, shade, sprite } from './svg'
-import { KINDS, WATER, decor, drawIsland, drawTile, type IslandDesign } from './terrain'
+import { KINDS, WATER, builtAt, decor, drawIsland, drawTile, type IslandDesign } from './terrain'
+import { buildList, piecesOf, stagesAt, stepsTotal } from './build'
 
 // Stub sprites stand in for the real ones (later tasks register those). 'test-mark' draws one rect in a known colour and
 // 'test-label' prints its option, so the tests can count what was drawn and where; the three tags say which extra was drawn.
@@ -191,57 +192,166 @@ describe('drawIsland', () => {
     expect(tiles(draw())).toBe(24)
     expect(tiles(draw({ progress: 1 }))).toBe(24)
   })
-  it('starts as a 3x3 floe and is whole by 30%', () => {
+  it('starts as a 3x3 floe and is whole by 20%', () => {
     expect(tiles(draw({ progress: 0 }))).toBe(9)
-    expect(tiles(draw({ progress: 0.3 }))).toBe(24)
+    expect(tiles(draw({ progress: 0.2 }))).toBe(24)
     expect(tiles(draw({ progress: 0.9 }))).toBe(24)
-    // in between the floe grows: 3 + 2 * (0.15 / 0.3) = 4 across, 4x4 minus the empty corner is outside it (start 0 or 1)
-    const mid = tiles(draw({ progress: 0.15 }))
+    // in between the floe grows: 3 + 2 * (0.1 / 0.2) = 4 across, 4x4 minus the empty corner is outside it (start 0 or 1)
+    const mid = tiles(draw({ progress: 0.1 }))
     expect(mid).toBeGreaterThan(9)
     expect(mid).toBeLessThan(24)
   })
-  it('lets the heights rise from 15% to 50%', () => {
-    // the cliff faces are taller the more it has risen: the markup grows with progress, then stops at 50%
+  it('lets the heights rise from 10% to 40%', () => {
+    // the cliff faces are taller the more it has risen: the markup grows with progress, then stops at 40%
     const len = (p: number) => draw({ progress: p }).length
-    expect(len(0.15)).toBeLessThan(len(0.5))
-    expect(draw({ progress: 0.5 }).includes('fill="#9b6a3f"')).toBe(true)
-    const a = draw({ progress: 0.5, locked: false })
-    const b = draw({ progress: 0.5 })
+    expect(len(0.1)).toBeLessThan(len(0.4))
+    expect(draw({ progress: 0.4 }).includes('fill="#9b6a3f"')).toBe(true)
+    const a = draw({ progress: 0.4, locked: false })
+    const b = draw({ progress: 0.4 })
     expect(a === b).toBe(true)
   })
-  it('adds objects from 25% to 100%', () => {
-    // the 8 objects: 7 marks and 1 label; three marks are in the 3x3 floe
+  it('adds one piece an upgrade, in the order of its build list', () => {
+    // the 8 objects (7 marks and 1 label) and the three sea and sky things are 11 steps of one stage each
+    const total = stepsTotal(design)
+    expect(total).toBe(11)
+    const pieces = piecesOf(design)
     expect(marks(draw({ progress: 0 }))).toBe(0)
-    expect(marks(draw({ progress: 0.25 }))).toBe(0)
-    expect(marks(draw({ progress: 0.3 }))).toBe(0) // floor(8 * 0.0667) = 0
-    // at 0.625 half of the 8 objects: the first four in order are mark, mark, mark, label
-    const half = draw({ progress: 0.625 })
-    expect(marks(half)).toBe(3)
-    expect(count(half, 'fill="#00ff00"')).toBe(1)
-    expect(count(half, '>front<')).toBe(1) // 62.5% is past the 60% the sea and sky things come in at
+    for (let u = 0; u <= total; u++) {
+      const { start, size } = builtAt(5, u / total)
+      const standing = [...stagesAt(design, u).keys()].map((k) => pieces[k].spec)
+      const onLand = standing.filter((o) => o[0] === 'test-mark' && o[1] >= start && o[1] < start + size && o[2] >= start && o[2] < start + size)
+      expect(marks(draw({ progress: u / total })), `upgrade ${u}`).toBe(onLand.length)
+    }
     const full = draw({ progress: 1 })
     expect(marks(full)).toBe(7)
-    expect(count(full, '<text')).toBe(4) // the label plus the three extras
+    expect(count(full, '<text')).toBe(4) // the label plus the three sea and sky things
     expect(marks(draw())).toBe(7)
   })
-  it('keeps only objects that sit on land while it is a floe', () => {
-    const d2: IslandDesign = { ...design, objects: [['test-mark', 2, 2], ['test-mark', 0, 1]] }
-    expect(marks(draw({ progress: 1 }, d2))).toBe(2)
-    expect(marks(draw({ progress: 0.9 }, d2))).toBe(1) // floor(2 * 0.867)
-    // at the first moments only the objects on the 3x3 floe count, and then none of them has appeared yet
-    const d3: IslandDesign = { ...design, objects: [['test-mark', 0, 1], ['test-mark', 2, 2]] }
-    expect(marks(draw({ progress: 0 }, d3))).toBe(0)
-    expect(marks(draw({ progress: 0.3 }, d3))).toBe(0)
-    const d4: IslandDesign = { ...design, objects: Array.from({ length: 40 }, () => ['test-mark', 2, 2] as [string, number, number]) }
-    expect(marks(draw({ progress: 0.625 }, d4))).toBe(20)
-    expect(marks(draw({ progress: 0 }, d4))).toBe(0)
+  it('wraps the pieces of the fresh steps for the drop-in, each with a glow under it, and moves nothing', () => {
+    const total = stepsTotal(design)
+    const m = draw({ progress: 1, fresh: 8 })
+    // steps 8, 9 and 10 each brought one piece: three groups, delayed d0, d1 and d2
+    expect([...stagesAt(design, total).values()].filter((s) => s.lastStep >= 8)).toHaveLength(3)
+    expect(count(m, '<g class="piece-new piece-d')).toBe(3)
+    for (const d of [0, 1, 2]) expect(count(m, `<g class="piece-new piece-d${d}">`)).toBe(1)
+    // each halo comes just before its piece's group, with the same delay, so the glow sits under the piece (none in the sky)
+    const inner = (d: number) => m.split(`<g class="piece-new piece-d${d}">`)[1].split('</g>')[0]
+    const sky = [0, 1, 2].filter((d) => inner(d).includes('>sky<'))
+    expect(count(m, '<ellipse class="piece-halo')).toBe(3 - sky.length)
+    for (const d of [0, 1, 2].filter((d) => !sky.includes(d))) expect(m).toMatch(new RegExp(`<ellipse class="piece-halo piece-d${d}"[^>]*/><g class="piece-new piece-d${d}">`))
+    // the drop-in only wraps: take away the groups and the halos and the drawing is the plain one
+    const bare = (s: string) => s.replace(/<ellipse class="piece-halo[^>]*\/>/g, '').replace(/<\/?g[^>]*>/g, '')
+    const plain = draw({ progress: 1 })
+    expect(bare(m).length).toBe(bare(plain).length)
+    expect(bare(m) === bare(plain)).toBe(true)
+    expect(count(m, '</g>') - count(plain, '</g>')).toBe(3)
+    expect(m).not.toContain('style')
   })
-  it('brings sea and sky things in from 60%', () => {
+  it('gives the delays in the order the steps came, capped at the twelfth', () => {
+    // 14 labelled pieces, so each group says which piece it holds
+    const d: IslandDesign = {
+      ...design,
+      id: 'many',
+      objects: Array.from({ length: 14 }, (_, k) => ['test-label', 1 + (k % 3), 1 + Math.trunc(k / 5), { label: `p${k}` }] as const),
+      seaFront: [],
+      seaBack: [],
+      sky: [],
+    }
+    expect(stepsTotal(d)).toBe(14)
+    const labelOf = (step: number) => String(piecesOf(d)[buildList(d)[step].piece].spec[3]?.label)
+    const groups = (m: string) => [...m.matchAll(/<g class="piece-new piece-d(\d+)">.*?>(p\d+)<\/text>/g)].map((x) => [Number(x[1]), x[2]] as const)
+    const all = groups(draw({ progress: 1, fresh: 0 }, d))
+    expect(all).toHaveLength(14)
+    for (let k = 0; k < 11; k++) expect(all.filter(([dd]) => dd === k).map(([, l]) => l), `d${k}`).toEqual([labelOf(k)])
+    expect(all.filter(([dd]) => dd === 11).map(([, l]) => l).sort()).toEqual([labelOf(11), labelOf(12), labelOf(13)].sort())
+    expect(all.some(([dd]) => dd > 11)).toBe(false)
+    // part way: only the steps from `fresh` up to the upgrades drawn are new, counted from d0 again
+    const part = groups(draw({ progress: 10 / 14, fresh: 7 }, d))
+    expect(part.map(([dd]) => dd).sort()).toEqual([0, 1, 2])
+    expect(part.find(([dd]) => dd === 0)?.[1]).toBe(labelOf(7))
+    expect(part.find(([dd]) => dd === 2)?.[1]).toBe(labelOf(9))
+  })
+  it('lets a piece already standing grow in place (piece-grown) rather than drop in again', () => {
+    // a two-stage labelled piece: its first stage before `fresh`, its second after
+    const d: IslandDesign = { ...design, id: 'grown', objects: [...design.objects, ['test-label', 3, 2, { label: 'tall', stages: 2 }]] }
+    const tall = piecesOf(d).findIndex((p) => p.spec[3]?.label === 'tall')
+    const steps = buildList(d).flatMap((s, k) => (s.piece === tall ? [k] : []))
+    expect(steps).toHaveLength(2)
+    const groups = (m: string) => [...m.matchAll(/<g class="(piece-new|piece-grown) piece-d\d+">.*?>(\w+)<\/text>/g)].map((x) => [x[1], x[2]] as const)
+    const total = stepsTotal(d)
+    // fresh from its second stage: it was standing, so it grows; the steps after it bring new pieces
+    const later = groups(draw({ progress: 1, fresh: steps[1] }, d))
+    expect(later.filter(([, l]) => l === 'tall')).toEqual([['piece-grown', 'tall']])
+    expect(later.filter(([cls]) => cls === 'piece-grown')).toHaveLength(1)
+    // fresh from its first stage: it was not there before, so both stages are one drop-in
+    const both = groups(draw({ progress: 1, fresh: steps[0] }, d))
+    expect(both.filter(([, l]) => l === 'tall')).toEqual([['piece-new', 'tall']])
+    expect(both.some(([cls]) => cls === 'piece-grown')).toBe(false)
+    // the grown piece has its glow too
+    const m = draw({ progress: 1, fresh: steps[1] }, d)
+    expect(m).toMatch(/<ellipse class="piece-halo (piece-d\d+)"[^>]*\/><g class="piece-grown \1">/)
+    expect(total).toBe(stepsTotal(design) + 2)
+  })
+  it('puts no glow under a sky piece; the sea pieces keep theirs', () => {
+    const m = draw({ progress: 1, fresh: 0 })
+    const groups = count(m, '<g class="piece-new')
+    expect(groups).toBe(stepsTotal(design))
+    expect(count(m, '<ellipse class="piece-halo')).toBe(groups - 1)
+    // the sky thing's group follows no halo; the sea at the front and back are each just after one
+    expect(m).toMatch(/<g class="piece-new piece-d\d+"><text[^>]*>sky</)
+    expect(m).not.toMatch(/<ellipse class="piece-halo[^>]*\/><g class="piece-new piece-d\d+"><text[^>]*>sky</)
+    expect(m).toMatch(/<ellipse class="piece-halo[^>]*\/><g class="piece-new piece-d\d+"><text[^>]*>front</)
+    expect(m).toMatch(/<ellipse class="piece-halo[^>]*\/><g class="piece-new piece-d\d+"><text[^>]*>back</)
+  })
+  it('has no drop-in without `fresh`, with `fresh` at or past the upgrades drawn, or for an island drawn whole', () => {
+    const total = stepsTotal(design)
+    for (const opts of [{ progress: 1 }, { progress: 1, fresh: total }, { progress: 1, fresh: total + 5 }, { progress: 0.5, fresh: Math.round(total / 2) }, { fresh: 0 }]) {
+      const m = draw(opts)
+      expect(m, JSON.stringify(opts)).not.toContain('piece-new')
+      expect(m, JSON.stringify(opts)).not.toContain('piece-halo')
+    }
+    expect(count(draw({ progress: 0.5, fresh: 0 }), '<g class="piece-new')).toBeGreaterThan(0)
+  })
+  it('draws a piece only once its tile is built, even when its step has come', () => {
+    // 14 marks on the far corner: none is ready at the first two upgrades (the floe is four tiles wide), so all go up later,
+    // and the first steps' marks wait for their tile
+    const d: IslandDesign = { ...design, id: 'corner', objects: Array.from({ length: 14 }, () => ['test-mark', 4, 4] as const), seaFront: [], seaBack: [], sky: [] }
+    expect(buildList(d)).toHaveLength(14)
+    expect(builtAt(5, 1 / 14).size).toBe(4)
+    expect(marks(draw({ progress: 1 / 14 }, d))).toBe(0)
+    expect(marks(draw({ progress: 3 / 14 }, d))).toBe(3)
+    expect(marks(draw({ progress: 1 }, d))).toBe(14)
+  })
+  it('brings each sea and sky thing in at its own step', () => {
     const extras = (s: string) => ['>front<', '>back<', '>sky<'].map((t) => count(s, t))
-    expect(extras(draw({ progress: 0.59 }))).toEqual([0, 0, 0])
-    expect(extras(draw({ progress: 0.6 }))).toEqual([1, 1, 1])
+    const total = stepsTotal(design)
+    const pieces = piecesOf(design)
+    const tag = { seaFront: 0, seaBack: 1, sky: 2, land: -1 }
+    expect(extras(draw({ progress: 0 }))).toEqual([0, 0, 0])
+    const seen = [0, 0, 0]
+    buildList(design).forEach((s, k) => {
+      const t = tag[pieces[s.piece].layer]
+      if (t >= 0) seen[t] = 1
+      expect(extras(draw({ progress: (k + 1) / total })), `step ${k + 1}`).toEqual(seen)
+    })
     expect(extras(draw({ progress: 1 }))).toEqual([1, 1, 1])
     expect(extras(draw())).toEqual([1, 1, 1])
+  })
+  it('keeps the ground detail the same as pieces go up: only the specks of the new piece\'s tile go', () => {
+    const els = (m: string) => m.split('/>')
+    const total = stepsTotal(design)
+    // from 40% the floe is whole and the heights have risen, so only the pieces change
+    for (let u = Math.ceil(total * 0.4); u < total; u++) {
+      const seen = new Map<string, number>()
+      for (const e of els(draw({ progress: (u + 1) / total }))) seen.set(e, (seen.get(e) ?? 0) + 1)
+      let missing = 0
+      for (const e of els(draw({ progress: u / total }))) {
+        const n = seen.get(e) ?? 0
+        if (n === 0) missing++
+        else seen.set(e, n - 1)
+      }
+      expect(missing, `upgrade ${u} to ${u + 1}`).toBeLessThanOrEqual(6)
+    }
   })
   it('shifts and orders objects with dx, dy and z, and keeps those out of the sprite options', () => {
     const d: IslandDesign = {
@@ -265,25 +375,29 @@ describe('drawIsland', () => {
     expect(my - py).toBeCloseTo(-4, 5)
     expect(m).not.toContain('dx=')
   })
-  it('draws feature layers over the island, from 60% like the sea and sky things', () => {
+  it('draws feature layers over the island from the start, where their tile is built (a floating one anywhere)', () => {
     const base = draw()
     const extras = [[['test-mark', 2, 3]], [['test-mark', 3, 2], ['test-mark', 1, 3]]] as const
     const withExtras = draw({ extras })
     expect(marks(withExtras)).toBe(marks(base) + 3)
-    // while it is still being built they wait (a floe at 59%, a bare island at 0)
-    expect(marks(draw({ progress: 0.59, extras }))).toBe(marks(draw({ progress: 0.59 })))
-    expect(marks(draw({ progress: 0, extras }))).toBe(0)
-    expect(marks(draw({ progress: 0.6, extras }))).toBe(marks(draw({ progress: 0.6 })) + 3)
+    // the three stand on the 3x3 floe, so they show at 0 already
+    expect(marks(draw({ progress: 0, extras }))).toBe(3)
+    expect(marks(draw({ progress: 0.5, extras }))).toBe(marks(draw({ progress: 0.5 })) + 3)
     expect(marks(draw({ progress: 1, extras }))).toBe(marks(base) + 3)
-    expect(marks(draw({ progress: 0.7, extras: [[['test-mark', 2, 2]]] }))).toBeGreaterThan(marks(draw({ progress: 0.7 })))
+    // one on the far corner waits for its tile; floating, it shows at once
+    expect(marks(draw({ progress: 0, extras: [[['test-mark', 4, 4]]] }))).toBe(0)
+    expect(marks(draw({ progress: 0, extras: [[['test-mark', 4, 4, { air: true }]]] }))).toBe(1)
+    expect(marks(draw({ progress: 1, extras: [[['test-mark', 4, 4]]] }))).toBe(marks(base) + 1)
   })
   it('lets a feature sprite float: only a sprite that takes its tile hides the ground detail there', () => {
     const tilesOf = (kind: string) => Array.from({ length: 5 }, (_, j) => Array.from({ length: 5 }, (_, i) => [i, j] as const)).flat().filter(([i, j]) => design.kinds[j][i] === kind)
     const onGround = tilesOf('g').concat(tilesOf('s')).filter(([i, j]) => !design.objects.some((o) => o[1] === i && o[2] === j))
     const spec = (air: boolean) => [onGround.map(([i, j]) => ['test-mark', i, j, air ? { air: true } : {}] as const)]
-    const base = draw({ extras: [[]] })
-    const taking = draw({ extras: spec(false) })
-    const floating = draw({ extras: spec(true) })
+    // seed 4: the random stream gives those free tiles some detail (with the design's own seed 7 they happen to have none)
+    const d: IslandDesign = { ...design, seed: 4 }
+    const base = draw({ extras: [[]] }, d)
+    const taking = draw({ extras: spec(false) }, d)
+    const floating = draw({ extras: spec(true) }, d)
     // same marks either way, and the floating ones leave the grass and sand detail alone
     expect(marks(floating)).toBe(marks(taking))
     expect(marks(floating)).toBe(marks(base) + onGround.length)

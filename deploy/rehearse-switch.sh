@@ -1,4 +1,8 @@
 #!/usr/bin/env bash
+# HISTORICAL: this was the one-off rehearsal of the accounts switch-over, and it has been done. It is not kept in step with later
+# changes: Tidal's schema is now 3 (the B2 check below expects 2), and Notes no longer has ANTHROPIC_API_KEY or its own summary
+# settings (the B5 summary checks describe the old behaviour). Run it again only after updating those checks.
+#
 # Step A5 of docs/superpowers/plans/2026-12-17-accounts-switch-over.md: a full rehearsal, on CT 109, of the switch (Part B) and the
 # way back (B9) on copies. Run it on CT 109 as the normal user, from anywhere:
 #

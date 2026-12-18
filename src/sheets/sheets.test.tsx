@@ -34,7 +34,7 @@ const sessions: Session[] = [
 ]
 const me: User = {
   id: 'u1', username: 'sam.k', displayName: 'Sam', email: null, role: 'user', status: 'approved',
-  createdAt: 0, approvedAt: 0, lastSeenAt: null, hasPassword: true, hasGoogle: false,
+  createdAt: 0, approvedAt: 0, lastSeenAt: null, hasPassword: true, hasGoogle: false, aiKey: false,
 }
 const study = (over: Partial<StudyState> = {}): StudyState => ({
   rev: 1, journey: NEW_JOURNEY, subjects, exams: [], sessions,

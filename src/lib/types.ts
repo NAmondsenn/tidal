@@ -158,6 +158,8 @@ export interface User {
   lastSeenAt: number | null
   hasPassword: boolean
   hasGoogle: boolean
+  /** Whether an AI key is saved that Tidal can use. */
+  aiKey: boolean
 }
 
 /** GET /api/me (also what PATCH /api/me answers). Sign-in and sign-up answer { status, user }. */
@@ -187,10 +189,22 @@ export interface PreviewReply {
   generatedAt: number
 }
 
-export type AdminAccount = User & { totalSecs: number; apps: ConnectAppId[] }
+export type AdminAccount = Omit<User, 'aiKey'> & { totalSecs: number; apps: ConnectAppId[] }
 
 /** GET /api/admin/accounts. */
 export interface AdminAccountsReply {
   accounts: AdminAccount[]
   accountLimit: number
+}
+
+/** What a session stopped with End earned, for the pop-up after it: the island it ended on, from and to which upgrade, its time and subject. */
+export interface SessionMoment {
+  userId: string
+  island: number
+  from: number
+  to: number
+  /** Seconds studied in the sessions it covers; 0 when they are not known (then no time line). */
+  secs: number
+  /** Their subject, or null when they were on more than one. */
+  subjectId: string | null
 }

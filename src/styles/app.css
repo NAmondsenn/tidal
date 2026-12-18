@@ -3498,6 +3498,137 @@ a.btn {
   }
 }
 
+/* The session moment after End: a wider card, the island big, and the session's pieces falling further and slower than on the
+   island card, 0.35s apart (SessionMoment's GAP_S and DROP_S), each with its glow. The bar under the time fills as they land. */
+.moment-session {
+  max-width: 640px;
+}
+
+.moment-session h2 {
+  font-size: 28px;
+  line-height: 34px;
+  font-variant-numeric: tabular-nums;
+}
+
+.moment-session .piece-new {
+  animation-name: piece-drop-big;
+  animation-duration: 0.8s;
+}
+
+/* Every piece the session added or grew is outlined in a warm glow while the moment is up, so the change is plain to see. */
+.moment-session .piece-new,
+.moment-session .piece-grown {
+  filter: drop-shadow(0 0 2px rgba(255, 242, 176, 0.95)) drop-shadow(0 0 6px rgba(255, 200, 80, 0.75));
+}
+
+/* Each new piece's glow stays lit after it lands, so what the session added stays easy to pick out until the moment closes. */
+.moment-session .piece-halo {
+  animation: piece-glow-stay 1.4s ease-out both;
+}
+
+.moment-session .piece-d0 {
+  animation-delay: 0.0s;
+}
+
+.moment-session .piece-d1 {
+  animation-delay: 0.35s;
+}
+
+.moment-session .piece-d2 {
+  animation-delay: 0.7s;
+}
+
+.moment-session .piece-d3 {
+  animation-delay: 1.05s;
+}
+
+.moment-session .piece-d4 {
+  animation-delay: 1.4s;
+}
+
+.moment-session .piece-d5 {
+  animation-delay: 1.75s;
+}
+
+.moment-session .piece-d6 {
+  animation-delay: 2.1s;
+}
+
+.moment-session .piece-d7 {
+  animation-delay: 2.45s;
+}
+
+.moment-session .piece-d8 {
+  animation-delay: 2.8s;
+}
+
+.moment-session .piece-d9 {
+  animation-delay: 3.15s;
+}
+
+.moment-session .piece-d10 {
+  animation-delay: 3.5s;
+}
+
+.moment-session .piece-d11 {
+  animation-delay: 3.85s;
+}
+
+.session-bar {
+  display: block;
+  width: 100%;
+  height: 8px;
+  margin-top: 14px;
+}
+
+.session-bar-track {
+  fill: var(--track);
+}
+
+.session-bar-fill {
+  fill: var(--accent);
+}
+
+@keyframes piece-glow-stay {
+  0% {
+    opacity: 0;
+    transform: scale(0.5);
+  }
+  30% {
+    opacity: 1;
+    transform: scale(1.3);
+  }
+  100% {
+    opacity: 0.7;
+    transform: scale(1.15);
+  }
+}
+
+@keyframes piece-drop-big {
+  0% {
+    opacity: 0;
+    transform: translateY(-60px);
+    animation-timing-function: cubic-bezier(0.5, 0, 0.9, 0.6);
+  }
+  55% {
+    opacity: 1;
+    transform: translateY(0) scale(1.1, 0.88);
+    animation-timing-function: ease-out;
+  }
+  75% {
+    transform: translateY(-8px) scale(0.97, 1.04);
+    animation-timing-function: ease-in;
+  }
+  100% {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.moment.is-still .piece-halo {
+  display: none;
+}
+
 /* Reduced motion (the device's setting, or `is-still` from the page): no movement, everything in its end state at once. */
 .moment.is-still,
 .moment.is-still * {

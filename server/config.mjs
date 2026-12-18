@@ -87,6 +87,8 @@ export function canSignIn(app) {
  *   null when Google sign-in is off
  * @property {null | { url: string, token: string }} ntfy
  *   null when notifications are off; the token is '' when the server needs none
+ * @property {Buffer | null} dataKey     32 bytes from TIDAL_DATA_KEY; null when AI is not set up
+ * @property {{ apiUrl: string, strongModel: string, fastModel: string, timeoutMs: number }} ai
  */
 
 /**
@@ -183,6 +185,17 @@ export function loadConfig(env) {
   const ntfyUrl = address('TIDAL_NTFY_URL')
   const ntfy = ntfyUrl ? { url: ntfyUrl, token: text('TIDAL_NTFY_TOKEN') } : null
 
+  // The key that encrypts the accounts' AI keys: 64 hex characters, or blank when AI is not set up.
+  const dataKeyText = text('TIDAL_DATA_KEY')
+  if (dataKeyText && !/^[0-9a-fA-F]{64}$/.test(dataKeyText)) throw new Error('TIDAL_DATA_KEY must be 64 hex characters (or blank).')
+  const dataKey = dataKeyText ? Buffer.from(dataKeyText, 'hex') : null
+  const ai = {
+    apiUrl: address('TIDAL_ANTHROPIC_API_URL') || 'https://api.anthropic.com',
+    strongModel: text('TIDAL_AI_STRONG_MODEL') || 'claude-sonnet-5-5',
+    fastModel: text('TIDAL_AI_FAST_MODEL') || 'claude-haiku-5-5',
+    timeoutMs: whole('TIDAL_AI_TIMEOUT_MS', 90000, 1000, 600000, 'a whole number of milliseconds from 1000 to 600000'),
+  }
+
   return {
     dataDir: path.resolve(text('TIDAL_DATA') || path.join(ROOT, 'data')),
     port,
@@ -198,5 +211,7 @@ export function loadConfig(env) {
     timeZone,
     google,
     ntfy,
+    dataKey,
+    ai,
   }
 }

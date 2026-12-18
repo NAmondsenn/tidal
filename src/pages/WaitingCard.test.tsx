@@ -28,7 +28,7 @@ const ok = (body: unknown): Answer => ({ status: 200, body })
 const NOON = new Date(2026, 11, 13, 12, 0, 0).getTime()
 const preview: Omit<Preview, 'journey'> = { totalSecs: 3600, todaySecs: 0, goalSecs: 7200, week: { start: '2026-12-07', days: [0, 0, 0, 0, 0, 0, 0], goalDays: 0 }, streakDays: 0, weeksActive: 1 }
 const user = (status: User['status'], displayName = 'Sam'): User => ({
-  id: 'u1', username: 'sam.k', displayName, email: null, role: 'user', status, createdAt: 0, approvedAt: null, lastSeenAt: null, hasPassword: true, hasGoogle: false,
+  id: 'u1', username: 'sam.k', displayName, email: null, role: 'user', status, createdAt: 0, approvedAt: null, lastSeenAt: null, hasPassword: true, hasGoogle: false, aiKey: false,
 })
 const studyState = {
   rev: 1, subjects: [], exams: [], sessions: [], timer: { active: false, paused: false, subjectId: null, startedAt: null, elapsedMs: 0, source: null, detail: null, idle: false, checkedMs: 0, checkEveryMs: 10_800_000 },

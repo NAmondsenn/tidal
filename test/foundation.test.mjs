@@ -236,7 +236,7 @@ test('openDatabase creates the schema once and keeps data', () => {
   const db = openDatabase(file); setSetting(db, 'account_limit', '100'); db.close()
   const again = openDatabase(file)
   assert.equal(getSetting(again, 'account_limit', '0'), '100')
-  assert.equal(again.prepare('PRAGMA user_version').get().user_version, 2)
+  assert.equal(again.prepare('PRAGMA user_version').get().user_version, 3)
   again.close()
 })
 
@@ -304,10 +304,10 @@ test('a set-up that fails part-way leaves nothing half made', () => {
 test('openDatabase refuses a file from a newer Tidal and leaves it as it was', () => {
   const file = tempFile()
   openDatabase(file).close()
-  const newer = new DatabaseSync(file); newer.exec('PRAGMA user_version = 3'); newer.close()
+  const newer = new DatabaseSync(file); newer.exec('PRAGMA user_version = 4'); newer.close()
   assert.throws(() => openDatabase(file), /newer Tidal/)
   const check = new DatabaseSync(file, { readOnly: true })
-  assert.equal(check.prepare('PRAGMA user_version').get().user_version, 3)
+  assert.equal(check.prepare('PRAGMA user_version').get().user_version, 4)
   check.close()
 })
 
@@ -361,11 +361,12 @@ function reading(file, work) {
   const db = new DatabaseSync(file, { readOnly: true })
   try { return work(db) } finally { db.close() }
 }
-/** A file's version and every object in its schema. */
+/** Every object in a file's schema except users, which migration 3 changes when such a file is opened (the version is checked apart). */
 const schemaOf = (file) => reading(file, (db) => ({
-  version: db.prepare('PRAGMA user_version').get().user_version,
-  schema: db.prepare('SELECT type, name, tbl_name, sql FROM sqlite_master ORDER BY type, name').all().map((row) => ({ ...row })),
+  schema: db.prepare("SELECT type, name, tbl_name, sql FROM sqlite_master WHERE tbl_name <> 'users' ORDER BY type, name").all().map((row) => ({ ...row })),
 }))
+/** Takes a file made by today's code back to what version 2 was: no ai_key_enc column and the version 2 (on a connection of its own). */
+const asVersion2 = (db) => db.exec('ALTER TABLE users DROP COLUMN ai_key_enc; PRAGMA user_version = 2')
 /** The schema, and every row of the two tables the repair rebuilds. */
 const snapshot = (file) => ({
   ...schemaOf(file),
@@ -380,6 +381,7 @@ function fileWith(tables) {
   const file = tempFile()
   openDatabase(file).close()
   const made = new DatabaseSync(file)
+  asVersion2(made)
   made.exec(tables)
   made.close()
   return file
@@ -394,6 +396,7 @@ function oldVersion2File() {
   openDatabase(file).close()
   const old = new DatabaseSync(file)
   old.exec('PRAGMA foreign_keys = ON')
+  asVersion2(old)
   old.exec(OLD_APP_TABLES)
   const sam = createUser(old, { username: 'sam', status: 'approved', now: T })
   const lee = createUser(old, { username: 'lee', status: 'approved', now: T })
@@ -425,7 +428,7 @@ test('a version-2 file made before Blank was added is repaired when it is opened
   // One plain line says what was done, and nothing else is said.
   assert.equal(log.mock.callCount(), 1); assert.equal(warn.mock.callCount(), 0)
   assert.match(log.mock.calls[0].arguments.join(' '), /Blank/)
-  assert.equal(db.prepare('PRAGMA user_version').get().user_version, 2, 'still version 2')
+  assert.equal(db.prepare('PRAGMA user_version').get().user_version, 3, 'brought on to version 3 after the repair')
 
   // The two tables, and the index, are now exactly what migration 2 makes today.
   const fresh = openDatabase(tempFile())
@@ -473,6 +476,7 @@ test('a server started on such a file repairs it, says so once, keeps the Notes 
     await t.halt()
     // Stopped, the file goes back to what the accounts branch made: the same grant, in a table that names two apps.
     const old = new DatabaseSync(path.join(t.dir, 'tidal.db'))
+    asVersion2(old)
     old.exec('CREATE TEMP TABLE kept AS SELECT * FROM grants')
     old.exec(OLD_APP_TABLES)
     old.exec('INSERT INTO grants SELECT * FROM kept')
@@ -511,14 +515,14 @@ test('a new database, and a version-1 one, still get their tables from migration
   assert.ok(hasBlank(fresh, 'grants') && hasBlank(fresh, 'connect_codes'))
   fresh.close()
 
-  // A version-1 file is a version-2 one without the three tables migration 2 adds (which is what accounts-down.mjs leaves).
+  // A version-1 file is a version-3 one without the three tables migration 2 adds and the column migration 3 adds (which is what accounts-down.mjs leaves).
   const file = tempFile()
   const first = openDatabase(file)
   createUser(first, { username: 'sam', status: 'approved', now: T })
-  first.exec('DROP TABLE grants; DROP TABLE connect_codes; DROP TABLE deleted_accounts; PRAGMA user_version = 1')
+  first.exec('ALTER TABLE users DROP COLUMN ai_key_enc; DROP TABLE grants; DROP TABLE connect_codes; DROP TABLE deleted_accounts; PRAGMA user_version = 1')
   first.close()
   const again = openDatabase(file)
-  assert.equal(again.prepare('PRAGMA user_version').get().user_version, 2)
+  assert.equal(again.prepare('PRAGMA user_version').get().user_version, 3)
   assert.ok(hasBlank(again, 'grants') && hasBlank(again, 'connect_codes'))
   assert.deepEqual(again.prepare('SELECT username FROM users').all().map((row) => row.username), ['sam'], 'what it held is kept')
   assert.equal(again.prepare("SELECT COUNT(*) AS n FROM sqlite_master WHERE name IN ('grants_by_account', 'deleted_accounts')").get().n, 2)
@@ -529,8 +533,10 @@ test('a new database, and a version-1 one, still get their tables from migration
 test('a repair that cannot be done is one line in the log and never stops the start', (t) => {
   const file = tempFile()
   // A version 2 with the old two-app CHECK in a grants table that is nothing like one: there is no way to copy what it holds.
+  openDatabase(file).close()
   const odd = new DatabaseSync(file)
-  odd.exec("CREATE TABLE grants (app TEXT CHECK (app IN ('notes','flashcards'))); PRAGMA user_version = 2")
+  asVersion2(odd)
+  odd.exec("DROP TABLE grants; CREATE TABLE grants (app TEXT CHECK (app IN ('notes','flashcards')))")
   odd.close()
   const before = schemaOf(file)
   const log = t.mock.method(console, 'log', () => {})

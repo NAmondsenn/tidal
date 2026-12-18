@@ -101,6 +101,10 @@ const MIGRATIONS = [
     deleted_at INTEGER NOT NULL
   );
   `,
+  // Version 3: each account's own Anthropic key, encrypted (see ai-key.mjs); null when none is saved.
+  `
+  ALTER TABLE users ADD COLUMN ai_key_enc TEXT;
+  `,
 ]
 
 /** Runs `work` as one transaction: all of it or none of it. */

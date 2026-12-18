@@ -10,7 +10,7 @@ import { liveSecs } from './stats'
 import { applyAppearance } from './theme'
 import { sessionGain } from './journey'
 import { readSeen } from './seenPieces'
-import type { MeReply, SessionMoment, StateReply, StudyState, User } from './types'
+import type { MeReply, Session, SessionMoment, StateReply, StudyState, User } from './types'
 
 export type Phase = 'loading' | 'signedOut' | 'pending' | 'declined' | 'ready' | 'offline'
 
@@ -278,8 +278,8 @@ let quietStop: number | null = null
 
 /**
  * The session moment a new reply brings, if any (see SessionMoment in types). Two ways:
- * - a timer the page saw running (started here, in Notes or in GetFlashed) has stopped and its session is saved: the pieces from
- *   where the saved journey stood while it ran (which leaves the running timer out, so it is where the session started);
+ * - the reply saved sessions the page did not have (a timer stopped here, in Notes, GetFlashed or Blank, or one added by hand):
+ *   the pieces from where the saved journey stood before (which leaves a running timer out, so it is where the session started);
  * - the page's first state: the pieces beyond what this browser last showed the account (the island card's record), with the
  *   sessions that ended since then (their time, and their subject if they share one).
  * Either way only when it earned a piece on the island it ends on.
@@ -288,21 +288,22 @@ function momentFor(before: StudyState | null, reply: StudyState, user: User | nu
   if (!user || !reply.journey) return null
   const { island, upgrades } = reply.journey
   if (before) {
-    const started = before.timer.active ? before.timer.startedAt : null
-    if (started === null || started === quietStop || (reply.timer.active && reply.timer.startedAt === started)) return null
-    const session = reply.sessions.find((x) => x.startTime === started)
-    const gain = session ? sessionGain(before.journey, reply.journey) : null
-    return session && gain ? { userId: user.id, island, from: gain.from, to: upgrades, secs: session.duration, subjectId: session.subjectId } : null
+    // The sessions this reply saved: a timer's (stopped here, in Notes, GetFlashed or Blank) or one added by hand.
+    const known = new Set(before.sessions.map((x) => x.id))
+    const saved = reply.sessions.filter((x) => !known.has(x.id) && x.startTime !== quietStop)
+    const gain = saved.length ? sessionGain(before.journey, reply.journey) : null
+    return gain ? momentOf(user.id, island, gain.from, upgrades, saved) : null
   }
   const seen = readSeen(user.id)
   const gain = seen ? sessionGain(seen, reply.journey) : null
   if (!seen || !gain) return null
-  const since = seen.at === undefined ? [] : reply.sessions.filter((x) => x.endTime > seen.at!)
-  const subjects = new Set(since.map((x) => x.subjectId))
-  return {
-    userId: user.id, island, from: gain.from, to: upgrades,
-    secs: since.reduce((sum, x) => sum + x.duration, 0), subjectId: subjects.size === 1 ? [...subjects][0] : null,
-  }
+  return momentOf(user.id, island, gain.from, upgrades, seen.at === undefined ? [] : reply.sessions.filter((x) => x.endTime > seen.at!))
+}
+
+/** A session moment over `sessions`: their time added up, and their subject when they share one. */
+function momentOf(userId: string, island: number, from: number, to: number, sessions: Session[]): SessionMoment {
+  const subjects = new Set(sessions.map((x) => x.subjectId))
+  return { userId, island, from, to, secs: sessions.reduce((sum, x) => sum + x.duration, 0), subjectId: subjects.size === 1 ? [...subjects][0] : null }
 }
 
 /** The session moment has played (or been closed): nothing waits any more. */

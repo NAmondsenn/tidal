@@ -56,7 +56,7 @@ fetchMock.mockImplementation(async (url: string, init: RequestInit = {}) => {
     server = { ...server, rev: server.rev + 1, journey: { ...server.journey, seenAt: Date.now() } }
     return reply(200, server)
   }
-  if (url === '/api/timer') {
+  if (url === '/api/timer' || (url === '/api/sessions' && method === 'POST')) {
     if (onStop) server = onStop(server)
     return reply(200, server)
   }
@@ -581,4 +581,22 @@ test('after the session moment the island card does not drop the same pieces aga
   await settle()
   expect(cardPieces()).toBe(0)
   expect(q('.pieces-tag > span')).toBeNull()
+})
+
+test('a session added by hand that earned pieces: the sheet closes and the session moment opens, with focus in it', async () => {
+  await open({ journey: journeyAt(FROST.countedSecs) })
+  onStop = (s) => ({
+    ...s, rev: s.rev + 1, journey: journeyAt(FROST.countedSecs + 3600),
+    sessions: [{ id: 'm1', subjectId: 's1', startTime: NOW - 3_600_000, endTime: NOW, duration: 3600, source: 'manual' }],
+  })
+  await click(button('Add a session')!)
+  await settle()
+  expect(q('[role="dialog"] h2')?.textContent).toBe('Add session')
+  await click(button('Add')!)
+  await settle()
+  await settle()
+  expect(sessionDialog()).not.toBeNull()
+  expect(host.querySelectorAll('[role="dialog"]').length).toBe(1)
+  expect(sessionDialog()!.textContent).toContain('1h on CSC2031')
+  expect(sessionDialog()!.contains(document.activeElement)).toBe(true)
 })

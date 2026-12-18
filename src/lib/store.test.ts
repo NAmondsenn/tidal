@@ -694,6 +694,22 @@ describe('the session moment', () => {
     stop()
   })
 
+  test('a session added by hand that earned pieces sets the moment', async () => {
+    const stop = await ready({ ...study(1), journey: at(3) })
+    routes['POST /sessions'] = ok(saved(at(5), [{ id: 'm1', subjectId: 'hist', startTime: START, endTime: NOON, duration: 4800, source: 'manual' }]))
+    await act(async () => { await mutate('POST', '/sessions', { subjectId: 'hist', startTime: START, durationMins: 80 }) })
+    expect(view.app().sessionMoment).toEqual({ userId: 'u1', island: NEW_JOURNEY.island, from: 3, to: 5, secs: 4800, subjectId: 'hist' })
+    stop()
+  })
+
+  test('a session added by hand that earned nothing (it does not count, or too short) sets nothing', async () => {
+    const stop = await ready({ ...study(1), journey: at(3) })
+    routes['POST /sessions'] = ok(saved(at(3), [{ id: 'm1', subjectId: 'hist', startTime: START, endTime: NOON, duration: 4800, source: 'manual' }]))
+    await act(async () => { await mutate('POST', '/sessions', { subjectId: 'hist', startTime: START, durationMins: 80 }) })
+    expect(view.app().sessionMoment).toBeNull()
+    stop()
+  })
+
   test('a poll while the timer still runs, or one that saved nothing for it, sets nothing', async () => {
     const stop = await ready({ ...study(1, running({ startedAt: START, source: 'notes' })), journey: at(3) })
     routes['GET /state?rev=1'] = ok({ ...study(2, running({ startedAt: START, source: 'notes' })), journey: at(3) })

@@ -116,6 +116,8 @@ export function normaliseState(saved, now) {
   // The check interval has no Off now it guards island time, and stops at 4 hours.
   s.settings.longSessionHours = longSessionHoursOf(s.settings)
   s.exams ??= []
+  // Entries saved before coursework could be done load as not done.
+  for (const exam of s.exams) exam.doneAt ??= null
   for (const app of APPS) {
     s.links[app] ??= {}
     s.removing[app] ??= []
@@ -299,9 +301,10 @@ function examText(value, label, max, required = false) {
 
 /**
  * The fields of an exam from a request body, with anything missing taken from `existing`.
- * Too-long text is refused, never cut. Coursework has no place or length.
+ * Too-long text is refused, never cut. Coursework has no place or length. Only coursework can be done: `body.done` stamps
+ * `now` as doneAt (an existing time stays) or clears it, and an exam always has none.
  */
-function validateExam(s, body, existing = null) {
+function validateExam(s, body, existing, now) {
   const pick = (key) => (body[key] === undefined ? existing?.[key] : body[key])
   const kind = pick('kind') ?? 'exam'
   if (!EXAM_KINDS.includes(kind)) fail(400, 'Kind must be exam or coursework.')
@@ -318,24 +321,31 @@ function validateExam(s, body, existing = null) {
     location = ''
     durationMin = null
   }
+  let doneAt = existing?.doneAt ?? null
+  if (body.done !== undefined) {
+    if (typeof body.done !== 'boolean') fail(400, 'Done must be true or false.')
+    if (body.done && kind !== 'coursework') fail(400, 'Only coursework can be marked done.')
+    doneAt = body.done ? (doneAt ?? now) : null
+  }
+  if (kind !== 'coursework') doneAt = null
   // An existing subject that has since been deleted is simply dropped.
   let subjectId = body.subjectId === undefined ? (liveSubject(s, existing?.subjectId)?.id ?? null) : body.subjectId
   if (subjectId !== null && !liveSubject(s, subjectId)) fail(400, 'Unknown subject.')
-  return { kind, name, subjectId, at, location, notes, durationMin }
+  return { kind, name, subjectId, at, location, notes, durationMin, doneAt }
 }
 
 const liveExam = (s, id) => s.exams.find((e) => e.id === id && !e.deletedAt)
 
-/** Adds an exam or a piece of coursework; every field is checked first, so a refusal adds nothing. */
+/** Adds an exam or a piece of coursework (never done: a `done` in the body is ignored); every field is checked first, so a refusal adds nothing. */
 export function createExam(s, body, now) {
-  s.exams.push({ id: crypto.randomUUID(), ...validateExam(s, body), createdAt: now, updatedAt: now, deletedAt: null })
+  s.exams.push({ id: crypto.randomUUID(), ...validateExam(s, { ...body, done: undefined }, null, now), createdAt: now, updatedAt: now, deletedAt: null })
 }
 
 /** Changes the fields `body` has, keeping the rest. */
 export function updateExam(s, id, body, now) {
   const exam = liveExam(s, id)
   if (!exam) fail(404, 'Exam not found.')
-  const fields = validateExam(s, body, exam)
+  const fields = validateExam(s, body, exam, now)
   // Always moves forward, so a sync never mistakes a newer edit for an older one.
   Object.assign(exam, fields, { updatedAt: Math.max(now, exam.updatedAt + 1) })
 }
@@ -349,17 +359,25 @@ export function deleteExam(s, id, now) {
 
 /** An exam as GetFlashed holds it: the subject is that app's deck id. */
 function examForApp(s, entry) {
-  const { id, kind, name, at, location, notes, durationMin, createdAt, updatedAt } = entry
+  const { id, kind, name, at, location, notes, durationMin, doneAt, createdAt, updatedAt } = entry
   const subject = liveSubject(s, entry.subjectId)
-  return { id, kind, name, subjectItemId: (subject && s.links.flashcards[subject.id]) || null, at, location, notes, durationMin, createdAt, updatedAt }
+  return { id, kind, name, subjectItemId: (subject && s.links.flashcards[subject.id]) || null, at, location, notes, durationMin, doneAt, createdAt, updatedAt }
 }
 
-/** An item from GetFlashed as an exam, or null when it can't be one (one bad row must not stop the sync). */
+/**
+ * An item from GetFlashed as an exam, or null when it can't be one (one bad row must not stop the sync).
+ * An item without a doneAt key says nothing about it, so the result leaves doneAt out and Tidal's stays (unless the
+ * item is an exam, which is never done); one with the key says null or the time, and anything else is a bad row.
+ */
 function examFromApp(s, item) {
   if (!validTime(item.updatedAt)) return null
+  if ('doneAt' in item && item.doneAt !== null && !validTime(item.doneAt)) return null
   try {
     const subject = subjectForItem(s, 'flashcards', item.subjectItemId)
-    const fields = validateExam(s, { ...item, subjectId: subject?.id ?? null })
+    // `done` is a request from Tidal's page, not a field of the app's item.
+    const fields = validateExam(s, { ...item, done: undefined, subjectId: subject?.id ?? null }, null, null)
+    if ('doneAt' in item) fields.doneAt = fields.kind === 'coursework' ? item.doneAt : null
+    else if (fields.kind === 'coursework') delete fields.doneAt
     return { ...fields, updatedAt: item.updatedAt, createdAt: validTime(item.createdAt) ? item.createdAt : item.updatedAt }
   } catch (err) {
     if (err.status === 400) return null
@@ -370,7 +388,7 @@ function examFromApp(s, item) {
 /**
  * Bring GetFlashed's exams in step with the master list, and say what it must change.
  *
- * body.items:   its current exams: { id, kind, name, subjectItemId, at, location, notes, durationMin, createdAt, updatedAt }
+ * body.items:   its current exams: { id, kind, name, subjectItemId, at, location, notes, durationMin, doneAt?, createdAt, updatedAt }
  * body.deleted: exams it has deleted itself: { id, at }
  *
  * Per exam the newest updatedAt wins; a tie keeps Tidal's copy and says nothing, so once
@@ -392,7 +410,7 @@ export function reconcileExams(s, body, now) {
     const deletedAt = Math.min(gone.at, now)
     if (!entry) {
       // Never seen here: remember the deletion so the id can't be adopted later.
-      const tomb = { id: gone.id, kind: 'exam', name: '', subjectId: null, at: deletedAt, location: '', notes: '', durationMin: null, createdAt: deletedAt, updatedAt: deletedAt, deletedAt }
+      const tomb = { id: gone.id, kind: 'exam', name: '', subjectId: null, at: deletedAt, location: '', notes: '', durationMin: null, doneAt: null, createdAt: deletedAt, updatedAt: deletedAt, deletedAt }
       s.exams.push(tomb)
       byId.set(tomb.id, tomb)
     } else if (!entry.deletedAt && gone.at >= entry.updatedAt) {
@@ -409,7 +427,7 @@ export function reconcileExams(s, body, now) {
     const { createdAt, ...fields } = incoming
     const entry = byId.get(item.id)
     if (!entry) {
-      const adopted = { id: item.id, ...incoming, deletedAt: null }
+      const adopted = { id: item.id, doneAt: null, ...incoming, deletedAt: null }
       s.exams.push(adopted)
       byId.set(adopted.id, adopted)
     } else if (entry.deletedAt) {

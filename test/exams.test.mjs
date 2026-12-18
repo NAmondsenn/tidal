@@ -143,7 +143,7 @@ test('newest updatedAt wins each way', async () => {
   assert.equal(actions.update[0].id, mine.id)
   assert.equal(actions.update[0].name, 'Tidal first')
   assert.equal(actions.update[0].updatedAt, mine.updatedAt)
-  assert.deepEqual(Object.keys(actions.update[0]).sort(), ['at', 'createdAt', 'durationMin', 'id', 'kind', 'location', 'name', 'notes', 'subjectItemId', 'updatedAt'])
+  assert.deepEqual(Object.keys(actions.update[0]).sort(), ['at', 'createdAt', 'doneAt', 'durationMin', 'id', 'kind', 'location', 'name', 'notes', 'subjectItemId', 'updatedAt'])
   assert.deepEqual([actions.create, actions.remove], [[], []])
   assert.equal(liveExams(t.readState()).find((e) => e.id === mine.id).name, 'Tidal first')
 
@@ -341,4 +341,150 @@ test('a round that changes nothing writes nothing, and old files get an empty li
   } finally {
     await old.stop()
   }
+})
+
+/* ---------- Coursework done ---------- */
+
+const addWork = async (over = {}) => {
+  const name = over.name ?? 'Essay'
+  const res = await t.api('POST', '/exams', { kind: 'coursework', name, at: future(), ...over })
+  return res.body.exams.find((e) => e.name === name)
+}
+const findExam = (res, id) => res.body.exams.find((e) => e.id === id)
+
+test('coursework can be marked done and undone', async () => {
+  const work = await addWork()
+  assert.equal(work.doneAt, null)
+  const done = findExam(await t.api('PATCH', `/exams/${work.id}`, { done: true }), work.id)
+  assert.equal(typeof done.doneAt, 'number')
+  assert.ok(done.updatedAt > work.updatedAt)
+  // Ticking it again keeps the first time.
+  const again = findExam(await t.api('PATCH', `/exams/${work.id}`, { done: true }), work.id)
+  assert.equal(again.doneAt, done.doneAt)
+  const undone = findExam(await t.api('PATCH', `/exams/${work.id}`, { done: false }), work.id)
+  assert.equal(undone.doneAt, null)
+  assert.ok(undone.updatedAt > again.updatedAt)
+  // Done can go with other fields.
+  const both = findExam(await t.api('PATCH', `/exams/${work.id}`, { done: true, notes: 'sent' }), work.id)
+  assert.equal(typeof both.doneAt, 'number')
+  assert.equal(both.notes, 'sent')
+})
+
+test('an exam cannot be marked done', async () => {
+  const exam = (await t.api('POST', '/exams', { name: 'Final', at: future() })).body.exams.find((e) => e.name === 'Final')
+  const before = t.readStateText()
+  assert.equal((await t.api('PATCH', `/exams/${exam.id}`, { done: true })).status, 400)
+  assert.equal(t.readStateText(), before)
+  // Done is ignored when creating.
+  const made = await t.api('POST', '/exams', { kind: 'coursework', name: 'Born done', at: future(), done: true })
+  assert.equal(findExam(made, made.body.exams.find((e) => e.name === 'Born done').id).doneAt, null)
+})
+
+test('turning done coursework into an exam clears doneAt', async () => {
+  const work = await addWork()
+  await t.api('PATCH', `/exams/${work.id}`, { done: true })
+  const exam = findExam(await t.api('PATCH', `/exams/${work.id}`, { kind: 'exam' }), work.id)
+  assert.equal(exam.kind, 'exam')
+  assert.equal(exam.doneAt, null)
+  // Asking for both at once is refused, and nothing changes.
+  const back = await addWork({ name: 'Report' })
+  await t.api('PATCH', `/exams/${back.id}`, { done: true })
+  const before = t.readStateText()
+  assert.equal((await t.api('PATCH', `/exams/${back.id}`, { kind: 'exam', done: true })).status, 400)
+  assert.equal(t.readStateText(), before)
+})
+
+test('editing done coursework keeps it done', async () => {
+  const work = await addWork()
+  const done = findExam(await t.api('PATCH', `/exams/${work.id}`, { done: true }), work.id)
+  const edited = findExam(await t.api('PATCH', `/exams/${work.id}`, { name: 'New' }), work.id)
+  assert.equal(edited.name, 'New')
+  assert.equal(edited.doneAt, done.doneAt)
+})
+
+test('done must be true or false', async () => {
+  const work = await addWork()
+  for (const done of ['yes', 1, 0, null, {}]) {
+    assert.equal((await t.api('PATCH', `/exams/${work.id}`, { done })).status, 400, JSON.stringify(done))
+  }
+  assert.equal(findExam(await t.api('GET', '/state'), work.id).doneAt, null)
+})
+
+test('old entries load as not done', async () => {
+  const at = future()
+  const old = await startServer({ seed: { rev: 3, subjects: [], exams: [{ id: 'old-1', kind: 'coursework', name: 'Old essay', subjectId: null, at, location: '', notes: '', durationMin: null, createdAt: 1, updatedAt: 2, deletedAt: null }] } })
+  try {
+    const exam = (await old.api('GET', '/state')).body.exams.find((e) => e.id === 'old-1')
+    assert.equal(exam.doneAt, null)
+  } finally {
+    await old.stop()
+  }
+})
+
+test("GetFlashed's newer item with doneAt sets it", async () => {
+  const work = await addWork()
+  const doneAt = Date.now() - 1000
+  const actions = await t.exams([item({ id: work.id, kind: 'coursework', name: work.name, at: work.at, location: '', durationMin: null, doneAt, updatedAt: work.updatedAt + 5000 })])
+  assert.deepEqual(actions, { create: [], update: [], remove: [] })
+  assert.equal(liveExams(t.readState()).find((e) => e.id === work.id).doneAt, doneAt)
+  // A new item is adopted with its doneAt.
+  await t.exams([item({ id: 'adopt-done', kind: 'coursework', name: 'Adopted', doneAt, location: '', durationMin: null })])
+  assert.equal(liveExams(t.readState()).find((e) => e.id === 'adopt-done').doneAt, doneAt)
+  // An item without the key is adopted as not done.
+  await t.exams([item({ id: 'adopt-plain', kind: 'coursework', name: 'Plain', location: '', durationMin: null })])
+  assert.equal(liveExams(t.readState()).find((e) => e.id === 'adopt-plain').doneAt, null)
+})
+
+test("an item with no doneAt key keeps Tidal's", async () => {
+  const work = await addWork()
+  const done = findExam(await t.api('PATCH', `/exams/${work.id}`, { done: true }), work.id)
+  const actions = await t.exams([item({ id: work.id, kind: 'coursework', name: 'Renamed in app', at: work.at, location: '', durationMin: null, updatedAt: done.updatedAt + 5000 })])
+  assert.deepEqual(actions, { create: [], update: [], remove: [] })
+  const stored = liveExams(t.readState()).find((e) => e.id === work.id)
+  assert.equal(stored.name, 'Renamed in app')
+  assert.equal(stored.doneAt, done.doneAt)
+})
+
+test('doneAt null from a newer item clears it', async () => {
+  const work = await addWork()
+  const done = findExam(await t.api('PATCH', `/exams/${work.id}`, { done: true }), work.id)
+  const actions = await t.exams([item({ id: work.id, kind: 'coursework', name: work.name, at: work.at, location: '', durationMin: null, doneAt: null, updatedAt: done.updatedAt + 5000 })])
+  assert.deepEqual(actions, { create: [], update: [], remove: [] })
+  assert.equal(liveExams(t.readState()).find((e) => e.id === work.id).doneAt, null)
+})
+
+test("Tidal's newer done entry goes back as an update carrying doneAt", async () => {
+  const work = await addWork()
+  const done = findExam(await t.api('PATCH', `/exams/${work.id}`, { done: true }), work.id)
+  const actions = await t.exams([item({ id: work.id, kind: 'coursework', name: work.name, at: work.at, location: '', durationMin: null, doneAt: null, updatedAt: done.updatedAt - 500 })])
+  assert.equal(actions.update.length, 1)
+  assert.equal(actions.update[0].doneAt, done.doneAt)
+  assert.equal(actions.update[0].updatedAt, done.updatedAt)
+  assert.deepEqual([actions.create, actions.remove], [[], []])
+  // A piece of coursework the app lacks is created with it, too.
+  const created = await t.exams([])
+  assert.equal(created.create.find((c) => c.id === work.id).doneAt, done.doneAt)
+})
+
+test('an exam item carrying doneAt is taken with doneAt null', async () => {
+  await t.exams([item({ id: 'exam-done', kind: 'exam', doneAt: Date.now() - 1000 })])
+  assert.equal(liveExams(t.readState()).find((e) => e.id === 'exam-done').doneAt, null)
+  // A newer exam item wipes the mark off coursework that becomes an exam.
+  const work = await addWork({ name: 'Turns' })
+  const done = findExam(await t.api('PATCH', `/exams/${work.id}`, { done: true }), work.id)
+  await t.exams([item({ id: work.id, kind: 'exam', name: 'Turns', at: work.at, updatedAt: done.updatedAt + 5000 })])
+  const stored = liveExams(t.readState()).find((e) => e.id === work.id)
+  assert.equal(stored.kind, 'exam')
+  assert.equal(stored.doneAt, null)
+})
+
+test('a bad doneAt drops the item like any bad row', async () => {
+  // NaN and Infinity cannot be sent as JSON (they arrive as null), so they are not listed.
+  const good = item({ id: 'good-done', kind: 'coursework', location: '', durationMin: null, doneAt: Date.now() - 1000, updatedAt: 3000 })
+  const bad = ['yesterday', -5, 0, true, {}, []].map((doneAt, i) => item({ id: `bad-done-${i}`, kind: 'coursework', location: '', durationMin: null, doneAt }))
+  const actions = await t.exams([...bad, good])
+  assert.deepEqual(actions, { create: [], update: [], remove: [] })
+  const ids = liveExams(t.readState()).map((e) => e.id)
+  assert.ok(ids.includes('good-done'))
+  assert.ok(!ids.some((id) => id.startsWith('bad-done')))
 })

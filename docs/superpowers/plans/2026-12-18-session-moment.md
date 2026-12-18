@@ -16,7 +16,7 @@
 - Words: heading "+N upgrades" ("+1 upgrade" for one). Line 1: "<duration> on <subject name>" using `fmtShort` for the duration. Line 2: "<Island>: <upgrades> of <total> upgrades, next in <fmtNextIn>" (no total for the Grand Isle: "<Island>: <n> upgrades"; no "next in" when `nextInSecs` is null). Button: "Continue".
 - Closes by itself 3000 ms after the last piece lands, or on Continue or Escape. Reduced motion: end state at once, waits for Continue.
 - Never over the celebration or the walkthrough; waits for them. Sets `momentOpen` like the others (the long-session question waits).
-- No inline `style` attributes (moments.test.tsx checks this): the bar's widths go through CSS custom properties set by a ref, or the `width` steps as classes. Use a ref and `el.style.setProperty`, as the test checks markup attributes only. Check the existing test before choosing.
+- No `style` attribute anywhere in `.moment` (moments.test.tsx checks `.moment [style]`, which a ref's `style.setProperty` also trips). The bar is a small inline SVG: a track rect and a fill rect whose `width` attribute is the end value, with an SVG `<animate attributeName="width">` from the start value over the drop time (`fill="freeze"`). Under reduced motion there is no `<animate>`.
 - British spelling, no em dashes in copy or comments.
 - Tests: `TZ=Europe/London npx vitest run --no-file-parallelism --maxWorkers=1 <file>`, under `nice -n 19 timeout 600`; `npx tsc --noEmit -p .`.
 
@@ -82,7 +82,7 @@
   - Picture: `islandFrame(moment.island, fractionAt(moment.to), figures, progressSecs, moment.from)`, in a `session-moment` class on `Moment`. Use the journey's fraction helper for `to`; if the moment's island is the journey's island, `islandCard(journey, figures, moment.from)` is enough.
   - Drop length: `lastLand = 0.35 * maxDelayIndex + 0.8` seconds, where `maxDelayIndex` is the highest `piece-dN` in the markup.
   - Counter: shows +0 at first and steps to `to - from` evenly over `lastLand`.
-  - Bar fill: a CSS transition from `from/total` to `to/total` over `lastLand`.
+  - Bar fill: the SVG bar from Global Constraints, from `from/total` to `to/total` over `lastLand`.
   - Auto-close at `lastLand*1000 + 3000` ms unless `still`.
   - The heading (dialog name) is the final "+N upgrades" text at all times, for screen readers. The visible counter is `aria-hidden`.
 - [ ] **Step 3: CSS**, all scoped under `.session-moment`:

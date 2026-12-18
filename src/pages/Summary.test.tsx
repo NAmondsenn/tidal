@@ -439,6 +439,14 @@ test('Exams and coursework lists the next five, soonest first, with their detail
   expect(window.location.pathname).toBe('/exams')
 })
 
+test('done coursework is left out of the next five, so a sixth entry moves up, and the card has no tick', async () => {
+  await open({ exams: exams.map((e) => (e.id === 'Practical 2' ? { ...e, doneAt: at(8, 10) } : e)) })
+  const rows = qa('.exams-card .exam-row')
+  expect(rows.map((r) => r.querySelector('.exam-name')?.textContent)).toEqual(['Later today', 'Fourth', 'Fifth', 'Sixth', 'Algorithms'])
+  expect(qa('.exams-card .exam-tick')).toHaveLength(0)
+  expect(qa('.exams-card button')).toHaveLength(5)
+})
+
 test('an exam shows its length, place and subject, and the countdowns move every 30 seconds', async () => {
   await open({ exams: [exam('Algorithms', { at: at(9, 14, 10), durationMin: 113, location: 'Hall A', subjectId: 's1' })] })
   const row = q('.exams-card .exam-row')!

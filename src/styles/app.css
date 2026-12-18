@@ -1638,15 +1638,28 @@ kbd {
   margin-bottom: 8px;
 }
 
+/* A row is a lead (the tick, or an exam's dot) beside the button that opens the entry: two buttons side by side, never nested. */
 .exam-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  border-bottom: 1px solid var(--row-border);
+}
+
+.exam-row:last-child {
+  border-bottom: 0;
+}
+
+.exam-open {
   display: grid;
-  grid-template-columns: 10px minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr) auto;
   gap: 12px;
   align-items: center;
-  width: 100%;
+  flex: 1;
+  min-width: 0;
   padding: 10px 0;
   border: 0;
-  border-bottom: 1px solid var(--row-border);
   background: none;
   color: var(--text);
   font-family: inherit;
@@ -1654,7 +1667,68 @@ kbd {
   cursor: pointer;
 }
 
-.exam-row:hover .exam-name {
+.exam-open:hover .exam-name {
+  color: var(--accent);
+}
+
+.exam-text {
+  display: block;
+  min-width: 0;
+}
+
+.exam-lead {
+  display: flex;
+  flex: none;
+  justify-content: center;
+  width: 10px;
+}
+
+.exam-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+
+/* The tick: a 22px ring in the subject's colour inside a 44px tap target (its margins keep the row as tall as before), filled when done. */
+.exam-tick {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  margin: -10px -11px;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+
+.exam-tick-ring {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border: 2px solid var(--tick);
+  border-radius: 50%;
+  color: #ffffff;
+  transition: background 0.15s;
+}
+
+.exam-tick[aria-pressed='true'] .exam-tick-ring {
+  background: var(--tick);
+}
+
+.exam-tick:hover .exam-tick-ring {
+  background: color-mix(in srgb, var(--tick) 25%, transparent);
+}
+
+.exam-tick[aria-pressed='true']:hover .exam-tick-ring {
+  background: var(--tick);
+}
+
+.exam-name {
   color: var(--accent);
 }
 
@@ -1722,11 +1796,17 @@ kbd {
   color: var(--text-muted);
 }
 
-.exam-row.full {
-  grid-template-columns: 10px minmax(0, 1fr) auto 16px;
+.exam-row.full .exam-open {
+  grid-template-columns: minmax(0, 1fr) auto 16px;
 }
 
-.exam-row.past {
+/* On this page the dot sits where the ring does, so exams and coursework line up. */
+.exam-row.full .exam-lead {
+  width: 22px;
+}
+
+.exam-row.past,
+.exam-row.done {
   opacity: 0.6;
 }
 
@@ -1770,6 +1850,18 @@ kbd {
 
 .kind-choice .segmented-option {
   flex: 1;
+}
+
+.field-switch {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.field-switch label {
+  font-size: 14px;
+  color: var(--text);
 }
 
 .danger-row {
@@ -2175,6 +2267,9 @@ kbd {
 
   .exam-row {
     gap: 10px;
+  }
+
+  .exam-open {
     padding: 9px 0;
   }
 

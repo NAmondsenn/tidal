@@ -15,6 +15,8 @@ interface Draft {
   length: string
   location: string
   notes: string
+  /** Coursework only: whether it is marked done. */
+  done: boolean
 }
 
 const pad = (n: number) => String(n).padStart(2, '0')
@@ -31,7 +33,7 @@ function fieldTime(ms: number): string {
 
 /** Where the sheet starts: the entry as it is, or an exam tomorrow at 09:00. A subject that has been deleted since reads as None. */
 function startingDraft(exam: Exam | undefined, keptIds: string[], now: number): Draft {
-  if (!exam) return { kind: 'exam', name: '', subjectId: '', at: `${dayKey(addDays(now, 1))}T09:00`, length: '', location: '', notes: '' }
+  if (!exam) return { kind: 'exam', name: '', subjectId: '', at: `${dayKey(addDays(now, 1))}T09:00`, length: '', location: '', notes: '', done: false }
   return {
     kind: exam.kind,
     name: exam.name,
@@ -40,13 +42,15 @@ function startingDraft(exam: Exam | undefined, keptIds: string[], now: number): 
     length: exam.durationMin === null ? '' : String(exam.durationMin),
     location: exam.location,
     notes: exam.notes,
+    done: !!exam.doneAt,
   }
 }
 
 /**
  * Adds or edits an exam or piece of coursework (`examId` is the one being edited). What is typed is kept here, seeded once when the
  * sheet opens, so a poll that brings new data, or a refused save, loses nothing. Coursework has no length or place. The sheet closes
- * itself if its entry is deleted somewhere else.
+ * itself if its entry is deleted somewhere else. An existing piece of coursework also has a Done switch; `done` is sent only when it
+ * was changed, and never for an exam (the server refuses it).
  */
 export function ExamSheet({ examId, onClose }: { examId?: string; onClose: () => void }) {
   const { study } = useApp()
@@ -75,7 +79,7 @@ export function ExamSheet({ examId, onClose }: { examId?: string; onClose: () =>
     return () => clearTimeout(timer)
   }, [examId])
 
-  const set = (key: keyof Draft) => (e: { target: { value: string } }) => setDraft((d) => ({ ...d, [key]: e.target.value }))
+  const set = (key: Exclude<keyof Draft, 'done'>) => (e: { target: { value: string } }) => setDraft((d) => ({ ...d, [key]: e.target.value }))
   const coursework = draft.kind === 'coursework'
 
   const submit = async () => {
@@ -94,6 +98,7 @@ export function ExamSheet({ examId, onClose }: { examId?: string; onClose: () =>
       location: coursework ? '' : draft.location.trim(),
       durationMin: coursework || draft.length.trim() === '' ? null : Number(draft.length),
       notes: draft.notes.trim(),
+      ...(examId && coursework && draft.done !== seed.done ? { done: draft.done } : {}),
     }
     setBusy(true)
     const done = examId ? await mutate('PATCH', `/exams/${encodeURIComponent(examId)}`, body) : await mutate('POST', '/exams', body)
@@ -156,6 +161,21 @@ export function ExamSheet({ examId, onClose }: { examId?: string; onClose: () =>
                 <input id={`${id}-location`} type="text" maxLength={200} autoComplete="off" placeholder="Optional" value={draft.location} onChange={set('location')} onKeyDown={enterSaves} />
               </div>
             </>
+          )}
+          {examId && coursework && (
+            <div className="field-switch">
+              <label htmlFor={`${id}-done`}>Done</label>
+              <button
+                id={`${id}-done`}
+                type="button"
+                role="switch"
+                className="switch"
+                aria-checked={draft.done}
+                onClick={() => setDraft((d) => ({ ...d, done: !d.done }))}
+              >
+                <span className="switch-knob" aria-hidden="true" />
+              </button>
+            </div>
           )}
           <div className="field">
             <label htmlFor={`${id}-notes`}>Notes</label>

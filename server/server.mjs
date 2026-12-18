@@ -62,7 +62,7 @@ import { examplePreview } from './example.mjs'
 import { islandTable } from './journey.mjs'
 import { createStore } from './store.mjs'
 import { saveAiKey, readAiKey, removeAiKey } from './ai-key.mjs'
-import { checkKey } from './anthropic.mjs'
+import { checkKey, askAnthropic } from './anthropic.mjs'
 import {
   emptyState, normaliseState, addSubject, updateSubject, deleteSubject, reconcile, reconcileExams, createExam, updateExam, deleteExam,
   addManualSession, updateSession, deleteSession, clearSessions, timerAction, noteActivity, canIdlePause, pauseIfIdle, appTimerState, appTimerAction, blankStudy, blankSubject, updateSettings, publicState,
@@ -224,10 +224,12 @@ const usernameLockout = createLockout({ windowMs: 24 * HOUR, softLimit: 10, capM
 // However it fails (an unknown username, an account with no password, a wrong password or a declined account), a sign-in
 // answers no sooner than this after it came in, so how long it takes says nothing about which it was.
 const FAILED_SIGN_IN_MS = 500
-// Five sign-ups an hour from one address. Only the sign-ups that are made count.
 // Each check of a typed AI key is a call to Anthropic, so an account may make only so many an hour.
 const aiKeyCheckLimit = createRateLimit({ windowMs: HOUR, max: 10 })
+// Five sign-ups an hour from one address. Only the sign-ups that are made count.
 const signupLimit = createRateLimit({ windowMs: HOUR, max: 5 })
+// Sixty AI calls an hour for each account, the three apps together. Only calls that go on to Anthropic count.
+const aiCallLimit = createRateLimit({ windowMs: HOUR, max: 60 })
 const SIGN_UPS_CLOSED = 'Sign-ups are closed for now.'
 const signInCookie = (req, token) => setCookie(req, COOKIE, token, COOKIE_SECS)
 
@@ -1093,6 +1095,8 @@ async function internal(req, res, route) {
   // The list of deleted accounts is for the apps' own tidying, so it needs a key and no grant.
   if (route === '/deleted-accounts' && req.method === 'GET') return send(res, 200, { accounts: deletedAccounts(db, Date.now()) })
 
+  if (route === '/ai' && req.method === 'POST') return aiCall(req, res, caller.app, grant)
+
   // The app a per-account route is for: the timer's is named in the request, the others belong to one app. It is checked before
   // the grant, so one app's key can never be used to look at another app's grants.
   let wanted, body
@@ -1126,6 +1130,90 @@ async function internal(req, res, route) {
   if (!checked.user) return send(res, checked.status, checked.body)
   if (bodyError) throw bodyError
   return accountRoutes(req, res, route, checked.user.id, body, APPS)
+}
+
+const AI_BODY_LIMIT = 12_000_000
+const AI_MAX_IMAGES = 20
+const AI_PROVIDER_COPY = {
+  key: 'Anthropic refused your AI key. Check it in Tidal.',
+  busy: 'Anthropic is busy. Try again in a minute.',
+  other: "Anthropic didn't answer properly.",
+}
+
+// The request body as text, or null when it goes over the limit. A body that is too big is read through and thrown away rather
+// than cut off, so the answer can still be sent.
+function readAiBody(req) {
+  return new Promise((resolve, reject) => {
+    const chunks = []
+    let size = 0
+    req.on('data', (chunk) => {
+      size += chunk.length
+      if (size <= AI_BODY_LIMIT) chunks.push(chunk)
+      else chunks.length = 0
+    })
+    req.on('end', () => resolve(size > AI_BODY_LIMIT ? null : Buffer.concat(chunks).toString('utf8')))
+    req.on('error', reject)
+  })
+}
+
+// What is wrong with an /internal/ai request, in a few plain words, or null when it is fine.
+function aiProblem(b) {
+  if (!b || typeof b !== 'object' || Array.isArray(b)) return 'Send a JSON object.'
+  if (b.tier !== 'fast' && b.tier !== 'strong') return 'tier must be fast or strong.'
+  if (!Number.isInteger(b.maxTokens) || b.maxTokens < 1 || b.maxTokens > 16000) return 'maxTokens must be a whole number from 1 to 16000.'
+  if (!Array.isArray(b.content) || b.content.length === 0) return 'content must be a list with something in it.'
+  let images = 0
+  for (const part of b.content) {
+    if (!part || typeof part !== 'object') return 'Each part of content must be an object.'
+    if (part.type === 'text') {
+      if (typeof part.text !== 'string') return 'A text part needs text.'
+    } else if (part.type === 'image') {
+      if (part.mediaType !== 'image/jpeg' && part.mediaType !== 'image/png') return 'An image must be image/jpeg or image/png.'
+      if (typeof part.data !== 'string' || !part.data) return 'An image needs its data.'
+      if (++images > AI_MAX_IMAGES) return `At most ${AI_MAX_IMAGES} images.`
+    } else {
+      return 'A part must be text or an image.'
+    }
+  }
+  return null
+}
+
+/**
+ * POST /internal/ai: an app asks Anthropic something for an account, with that account's own key, which never leaves here.
+ * Checked in this order: the app's key and the account's grant, whether AI is set up, the size of the body, the request itself,
+ * the account's key, then the hour's limit, so that only a call that goes to Anthropic is counted.
+ */
+async function aiCall(req, res, app, grant) {
+  const first = checkGrant(db, { app, grant, now: Date.now() })
+  if (!first.user) return send(res, first.status, first.body)
+  if (!config.dataKey) return send(res, 503, { error: 'not_set_up', message: "AI isn't set up on this server." })
+  const text = await readAiBody(req)
+  if (text === null) return send(res, 413, { error: 'too_large' })
+  let body
+  try { body = JSON.parse(text || 'null') } catch { return send(res, 400, { error: 'bad_request', message: 'Send valid JSON.' }) }
+  const problem = aiProblem(body)
+  if (problem) return send(res, 400, { error: 'bad_request', message: problem })
+  // The account may have been declined or deleted while the body arrived, so the grant is checked again before anything is spent.
+  const checked = checkGrant(db, { app, grant, now: Date.now() })
+  if (!checked.user) return send(res, checked.status, checked.body)
+  const key = readAiKey(db, config.dataKey, checked.user.id)
+  if (!key) return send(res, 409, { error: 'no_key' })
+  if (!aiCallLimit.take(checked.user.id, Date.now())) return send(res, 429, { error: 'busy' })
+
+  const strong = body.tier === 'strong'
+  const answer = await askAnthropic({
+    apiUrl: config.ai.apiUrl, key, model: strong ? config.ai.strongModel : config.ai.fastModel, strong,
+    maxTokens: body.maxTokens, content: body.content, timeoutMs: config.ai.timeoutMs,
+  })
+  if (answer.ok) {
+    if (answer.stopReason === 'refusal') return send(res, 422, { error: 'refused' })
+    if (answer.stopReason === 'max_tokens') return send(res, 422, { error: 'too_long' })
+    return send(res, 200, { text: answer.text })
+  }
+  if (answer.error === 'timeout') return send(res, 504, { error: 'timeout' })
+  const s = answer.status
+  const message = s === 401 || s === 403 ? AI_PROVIDER_COPY.key : s === 429 || s === 529 ? AI_PROVIDER_COPY.busy : AI_PROVIDER_COPY.other
+  return send(res, 502, { error: 'provider', message })
 }
 
 /**

@@ -290,16 +290,24 @@ export async function startFakeNtfy() {
 /**
  * A fake Anthropic API on a free port. `url` is its address. Each request is kept in `seen` as { method, path, headers, body }.
  * On /v1/models it accepts a key containing "good" (200) and refuses any other (401); set `handler.status` to a number to
- * answer that for every request instead (500 to make it look broken).
+ * answer that for every request instead (500 to make it look broken). POST /v1/messages answers `handler.reply` when it is set:
+ * { status, body, delayMs }, with `body` an object (or text) sent as it is; otherwise a 200 with the text "Hello." and stop reason end_turn.
  */
 export async function startFakeAnthropic() {
   const seen = []
-  const handler = { status: null }
+  const handler = { status: null, reply: null }
   const server = http.createServer((req, res) => {
     const chunks = []
     req.on('data', (chunk) => chunks.push(chunk))
-    req.on('end', () => {
+    req.on('end', async () => {
       seen.push({ method: req.method, path: req.url, headers: req.headers, body: Buffer.concat(chunks).toString('utf8') })
+      if (req.method === 'POST' && req.url === '/v1/messages') {
+        const reply = handler.reply ?? {}
+        if (reply.delayMs) await new Promise((resolve) => setTimeout(resolve, reply.delayMs))
+        const body = reply.body ?? { content: [{ type: 'text', text: 'Hello.' }], stop_reason: 'end_turn' }
+        res.writeHead(reply.status ?? 200, { 'Content-Type': 'application/json' })
+        return res.end(typeof body === 'string' ? body : JSON.stringify(body))
+      }
       const key = String(req.headers['x-api-key'] ?? '')
       const status = handler.status ?? (req.url === '/v1/models' && key.includes('good') ? 200 : 401)
       res.writeHead(status, { 'Content-Type': 'application/json' })

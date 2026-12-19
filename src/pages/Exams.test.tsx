@@ -14,8 +14,8 @@ const at = (d: number, h: number, m = 0) => new Date(2026, 11, d, h, m).getTime(
 const NOW = at(9, 14)
 
 const subjects: Subject[] = [
-  { id: 's1', name: 'CSC2031', color: '#34c759' },
-  { id: 's2', name: 'CSC2032', color: '#2fb39a' },
+  { id: 's1', name: 'CSC1101', color: '#34c759' },
+  { id: 's2', name: 'CSC1102', color: '#2fb39a' },
   { id: 's3', name: 'Old module', color: '#ff5fa2', deletedAt: at(1, 9) },
 ]
 const exam = (id: string, over: Partial<Exam>): Exam =>
@@ -128,8 +128,8 @@ test('the page is "Exams and coursework": the upcoming entries soonest first, wi
   expect(rowNames('.exams-upcoming')).toEqual(['Running', 'Practical 2', 'Algorithms'])
   const rows = qa('.exams-upcoming .exam-row')
   expect(rows.map((r) => r.querySelector('.exam-count')?.textContent)).toEqual(['Now', 'in 2 days', 'in 6 days'])
-  expect(rows[2].querySelector('.exam-detail')?.textContent).toBe('Exam · Tue 15 Dec, 09:30 · 113 min · Hall A · CSC2031')
-  expect(rows[1].querySelector('.exam-detail')?.textContent).toBe('Coursework · due Fri 11 Dec, 15:00 · CSC2032')
+  expect(rows[2].querySelector('.exam-detail')?.textContent).toBe('Exam · Tue 15 Dec, 09:30 · 113 min · Hall A · CSC1101')
+  expect(rows[1].querySelector('.exam-detail')?.textContent).toBe('Coursework · due Fri 11 Dec, 15:00 · CSC1102')
   expect(qa('.exams-upcoming .exam-open').every((b) => b.tagName === 'BUTTON')).toBe(true)
   expect(button('Add entry')).toBeTruthy()
   expect(q('.exams-page .card-empty')).toBeNull()
@@ -200,7 +200,7 @@ test('Add entry opens an empty sheet: an exam, tomorrow at 09:00, and every fiel
   expect(field('Name').maxLength).toBe(200)
   const subject = field<HTMLSelectElement>('Subject')
   expect(subject.value).toBe('')
-  expect([...subject.options].map((o) => o.textContent)).toEqual(['None', 'CSC2031', 'CSC2032'])
+  expect([...subject.options].map((o) => o.textContent)).toEqual(['None', 'CSC1101', 'CSC1102'])
   expect(field('Date and time').type).toBe('datetime-local')
   expect(field('Date and time').value).toBe('2026-12-10T09:00')
   const length = field('Length (minutes)')

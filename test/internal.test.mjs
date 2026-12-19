@@ -694,12 +694,12 @@ describe('Blank adding a subject', () => {
   after(() => t.stop())
 
   test("the subject is made on the grant's account, its colour Tidal's, and answered as id, name and colour", async () => {
-    const res = await add('  CSC2031   Security Programming ')
+    const res = await add('  CSC1101   Security Programming ')
     assert.equal(res.status, 200)
     assert.deepEqual(Object.keys(res.body), ['subject'])
     assert.deepEqual(Object.keys(res.body.subject).sort(), ['color', 'id', 'name'])
     const made = (await stateOf()).subjects.find((s) => s.id === res.body.subject.id)
-    assert.deepEqual(res.body.subject, { id: made.id, name: 'CSC2031 Security Programming', color: made.color })
+    assert.deepEqual(res.body.subject, { id: made.id, name: 'CSC1101 Security Programming', color: made.color })
     assert.match(made.color, /^#[0-9a-f]{6}$/)
     assert.notEqual(made.color, (await stateOf()).subjects.find((s) => s.name === 'Maths').color, "the palette's first free colour")
     assert.ok((await t.internalCall('GET', '/study/blank', { key: BLANK_KEY, grant: samBlank })).body.subjects.some((s) => s.id === made.id))

@@ -20,7 +20,7 @@ const WIDE_ROOM = { w: 1680, h: 840 }
 const ROOM = { w: 1500, h: 1050 }
 const MAX = 1.6
 const PAGE = { wide: 1560, narrow: 1180 }
-/** On a wide screen the cards sit a little smaller than the page they fill (he found the full scale a bit big, 19 Dec). */
+/** On a wide screen the cards sit a little smaller than the page they fill. */
 const WIDE_CARDS = 0.94
 
 export function pageLayout(width: number, height: number): { zoom: number; wide: boolean } {

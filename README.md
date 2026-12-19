@@ -220,7 +220,7 @@ flowchart LR
 
 - **React 19 and TypeScript**, built by Vite into `dist/`; `npm run build` checks the types with `tsc` first. The page's runtime dependencies are React, `lucide-react` for icons and the Inter variable font, served from the same origin.
 - **No router or state library.** A small router on the History API (`src/lib/router.ts`) and one store (`src/lib/store.ts`) read through `useSyncExternalStore`. The store asks `GET /api/state` for changes every 5 seconds and whenever the window regains focus or becomes visible, sending the revision it holds, and the server answers `unchanged` when nothing has moved. While a timer runs, the page reports activity (keys, pointer, wheel, touch and scrolling) at most every 30 seconds.
-- **Islands are drawn in the browser** as SVG (`src/islands/`), ported from the Python reference designs in `.superpowers/island-mockups/`.
+- **Islands are drawn in the browser** as SVG (`src/islands/`), ported from a set of Python reference designs.
 - **Nothing is inlined** into the build (`assetsInlineLimit: 0`), so the page runs under a Content Security Policy with no exceptions for inline scripts or styles.
 
 ### Server
@@ -368,7 +368,7 @@ Vite's dev server reads one more, `TIDAL_SERVER` (default `http://localhost:8790
 
 ## Deployment
 
-These steps make Tidal a systemd service in the `websites` container (CT 105), as root there. They assume the container already has a Cloudflare Tunnel (see `deploy/adding-a-site.md` in the `notes` repo). The page is built first, on the machine you build on (`npm ci && npm run build` in a checkout of this repo), and the files come from that checkout; `websites` below is an SSH alias for the container.
+These steps make Tidal a systemd service on a Linux server or container, as root there. They assume it already has a Cloudflare Tunnel or another way in from the internet. The page is built first, on the machine you build on (`npm ci && npm run build` in a checkout of this repo), and the files come from that checkout; `websites` below is an SSH alias for the server.
 
 ### 1. Node 24 in `/opt/node24`
 
@@ -474,7 +474,7 @@ Set `TIDAL_NTFY_URL` to the ntfy topic address in `/etc/tidal.env`, with `TIDAL_
 
 #### Updating
 
-On the home server (CT 109), in `~/work/bench` (a checkout of the private `study-bench` repo at origin/main), `DEPLOY_SRC=<checkout of Tidal's merged main> ./deploy.sh tidal` backs up `/opt/tidal`, copies the files across, checks the server file, and prints the restart and rollback commands. It never restarts Tidal, so finish with `systemctl restart tidal` on the container. `./deploy.sh tidal --dry-run` lists what it would copy and changes nothing.
+On the build machine, in a checkout of the private `study-bench` repo at origin/main, `DEPLOY_SRC=<checkout of Tidal's merged main> ./deploy.sh tidal` backs up `/opt/tidal`, copies the files across, checks the server file, and prints the restart and rollback commands. It never restarts Tidal, so finish with `systemctl restart tidal` on the container. `./deploy.sh tidal --dry-run` lists what it would copy and changes nothing.
 
 - Always name the checkout: without `DEPLOY_SRC`, `deploy.sh` uses `~/work/<app>`, which for Notes is `notes-src` on another branch.
 - `--branch-ok` is only for deploying a branch that is not merged yet; it is not needed once the code is merged and pushed to main.
@@ -512,12 +512,12 @@ Each Tidal brings an older `tidal.db` up to its own version by itself at its nex
 
 #### To version 3
 
-The deploys run from CT 109 (`deploy.sh`, which lives in the `study-bench` repo, sends the code over ssh), always from `cd ~/work/bench`, a `study-bench` checkout at origin/main; the env edits, backups and restarts are on CT 105. In this order:
+The deploys run from the build machine (`deploy.sh`, which lives in the `study-bench` repo, sends the code over ssh), always from a `study-bench` checkout at origin/main; the env edits, backups and restarts are on the server. In this order:
 
-1. **Backups on CT 105, first.** Copy `/etc/tidal.env`, `/etc/notes.env` and GetFlashed's env file (`/opt/getflashed/.env`) somewhere safe. Stop Tidal (`systemctl stop tidal`), copy `/var/lib/tidal/tidal.db` (with any `tidal.db-wal` and `tidal.db-shm`) aside, and start it again after the deploy below. This is the belt and braces beside the deploy backups.
-2. **Tidal.** Add `TIDAL_DATA_KEY` (the command in step 7). On CT 109, in `~/work/bench`: `DEPLOY_SRC=<checkout of Tidal's merged main> ./deploy.sh tidal`. Start (or restart) tidal, which may still be stopped from step 1. The first start moves `tidal.db` to version 3.
-3. **Notes.** On CT 105, remove any `ANTHROPIC_*`, `OPENAI_*`, `NOTES_SUMMARY_MODEL` and `NOTES_SUMMARY_TIMEOUT_MS` lines from `/etc/notes.env`. On CT 109, in `~/work/bench`: `DEPLOY_SRC=<checkout of Notes' merged main> ./deploy.sh notes`. Restart notes.
-4. **GetFlashed.** Remove any `ANTHROPIC_*`, `OPENAI_*` and `AI_TIMEOUT_MS` lines from its env file. On CT 109, in `~/work/bench`: `DEPLOY_SRC=<checkout of GetFlashed's merged main> ./deploy.sh getflashed`. Restart getflashed.
+1. **Backups on the server, first.** Copy `/etc/tidal.env`, `/etc/notes.env` and GetFlashed's env file (`/opt/getflashed/.env`) somewhere safe. Stop Tidal (`systemctl stop tidal`), copy `/var/lib/tidal/tidal.db` (with any `tidal.db-wal` and `tidal.db-shm`) aside, and start it again after the deploy below. This is the belt and braces beside the deploy backups.
+2. **Tidal.** Add `TIDAL_DATA_KEY` (the command in step 7). On the build machine, in the `study-bench` checkout: `DEPLOY_SRC=<checkout of Tidal's merged main> ./deploy.sh tidal`. Start (or restart) tidal, which may still be stopped from step 1. The first start moves `tidal.db` to version 3.
+3. **Notes.** On the server, remove any `ANTHROPIC_*`, `OPENAI_*`, `NOTES_SUMMARY_MODEL` and `NOTES_SUMMARY_TIMEOUT_MS` lines from `/etc/notes.env`. On the build machine, in the `study-bench` checkout: `DEPLOY_SRC=<checkout of Notes' merged main> ./deploy.sh notes`. Restart notes.
+4. **GetFlashed.** Remove any `ANTHROPIC_*`, `OPENAI_*` and `AI_TIMEOUT_MS` lines from its env file. On the build machine, in the `study-bench` checkout: `DEPLOY_SRC=<checkout of GetFlashed's merged main> ./deploy.sh getflashed`. Restart getflashed.
 5. **Keys.** Each person saves their Anthropic key in Tidal's Settings. Until then, summaries and explanations say "Add your AI key in Tidal."
 
 #### From the single-password Tidal
@@ -624,11 +624,8 @@ The island tools in `tools/` are skipped in a normal run. With `ISLAND_SHOTS_DIR
 | `deploy/ai-key-down.mjs` | Takes `tidal.db` back from version 3 to version 2 (drops the saved AI keys, keeps all else), for going back to the Tidal before AI keys in Tidal |
 | `deploy/accounts-down.mjs` | Takes `tidal.db` back from version 2 or 3 to version 1 (drops the sign-in tables of Notes, GetFlashed and Blank, and going back from version 3 drops the saved AI keys), for switching back to the Tidal before accounts in those apps |
 | `deploy/accounts-keys.sh` | The switch-over's settings tool for Notes and GetFlashed (see step 6) |
-| `deploy/rehearse-switch.sh`, `deploy/rehearse-helper.mjs` | Historical: the one-off rehearsal of the accounts switch-over, not kept in step with later changes |
 | `.github/workflows/checks.yml` | The checks GitHub runs on every push and pull request |
-| `docs/superpowers/` | The design specs and implementation plans |
 | `docs/release-notes/` | The notes for each release |
-| `.superpowers/` | The Python reference designs for the islands (`island-mockups/`) and the page mock-ups (`page-mockups/`) |
 
 ## API overview
 

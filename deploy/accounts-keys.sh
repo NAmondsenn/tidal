@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Sets up the settings Tidal, Notes and GetFlashed need for accounts. Notes and GetFlashed each talk only to Tidal, never to
-# each other, so every key here is between Tidal and one app (step B1 of the switch-over plan,
-# docs/superpowers/plans/2026-12-17-accounts-switch-over.md). Run it on CT 105 as root:
+# each other, so every key here is between Tidal and one app (step B1 of the accounts switch-over).
+# Run it on the server as root:
 #
 #   ./accounts-keys.sh            make the keys and write the settings (nothing is restarted)
 #   ./accounts-keys.sh --finish   step B7: remove the old shared sync key from all three files, and Notes' old password

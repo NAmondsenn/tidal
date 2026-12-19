@@ -16,7 +16,7 @@ const at = (d: number, h: number, m = 0) => new Date(2026, 11, d, h, m).getTime(
 const NOW = at(9, 14)
 
 const subjects: Subject[] = [
-  { id: 's1', name: 'CSC2031', color: '#007aff' },
+  { id: 's1', name: 'CSC1101', color: '#007aff' },
   { id: 's2', name: 'maths', color: '#30b0c7' },
   { id: 's3', name: 'Old module', color: '#34c759', deletedAt: at(1, 9) },
 ]
@@ -348,7 +348,7 @@ test('a refused appearance goes back to the one the server has', async () => {
 test('Subjects lists the kept subjects with their initial, colour and time in all, then Add subject', async () => {
   await open()
   const rows = qa('.subject-setting', section('Subjects')!)
-  expect(rows.map((r) => r.querySelector('.settings-row-title')?.textContent)).toEqual(['CSC2031', 'maths'])
+  expect(rows.map((r) => r.querySelector('.settings-row-title')?.textContent)).toEqual(['CSC1101', 'maths'])
   expect(rows.map((r) => r.querySelector('.subject-avatar')?.textContent)).toEqual(['C', 'M'])
   expect(rows.map((r) => r.querySelector('.settings-row-detail')?.textContent)).toEqual(['1h 25m', 'No sessions'])
   expect((rows[0].querySelector('.subject-avatar') as HTMLElement).style.background).toBe('rgb(0, 122, 255)')
@@ -379,7 +379,7 @@ test('a new subject: the first free colour, Add off while the name is blank, the
   await click(add)
   expect(sent('/subjects')).toEqual([{ method: 'POST', body: { name: 'physics', color: '#ff3b30' } }])
   expect(dialog()).toBeNull()
-  expect(qa('.subject-setting .settings-row-title').map((t) => t.textContent)).toEqual(['CSC2031', 'maths', 'physics'])
+  expect(qa('.subject-setting .settings-row-title').map((t) => t.textContent)).toEqual(['CSC1101', 'maths', 'physics'])
   await act(async () => navigate('/'))
   expect(text('.timer-card .chip.on')).toBe('physics')
 })
@@ -416,7 +416,7 @@ test('Delete subject asks first, with the copy kept, and Cancel goes back to the
   await open()
   await click(qa('.subject-setting')[0])
   await click(button('Delete subject', dialog()!)!)
-  expect(text('[role="alertdialog"] h2')).toBe('Delete “CSC2031”?')
+  expect(text('[role="alertdialog"] h2')).toBe('Delete “CSC1101”?')
   expect(text('[role="alertdialog"] p')).toBe(
     'It’s removed from Notes, GetFlashed and Blank too. Its notes go to the Trash in Notes, a flashcard deck that still has cards is kept, and Blank keeps the stars it has. Past sessions stay in your stats.',
   )

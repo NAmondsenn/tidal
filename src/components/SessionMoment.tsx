@@ -21,7 +21,7 @@ export function landsBy(markup: string): number {
  * The pop-up after End, when the session earned pieces: the island big, drawn as it stood when the session started, with every
  * piece the session added dropping in one after another; the count going up to "+N upgrades" as they land and the bar filling
  * from where it was. Under it, the time and subject (when known) and where the island stands now. It stays until Continue or
- * Escape (his call, 18 Dec); with reduced motion everything is in place at once.
+ * Escape; with reduced motion everything is in place at once.
  * The heading's accessible name is the final count from the start, so a screen reader is not read a count part way up.
  */
 export function SessionMoment({ moment, journey, subjectName, still, onClose }: {

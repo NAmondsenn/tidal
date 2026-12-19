@@ -14,7 +14,7 @@
  * 20 minutes toward the 31st. (Which weeks hold five goal days, and so a weekly boost, depends on the weekday, so the
  * adjustment is worked out afresh for each day.)
  *
- * Today's session is two and a half hours at every hour of the day (his call, 18 Dec: the streak of eight and today's study
+ * Today's session is two and a half hours at every hour of the day (so the streak of eight and today's study
  * always show). It starts at midday, or earlier so that it ends by now, and never before midnight: in the small hours, before
  * there has been time for all of it, it starts at midnight and ends a little after now. The example is the same all day.
  */

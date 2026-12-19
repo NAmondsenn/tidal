@@ -2,3 +2,5 @@ data/
 node_modules/
 dist/
 .preview-lock-hash
+.superpowers/
+docs/superpowers/

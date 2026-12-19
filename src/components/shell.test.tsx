@@ -23,7 +23,7 @@ const user = (over: Partial<User> = {}): User => ({
 const study = (over: Partial<StudyState> = {}): StudyState => ({
   rev: 1,
   journey: NEW_JOURNEY,
-  subjects: [{ id: 's1', name: 'CSC2031', color: '#34c759' }],
+  subjects: [{ id: 's1', name: 'CSC1101', color: '#34c759' }],
   exams: [],
   sessions: [],
   timer: { active: false, paused: false, subjectId: null, startedAt: null, elapsedMs: 0, source: null, detail: null, idle: false, checkedMs: 0, checkEveryMs: 10_800_000 },

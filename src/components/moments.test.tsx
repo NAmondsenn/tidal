@@ -84,7 +84,7 @@ const celebrated = () => storedFor('u1') ?? []
 
 async function open(state: Partial<StudyState> = {}) {
   server = {
-    rev: 1, journey: NEW_JOURNEY, subjects: [{ id: 's1', name: 'CSC2031', color: '#007aff' }], exams: [], sessions: [], timer: idle,
+    rev: 1, journey: NEW_JOURNEY, subjects: [{ id: 's1', name: 'CSC1101', color: '#007aff' }], exams: [], sessions: [], timer: idle,
     settings: { dailyGoalMins: 120, appearance: 'dark', autoPauseMins: 10, promptEnabled: false, promptAfterMins: 2, longSessionHours: 0 },
     ...state,
   }
@@ -458,7 +458,7 @@ test('the overlays sit above sheets, the tab bar and the page, and nothing in th
 /* ---------- The session moment (after End) ---------- */
 
 const MINS_80 = 80 * 60
-/** A session on CSC2031 that started 80 minutes ago, running now, with the island's saved progress at `progress` seconds. */
+/** A session on CSC1101 that started 80 minutes ago, running now, with the island's saved progress at `progress` seconds. */
 const studying = (progress: number) => ({
   journey: journeyAt(progress),
   timer: { ...running, startedAt: NOW - MINS_80 * 1000, elapsedMs: MINS_80 * 1000 },
@@ -488,7 +488,7 @@ test('End after a session that earned pieces opens the session moment, which sta
   // Named with the final count from the start; the count on screen goes up as the pieces land.
   expect(q('.moment h2')?.getAttribute('aria-label')).toBe(`+${gained} upgrades`)
   expect(q('.moment h2')?.textContent).toBe('+0 upgrades')
-  expect(sessionDialog()!.textContent).toContain('1h 20m on CSC2031')
+  expect(sessionDialog()!.textContent).toContain('1h 20m on CSC1101')
   expect(sessionDialog()!.textContent).toContain(`Frost Isle: ${after.upgrades} of ${after.upgradesTotal} upgrades`)
   expect(q('.moment .piece-new')).not.toBeNull()
   expect(q('.moment [style]')).toBeNull()
@@ -614,7 +614,7 @@ test('when not all of the session counted, the time line says how much did', asy
   })
   await click(button('End')!)
   await settle()
-  expect(sessionDialog()!.textContent).toContain('1h 20m on CSC2031 (50m counted)')
+  expect(sessionDialog()!.textContent).toContain('1h 20m on CSC1101 (50m counted)')
 })
 
 test('on the Grand Isle past its fill nothing new is drawn: the count is there at once, over the island as it stands', async () => {
@@ -656,6 +656,6 @@ test('a session added by hand that earned pieces: the sheet closes and the sessi
   await settle()
   expect(sessionDialog()).not.toBeNull()
   expect(host.querySelectorAll('[role="dialog"]').length).toBe(1)
-  expect(sessionDialog()!.textContent).toContain('1h on CSC2031')
+  expect(sessionDialog()!.textContent).toContain('1h on CSC1101')
   expect(sessionDialog()!.contains(document.activeElement)).toBe(true)
 })

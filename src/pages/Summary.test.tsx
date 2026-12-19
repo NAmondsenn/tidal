@@ -24,8 +24,8 @@ const at = (d: number, h: number, m = 0, s = 0) => new Date(2026, 11, d, h, m, s
 const NOW = at(9, 14)
 
 const subjects: Subject[] = [
-  { id: 's1', name: 'CSC2031', color: '#34c759' },
-  { id: 's2', name: 'CSC2032', color: '#2fb39a' },
+  { id: 's1', name: 'CSC1101', color: '#34c759' },
+  { id: 's2', name: 'CSC1102', color: '#2fb39a' },
   { id: 's3', name: 'Old module', color: '#ff5fa2', deletedAt: at(1, 9) },
   { id: 's4', name: 'Other Work', color: '#9f7aea' },
 ]
@@ -196,7 +196,7 @@ test('Today shows the day against the goal with what is left; This week, the tot
   expect(totals).toContain('2Weeks active')
   // Kept subjects in their order, this week's time or "none yet"; the deleted one is not listed.
   const rows = qa('.subjects-card .subject-row')
-  expect(rows.map((r) => r.querySelector('.subject-name')?.textContent)).toEqual(['CSC2031', 'CSC2032', 'Other Work'])
+  expect(rows.map((r) => r.querySelector('.subject-name')?.textContent)).toEqual(['CSC1101', 'CSC1102', 'Other Work'])
   expect(rows.map((r) => r.querySelector('.subject-time')?.textContent)).toEqual(['3h 15m', '1h 30m', 'none yet'])
   const fills = rows.map((r) => (r.querySelector('.subject-fill') as HTMLElement | null)?.style.width ?? null)
   expect(fills[0]).toBe('100%')
@@ -337,7 +337,7 @@ test('the timer card shows the subjects as chips, the first chosen, 00:00, End o
   expect(card.querySelector('.timer-note')?.textContent).toBe('Counts towards Sandbar')
   expect(q('.timer-digits')?.textContent).toBe('00:00')
   const chips = qa('.timer-card .chip')
-  expect(chips.map((c) => c.textContent?.trim())).toEqual(['CSC2031', 'CSC2032', 'Other Work'])
+  expect(chips.map((c) => c.textContent?.trim())).toEqual(['CSC1101', 'CSC1102', 'Other Work'])
   expect(chips.map((c) => c.getAttribute('aria-pressed'))).toEqual(['true', 'false', 'false'])
   expect(timerButton('End').disabled).toBe(true)
   expect(timerButton('Start').disabled).toBe(false)
@@ -459,7 +459,7 @@ test('Exams and coursework lists the next five, soonest first, with their detail
   expect(rows.map((r) => r.querySelector('.exam-name')?.textContent)).toEqual(['Later today', 'Practical 2', 'Fourth', 'Fifth', 'Sixth'])
   expect(rows.map((r) => r.querySelector('.exam-count')?.textContent)).toEqual(['in 2 h', 'in 2 days', 'in 11 days', 'in 19 days', 'in 21 days'])
   expect(rows.map((r) => r.querySelector('.exam-count')?.classList.contains('soon'))).toEqual([true, false, false, false, false])
-  expect(rows[1].querySelector('.exam-detail')?.textContent).toBe('Coursework · due Fri 11 Dec, 15:00 · CSC2032')
+  expect(rows[1].querySelector('.exam-detail')?.textContent).toBe('Coursework · due Fri 11 Dec, 15:00 · CSC1102')
   expect(rows[0].querySelector('.exam-detail')?.textContent).toBe('Exam · Wed 9 Dec, 16:00')
   expect((rows[1].querySelector('.exam-dot') as HTMLElement).style.background).toBe('rgb(47, 179, 154)')
   expect((rows[0].querySelector('.exam-dot') as HTMLElement).style.background).toBe('rgb(142, 142, 147)')
@@ -479,7 +479,7 @@ test('done coursework is left out of the next five, so a sixth entry moves up, a
 test('an exam shows its length, place and subject, and the countdowns move every 30 seconds', async () => {
   await open({ exams: [exam('Algorithms', { at: at(9, 14, 10), durationMin: 113, location: 'Hall A', subjectId: 's1' })] })
   const row = q('.exams-card .exam-row')!
-  expect(row.querySelector('.exam-detail')?.textContent).toBe('Exam · Wed 9 Dec, 14:10 · 113 min · Hall A · CSC2031')
+  expect(row.querySelector('.exam-detail')?.textContent).toBe('Exam · Wed 9 Dec, 14:10 · 113 min · Hall A · CSC1101')
   expect(row.querySelector('.exam-count')?.textContent).toBe('in 10 min')
   await advance(5 * 60_000)
   expect(q('.exams-card .exam-count')?.textContent).toBe('in 5 min')
@@ -518,5 +518,5 @@ test('on a phone the timer has no Space hint (Add a session stays), and the exam
   expect(q('.timer-hint')).toBeNull()
   expect(button('Add a session')).toBeDefined()
   const practical = qa('.exams-card .exam-row')[1]
-  expect([...practical.querySelectorAll('.wide-only')].map((e) => e.textContent)).toEqual(['due ', ' · CSC2032', 'in '])
+  expect([...practical.querySelectorAll('.wide-only')].map((e) => e.textContent)).toEqual(['due ', ' · CSC1102', 'in '])
 })

@@ -7,7 +7,7 @@
 #   tools/shoot.sh .superpowers/sdd/2026-12-17-tidal-every-upgrade-visible/shots frost-0.svg # just these
 #   SHOOT_SCALE=2 tools/shoot.sh <dir> frost-9.svg   # twice the size, for a close look (a frame only: it has no width)
 #
-# Then look at a PNG with the Read tool. CT 109 has two cores: this waits while the load is 3 or more (saying so once, and
+# Then look at a PNG with the Read tool. The build machine has two cores: this waits while the load is 3 or more (saying so once, and
 # giving up after 10 minutes), and each shot runs under nice and a one-minute timeout.
 set -u
 CHROME="$HOME/.cache/ms-playwright/chromium_headless_shell-1248/chrome-headless-shell-linux64/chrome-headless-shell"

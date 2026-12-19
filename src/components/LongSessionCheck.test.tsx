@@ -17,7 +17,7 @@ const H = 3600_000
 const NOW = new Date(2026, 11, 9, 14, 0).getTime()
 const STARTED = NOW - 5 * H // the timers below began five hours ago (wall clock), whatever they have counted
 
-const subjects: Subject[] = [{ id: 's1', name: 'CSC2031', color: '#007aff' }]
+const subjects: Subject[] = [{ id: 's1', name: 'CSC1101', color: '#007aff' }]
 const baseUser: User = {
   id: 'u1', username: 'sam.k', displayName: 'Sam Kerr', email: null, role: 'user', status: 'approved',
   createdAt: 0, approvedAt: 0, lastSeenAt: null, hasPassword: true, hasGoogle: false, aiKey: false,

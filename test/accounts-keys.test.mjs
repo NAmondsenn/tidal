@@ -15,7 +15,7 @@ const OLD_SYNC = 'placeholder-sync-key-placeholder-sync-key'
 const folders = []
 afterEach(() => { for (const dir of folders.splice(0)) fs.rmSync(dir, { recursive: true, force: true }) })
 
-/** A stand-in for CT 105: the three env files (placeholder values, one with no final newline), a tidal.db with an admin, and a backup folder. */
+/** A stand-in for the server: the three env files (placeholder values, one with no final newline), a tidal.db with an admin, and a backup folder. */
 function rig({ admins = [ADMIN_ID] } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'accounts-keys-'))
   folders.push(dir)

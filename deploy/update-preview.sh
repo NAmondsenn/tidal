@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Builds the page here and puts it on the LAN preview copy of Tidal (the `tidal-next` unit on the websites container).
-# Run it on CT 109 from a clean checkout of the branch to preview:
+# Run it on the build machine from a clean checkout of the branch to preview:
 #
 #   deploy/update-preview.sh
 #
@@ -29,7 +29,7 @@ if [ -n "$(git status --porcelain)" ]; then
   exit 1
 fi
 
-# node and npm live in ~/tools/node/bin on CT 109. One already on the PATH wins.
+# node and npm live in ~/tools/node/bin on the build machine. One already on the PATH wins.
 if ! command -v npm >/dev/null 2>&1; then
   export PATH="$HOME/tools/node/bin:$PATH"
 fi

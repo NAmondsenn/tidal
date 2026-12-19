@@ -164,9 +164,9 @@ test("blankSubject gives back the subject not deleted with the same name, ignori
   deleteSubject(s, old.id, 2)
   assert.deepEqual(blankSubject(s, '  mATHS ', 3), { subject: maths, made: false })
   assert.equal(s.subjects.length, 2, 'nothing new')
-  const made = blankSubject(s, ' CSC2031   Security Programming ', 4)
+  const made = blankSubject(s, ' CSC1101   Security Programming ', 4)
   assert.equal(made.made, true)
-  assert.deepEqual([made.subject.name, made.subject.color, made.subject.createdAt], ['CSC2031 Security Programming', '#30b0c7', 4])
+  assert.deepEqual([made.subject.name, made.subject.color, made.subject.createdAt], ['CSC1101 Security Programming', '#30b0c7', 4])
   // A deleted subject is not the same one: a new subject is made with its name.
   const physics = blankSubject(s, 'physics', 5)
   assert.equal(physics.made, true); assert.notEqual(physics.subject.id, old.id)

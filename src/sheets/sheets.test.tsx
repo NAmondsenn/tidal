@@ -14,8 +14,8 @@ const at = (d: number, h: number, m = 0) => new Date(2026, 11, d, h, m).getTime(
 const NOW = at(9, 14, 7) // Wednesday 9 December 2026, 14:07
 
 const subjects: Subject[] = [
-  { id: 's1', name: 'CSC2031', color: '#34c759' },
-  { id: 's2', name: 'CSC2032', color: '#2fb39a' },
+  { id: 's1', name: 'CSC1101', color: '#34c759' },
+  { id: 's2', name: 'CSC1102', color: '#2fb39a' },
   { id: 's3', name: 'Old module', color: '#ff5fa2', deletedAt: at(1, 9) },
 ]
 const session = (id: string, subjectId: string, startTime: number, duration: number, source: string | null = null): Session =>
@@ -114,7 +114,7 @@ test('the add-session sheet starts on the chosen subject, today, an hour ago rou
   const subject = field<HTMLSelectElement>('Subject')
   expect(subject.value).toBe('s2')
   // Only kept subjects to pick from.
-  expect([...subject.options].filter((o) => !o.disabled).map((o) => o.textContent)).toEqual(['CSC2031', 'CSC2032'])
+  expect([...subject.options].filter((o) => !o.disabled).map((o) => o.textContent)).toEqual(['CSC1101', 'CSC1102'])
   expect(field('Date').value).toBe('2026-12-09')
   expect(field('Date').max).toBe('2026-12-09')
   expect(field('Start time').value).toBe('13:05')
@@ -330,7 +330,7 @@ test('Delete session asks with the existing question, and sends DELETE only on D
   await click(button('Delete session'))
   const alert = q('[role="alertdialog"]')!
   expect(alert.querySelector('h2')?.textContent).toBe('Delete this session?')
-  expect(alert.querySelector('p')?.textContent).toBe('CSC2031, 2h on 7 Dec. It comes out of your totals.')
+  expect(alert.querySelector('p')?.textContent).toBe('CSC1101, 2h on 7 Dec. It comes out of your totals.')
   await click([...q('[role="alertdialog"]')!.querySelectorAll('button')].find((b) => b.textContent === 'Cancel')!)
   expect(q('[role="alertdialog"]')).toBeNull()
   expect(changed()).toEqual([])
@@ -369,7 +369,7 @@ test('the week sheet adds up the week: total, daily average over the days so far
   const bars = qa('.week-chart .week-bar')
   expect(bars).toHaveLength(7)
   expect(bars.map((b) => b.title)).toEqual(['Monday: 2h', 'Tuesday: 2h', 'Wednesday: 1h 10m', 'Thursday: 0m', 'Friday: 0m', 'Saturday: 0m', 'Sunday: 0m'])
-  // Tuesday's bar is CSC2031 then CSC2032, in the subjects' order; Wednesday ends with the deleted subject and the unknown one.
+  // Tuesday's bar is CSC1101 then CSC1102, in the subjects' order; Wednesday ends with the deleted subject and the unknown one.
   const segments = (i: number) => [...bars[i].querySelectorAll<HTMLElement>('.week-segment')].map((s) => s.style.background)
   expect(segments(1)).toEqual(['rgb(52, 199, 89)', 'rgb(47, 179, 154)'])
   expect(segments(2)).toEqual(['rgb(52, 199, 89)', 'rgb(255, 95, 162)', 'rgb(142, 142, 147)'])
@@ -379,7 +379,7 @@ test('the week sheet adds up the week: total, daily average over the days so far
   expect(parseFloat(q<HTMLElement>('.week-goal-line')!.style.bottom)).toBeCloseTo((7200 / 8640) * 100, 1)
   expect(qa('.week-letters span').map((s) => s.classList.contains('today'))).toEqual([false, false, true, false, false, false, false])
   const rows = qa('.week-subject').map((r) => [r.querySelector('.week-subject-name')?.textContent, r.querySelector('.week-subject-time')?.textContent])
-  expect(rows).toEqual([['CSC2031', '3h 15m'], ['CSC2032', '1h 30m'], ['Old module', '15m'], ['Deleted subject', '10m']])
+  expect(rows).toEqual([['CSC1101', '3h 15m'], ['CSC1102', '1h 30m'], ['Old module', '15m'], ['Deleted subject', '10m']])
 })
 
 test('a past week averages over all seven days, and an empty week says there were no sessions', async () => {

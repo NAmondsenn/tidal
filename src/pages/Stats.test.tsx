@@ -16,8 +16,8 @@ const nov = (d: number, h: number, m = 0) => at(d, h, m, 10)
 const NOW = at(9, 14)
 
 const subjects: Subject[] = [
-  { id: 's1', name: 'CSC2031', color: '#34c759' },
-  { id: 's2', name: 'CSC2032', color: '#2fb39a' },
+  { id: 's1', name: 'CSC1101', color: '#34c759' },
+  { id: 's2', name: 'CSC1102', color: '#2fb39a' },
   { id: 's3', name: 'Old module', color: '#ff5fa2', deletedAt: at(1, 9) },
   { id: 's4', name: 'Other Work', color: '#9f7aea' },
 ]
@@ -260,12 +260,12 @@ test("today's detail shows the day, its total, the time on each subject and its 
   expect(detail.querySelector('.day-head h4')?.textContent).toBe('Wednesday 9 December')
   expect(detail.querySelector('.day-head .day-total')?.textContent).toBe('1h 10m')
   const per = qa('.day-subject')
-  expect(per.map((r) => r.querySelector('.day-subject-name')?.textContent)).toEqual(['CSC2031', 'Old module', 'Deleted subject'])
+  expect(per.map((r) => r.querySelector('.day-subject-name')?.textContent)).toEqual(['CSC1101', 'Old module', 'Deleted subject'])
   expect(per.map((r) => r.querySelector('.day-subject-time')?.textContent)).toEqual(['45m', '15m', '10m'])
   expect(text('.day-sessions h5')).toBe('3 sessions')
   const rows = qa('.day-session')
   expect(rows.map((r) => r.querySelector('.session-time')?.textContent)).toEqual(['09:00', '11:00', '12:00'])
-  expect(rows.map((r) => r.querySelector('.session-name')?.textContent)).toEqual(['CSC2031', 'Old module', 'Deleted subject'])
+  expect(rows.map((r) => r.querySelector('.session-name')?.textContent)).toEqual(['CSC1101', 'Old module', 'Deleted subject'])
   expect(rows.map((r) => r.querySelector('.session-source')?.textContent)).toEqual(['Added by hand', 'Notes', 'Tidal'])
   expect(rows.map((r) => r.querySelector('.session-length')?.textContent)).toEqual(['45m', '15m', '10m'])
 })
@@ -371,7 +371,7 @@ test('every session row is a button, and there is no × any more', async () => {
 test('a row’s name says when, which subject, where it came from and how long, and that it opens an editor', async () => {
   await open()
   expect(qa('.day-session').map((r) => r.getAttribute('aria-label'))).toEqual([
-    '09:00 CSC2031, Added by hand, 45m, edit', '11:00 Old module, Notes, 15m, edit', '12:00 Deleted subject, Tidal, 10m, edit',
+    '09:00 CSC1101, Added by hand, 45m, edit', '11:00 Old module, Notes, 15m, edit', '12:00 Deleted subject, Tidal, 10m, edit',
   ])
 })
 
@@ -425,7 +425,7 @@ test('deleting from the sheet asks first, in UK dates, and posts DELETE /session
   await click(dialogButton('Delete session')!)
   const alert = q('[role="alertdialog"]')!
   expect(alert.querySelector('h2')?.textContent).toBe('Delete this session?')
-  expect(alert.querySelector('p')?.textContent).toBe('CSC2031, 45m on 9 Dec. It comes out of your totals.')
+  expect(alert.querySelector('p')?.textContent).toBe('CSC1101, 45m on 9 Dec. It comes out of your totals.')
   // Cancel posts nothing and leaves the sheet.
   await click(alertButton('Cancel'))
   expect(q('[role="alertdialog"]')).toBeNull()
@@ -473,7 +473,7 @@ test('Subjects, all time: every subject with time, deleted ones under their own 
   expect(card.querySelector('h3')?.textContent).toBe('Subjects')
   expect(card.textContent).toContain('All time')
   const rows = qa('.stats-subjects .subject-row')
-  expect(rows.map((r) => r.querySelector('.subject-name')?.textContent)).toEqual(['CSC2031', 'CSC2032', 'Old module', 'Deleted subject'])
+  expect(rows.map((r) => r.querySelector('.subject-name')?.textContent)).toEqual(['CSC1101', 'CSC1102', 'Old module', 'Deleted subject'])
   expect(rows.map((r) => r.querySelector('.subject-time')?.textContent)).toEqual(['9h 15m', '2h 30m', '15m', '10m'])
   expect(rows.map((r) => r.querySelector('.subject-share')?.textContent)).toEqual(['76%', '21%', '2%', '1%'])
   const fills = rows.map((r) => (r.querySelector('.subject-fill') as HTMLElement).style)

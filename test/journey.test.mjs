@@ -90,7 +90,7 @@ test('the Grand Isle never finishes: no total, it keeps counting, and its drawin
 
 /* ---------- Counting ---------- */
 
-test('his 9 Dec history: 36.1 hours of imported timer and hand sessions puts him on Frost Isle at 12 of 60, exactly', () => {
+test('a 9 Dec history: 36.1 hours of imported timer and hand sessions lands on Frost Isle at 12 of 60, exactly', () => {
   // A six-hour timed session on the morning of switch-over day (before the start: no cap, and no boost for that day), and 14
   // sessions of 2 h 9 min over the fortnight before, timed in Tidal, Notes and GetFlashed or added by hand. 6 h + 30.1 h = 36.1 h.
   const sources = [null, 'notes', 'flashcards', 'manual']

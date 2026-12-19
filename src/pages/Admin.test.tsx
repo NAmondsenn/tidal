@@ -18,7 +18,7 @@ const idle: Timer = { active: false, paused: false, subjectId: null, startedAt: 
 const STUDY: StudyState = {
   rev: 1,
   journey: NEW_JOURNEY,
-  subjects: [{ id: 's1', name: 'CSC2031', color: '#007aff' }],
+  subjects: [{ id: 's1', name: 'CSC1101', color: '#007aff' }],
   exams: [],
   sessions: [],
   timer: idle,

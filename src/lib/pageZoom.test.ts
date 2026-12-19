@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from 'vitest'
-import { applyPageZoom, pageLayout } from './pageZoom'
+import { applyPageZoom, cardZoom, isWide, pageLayout, subscribeWide } from './pageZoom'
 
 const root = document.documentElement
 afterEach(() => {
@@ -35,7 +35,7 @@ test('never more than 1.6', () => {
 test('applyPageZoom widens the page and sets --zoom for the Summary, without zooming the whole page, and clears them', () => {
   applyPageZoom(2000, 1030)
   expect(root.style.getPropertyValue('zoom')).toBe('')
-  expect(root.style.getPropertyValue('--zoom')).toBe('1.19')
+  expect(root.style.getPropertyValue('--zoom')).toBe('1.11')
   expect(root.style.getPropertyValue('--page-max')).toBe('1856px')
   expect(root.hasAttribute('data-wide')).toBe(true)
   applyPageZoom(1600, 1400)
@@ -49,4 +49,24 @@ test('applyPageZoom widens the page and sets --zoom for the Summary, without zoo
   expect(root.style.getPropertyValue('--zoom')).toBe('')
   expect(root.style.getPropertyValue('--page-max')).toBe('')
   expect(root.hasAttribute('data-wide')).toBe(false)
+})
+
+test('on a wide screen the cards are a little smaller than the page scale (x0.94, never under 1); elsewhere they keep it', () => {
+  expect(cardZoom(1.19, true)).toBe(1.11)
+  expect(cardZoom(1.32, true)).toBe(1.24)
+  expect(cardZoom(1.01, true)).toBe(1)
+  expect(cardZoom(1, true)).toBe(1)
+  expect(cardZoom(1.06, false)).toBe(1.06)
+})
+
+test('subscribers hear when the screen turns wide or narrow', () => {
+  let heard = 0
+  const stop = subscribeWide(() => heard++)
+  applyPageZoom(2000, 1030)
+  expect(isWide()).toBe(true)
+  applyPageZoom(1440, 800)
+  expect(isWide()).toBe(false)
+  stop()
+  applyPageZoom(2000, 1030)
+  expect(heard).toBe(2)
 })

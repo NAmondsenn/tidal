@@ -1477,26 +1477,154 @@ body:has(.scrim) {
   display: contents;
 }
 
-/* A wide screen (lib/pageZoom sets data-wide): four columns, with the exams and subjects stacked at the right, so the whole
-   Summary fits on one screen. */
+/* The wide Summary (lib/pageZoom sets data-wide and Summary renders the halves): four columns as two halves side by side, the
+   island over Today and This week at the left; the timer, the totals, and the exams beside the subjects at the right. The halves
+   share a top and a bottom but no card lines up across them: the island takes the left half's spare height, and the exams and
+   subjects take the right half's and scroll inside their cards when long, so more subjects or exams never change another card. */
 :root[data-wide] .summary-grid:not(.stats-grid) {
   grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 
-:root[data-wide] .summary-side {
+.summary-half {
   display: flex;
   flex-direction: column;
   gap: 20px;
-  grid-column: 4;
-  grid-row: 2 / span 2;
+  grid-column: span 2;
+  min-height: 660px;
 }
 
-:root[data-wide] .summary-side > .card {
+.summary-half > .island-card {
+  flex: 1 1 auto;
+}
+
+.summary-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px;
+}
+
+.summary-lists {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  grid-template-rows: minmax(0, 1fr);
+  gap: 20px;
+  flex: 1 1 0;
+  min-height: 0;
+}
+
+.summary-lists > .card {
   grid-column: auto;
+  min-height: 0;
 }
 
-:root[data-wide] .summary-side > .subjects-card {
+/* Today and This week as a pair: each with its label in a head row at the top. */
+.today-card.headed {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 14px;
+}
+
+.today-body {
+  display: flex;
   flex: 1;
+  align-items: center;
+  gap: 18px;
+}
+
+/* The timer across the half: the digits at the left; the subjects in one row that scrolls sideways, over End and Start. */
+.summary-half > .timer-card {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 14px 32px;
+}
+
+.summary-half > .timer-card > .card-title-row {
+  grid-column: 1 / -1;
+  grid-row: 1;
+}
+
+.summary-half > .timer-card > .timer-digits {
+  grid-column: 1;
+  grid-row: 2 / span 2;
+  text-align: left;
+}
+
+.summary-half > .timer-card > .chips,
+.summary-half > .timer-card > .timer-empty {
+  grid-column: 2;
+  grid-row: 2;
+}
+
+.summary-half > .timer-card > .timer-actions {
+  grid-column: 2;
+  grid-row: 3;
+}
+
+.summary-half > .timer-card > .timer-confirm {
+  grid-column: 1 / -1;
+  grid-row: 4;
+  justify-self: start;
+}
+
+.summary-half > .timer-card > .timer-foot {
+  grid-column: 1 / -1;
+  grid-row: 4;
+}
+
+.summary-half > .timer-card:has(> .timer-confirm) > .timer-foot {
+  grid-row: 5;
+}
+
+.summary-half > .timer-card .chips {
+  flex-wrap: nowrap;
+  justify-content: flex-start;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+
+.summary-half > .timer-card .chip {
+  flex: none;
+  white-space: nowrap;
+}
+
+/* The totals in one row across the half, a line between each. */
+.summary-half > .totals-card {
+  grid-template-columns: none;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 0;
+}
+
+.summary-half > .totals-card > div + div {
+  padding-left: 20px;
+  border-left: 1px solid var(--row-border);
+}
+
+/* The exams' and subjects' rows: no box of their own, except in the wide Summary, where they scroll inside their card. */
+.exam-list,
+.subject-list {
+  display: contents;
+}
+
+.summary-lists .exam-list,
+.summary-lists .subject-list {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 0;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  margin-right: -8px;
+  padding-right: 8px;
+}
+
+.summary-lists .exam-list {
+  gap: 4px;
+}
+
+.summary-lists .subject-list {
+  gap: 14px;
 }
 
 .card-title-row {

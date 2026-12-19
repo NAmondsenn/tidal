@@ -21,9 +21,12 @@ export function ExamsCard({ exams, subjects, onOpen }: { exams: Exam[]; subjects
         <AppLink to="/exams">All</AppLink>
       </div>
       {upcoming.length === 0 && <p className="card-empty">Nothing coming up.</p>}
-      {upcoming.map((e) => (
-        <ExamRow key={e.id} exam={e} subjects={subjects} now={now} onOpen={onOpen} />
-      ))}
+      {/* No box of its own (display: contents) except on a wide screen, where it scrolls inside the card. */}
+      <div className="exam-list">
+        {upcoming.map((e) => (
+          <ExamRow key={e.id} exam={e} subjects={subjects} now={now} onOpen={onOpen} />
+        ))}
+      </div>
     </Card>
   )
 }

@@ -3,6 +3,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { act } from 'react'
 import { App } from '../App'
 import { resetStoreForTests } from '../lib/store'
+import { applyPageZoom } from '../lib/pageZoom'
 import type { Exam, Session, StudyState, Subject, Timer, User } from '../lib/types'
 import { NEW_JOURNEY } from '../lib/journeyFixture'
 import { placeAt } from '../lib/journey'
@@ -142,6 +143,27 @@ afterEach(async () => {
 })
 
 /* ---------- Layout ---------- */
+
+test('on a wide screen the Summary is two halves: the island over Today and This week; the timer, the totals, then exams beside subjects', async () => {
+  applyPageZoom(2000, 1030)
+  try {
+    await open()
+    const halves = qa('.summary-grid > .summary-half')
+    expect(halves).toHaveLength(2)
+    const names = (els: Element[]) => els.map((c) => c.className)
+    expect(names([...halves[0].children])).toEqual(['card island-card span-2', 'summary-pair'])
+    expect(names(qa('.summary-pair > *'))).toEqual(['card today-card headed', 'card week-card'])
+    expect(names([...halves[1].children]).map((n) => n.split(' ')[1] ?? n)).toEqual(['timer-card', 'totals-card', 'summary-lists'])
+    expect(names(qa('.summary-lists > *')).map((n) => n.split(' ')[1])).toEqual(['exams-card', 'subjects-card'])
+    // Today's label sits at the top, as This week's does; the lists scroll inside their own boxes.
+    expect(q('.today-card .card-head .eyebrow-small')?.textContent).toBe('TODAY')
+    expect(qa('.exams-card .exam-list > .exam-row').length).toBeGreaterThan(0)
+    expect(qa('.subjects-card .subject-list > .subject-row').length).toBe(qa('.subject-row').length)
+    expect(q('.summary-side')).toBeNull()
+  } finally {
+    applyPageZoom(1024, 768)
+  }
+})
 
 test('the Summary is the date and title, then the island, timer, today, this week, totals, exams and subjects, in that order', async () => {
   await open()

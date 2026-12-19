@@ -19,23 +19,26 @@ export function SubjectsCard({ study, now }: { study: StudyState; now: number })
         <h3>Subjects</h3>
         <span className="card-aside">This week</span>
       </div>
-      {kept.map((s) => {
-        const time = secs.get(s.id) ?? 0
-        return (
-          <div key={s.id} className="subject-row">
-            <div className="subject-line">
-              <span className="subject-label">
-                <span className="dot" style={{ background: s.color }} aria-hidden="true" />
-                <span className="subject-name">{s.name}</span>
-              </span>
-              {time > 0 ? <b className="subject-time">{fmtShort(time)}</b> : <span className="subject-time none">none yet</span>}
+      {/* No box of its own (display: contents) except on a wide screen, where it scrolls inside the card. */}
+      <div className="subject-list">
+        {kept.map((s) => {
+          const time = secs.get(s.id) ?? 0
+          return (
+            <div key={s.id} className="subject-row">
+              <div className="subject-line">
+                <span className="subject-label">
+                  <span className="dot" style={{ background: s.color }} aria-hidden="true" />
+                  <span className="subject-name">{s.name}</span>
+                </span>
+                {time > 0 ? <b className="subject-time">{fmtShort(time)}</b> : <span className="subject-time none">none yet</span>}
+              </div>
+              <div className="subject-bar">
+                {time > 0 && <div className="subject-fill" style={{ width: `${(time / most) * 100}%`, background: s.color }} />}
+              </div>
             </div>
-            <div className="subject-bar">
-              {time > 0 && <div className="subject-fill" style={{ width: `${(time / most) * 100}%`, background: s.color }} />}
-            </div>
-          </div>
-        )
-      })}
+          )
+        })}
+      </div>
     </Card>
   )
 }

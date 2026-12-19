@@ -20,7 +20,7 @@ export function PageHead({ eyebrow, title }: { eyebrow?: string; title: string }
       {shell?.phone && (
         <div className="page-head-actions">
           <LivePill />
-          <AccountMenu user={shell.user} waiting={shell.waiting} />
+          <AccountMenu user={shell.user} waiting={shell.waiting} withApps />
         </div>
       )}
     </header>

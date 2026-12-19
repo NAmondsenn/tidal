@@ -651,7 +651,7 @@ async function api(req, res, route) {
   if (!user) return send(res, 401, { error: 'Sign in first.' })
   // Sent with the replies the app polls for, so the cookie lasts as long as the session it stands for.
   const keepSignedIn = { 'Set-Cookie': signInCookie(req, token) }
-  if (route === '/me' && method === 'GET') return send(res, 200, { user: withAiKey(user) }, keepSignedIn)
+  if (route === '/me' && method === 'GET') return send(res, 200, { user: withAiKey(user), apps: appLinks() }, keepSignedIn)
   // The person's own account: open to a waiting account as well as an approved one, as /me is, but each of these refuses a
   // declined one (refuseDeclined).
   if (route === '/me' && method === 'PATCH') return changeOwnAccount(req, res, token, user)
@@ -778,6 +778,11 @@ async function proveCurrentPassword(req, user, hash, currentPassword) {
 }
 
 /** The account as the page gets it: with whether it has an AI key that can be used (one that decrypts under this server's key). */
+/** The other study apps that have an address, in the usual order, for the links in the page's header. */
+function appLinks() {
+  return Object.values(config.apps).filter((a) => a.url).map(({ id, name, url }) => ({ id, name, url }))
+}
+
 function withAiKey(user) {
   return { ...user, aiKey: config.dataKey ? readAiKey(db, config.dataKey, user.id) !== null : false }
 }

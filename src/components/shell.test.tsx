@@ -406,3 +406,48 @@ test('the board’s colours: the tab bar and the account initial, and a page tha
   expect(appCss).toMatch(/\.account-button\s*{[^}]*background:\s*var\(--account-bg\)[^}]*color:\s*var\(--account-text\)/)
   expect(appCss).toMatch(/html\s*{[^}]*scrollbar-gutter:\s*stable/)
 })
+
+const APPS = [
+  { id: 'notes', name: 'Notes', url: 'https://notes.example' },
+  { id: 'flashcards', name: 'GetFlashed', url: 'https://getflashed.example' },
+  { id: 'blank', name: 'Blank', url: 'https://blank.example' },
+]
+const meWithApps = (apps: unknown) =>
+  fetchMock.mockImplementation(async (url: string) => {
+    if (url === '/api/me') return reply(200, { user: me, apps })
+    if (url.startsWith('/api/state')) return reply(200, state)
+    return reply(200, {})
+  })
+
+test('wider than a phone the top bar links to Notes, GetFlashed and Blank, each in a new tab', async () => {
+  setMedia(false)
+  meWithApps(APPS)
+  await open()
+  const links = [...host.querySelectorAll<HTMLAnchorElement>('.shell-header .app-links a')]
+  expect(links.map((a) => [a.getAttribute('aria-label'), a.getAttribute('href'), a.target])).toEqual([
+    ['Notes', 'https://notes.example', '_blank'],
+    ['GetFlashed', 'https://getflashed.example', '_blank'],
+    ['Blank', 'https://blank.example', '_blank'],
+  ])
+  expect(links.every((a) => a.rel.includes('noopener'))).toBe(true)
+  expect(links.every((a) => a.querySelector('img'))).toBe(true)
+})
+
+test('with no app addresses (or an older server) there are no app links', async () => {
+  setMedia(false)
+  meWithApps(undefined)
+  await open()
+  expect(host.querySelector('.app-links')).toBeNull()
+})
+
+test('on a phone the apps are in the account menu, after Settings', async () => {
+  setMedia(true)
+  meWithApps(APPS)
+  await open()
+  expect(host.querySelector('.app-links')).toBeNull()
+  await act(async () => accountButton().click())
+  expect(menuItems()).toEqual(['Settings', 'Notes', 'GetFlashed', 'Blank', 'Sign out'])
+  const notes = [...host.querySelectorAll<HTMLAnchorElement>('[role="menu"] a')].find((a) => a.textContent === 'Notes')!
+  expect(notes.href).toBe('https://notes.example/')
+  expect(notes.target).toBe('_blank')
+})

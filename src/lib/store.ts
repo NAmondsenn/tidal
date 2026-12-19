@@ -10,7 +10,7 @@ import { liveSecs } from './stats'
 import { applyAppearance } from './theme'
 import { sessionGain } from './journey'
 import { readSeen } from './seenPieces'
-import type { MeReply, Session, SessionMoment, StateReply, StudyState, User } from './types'
+import type { AppLinkInfo, MeReply, Session, SessionMoment, StateReply, StudyState, User } from './types'
 
 export type Phase = 'loading' | 'signedOut' | 'pending' | 'declined' | 'ready' | 'offline'
 
@@ -34,6 +34,8 @@ export interface AppState {
   visibleSince: number
   /** When (ms) the server last answered with the study data (or said it was unchanged): fresh once it is not before visibleSince. */
   freshAt: number
+  /** The other study apps to link to (Notes, GetFlashed, Blank), from /api/me; empty until it answers. */
+  apps: AppLinkInfo[]
 }
 
 const POLL_MS = 5000
@@ -42,7 +44,7 @@ const TOAST_MS = 4000
 const ACTIVITY_EVENTS = ['keydown', 'pointerdown', 'pointermove', 'wheel', 'touchstart', 'scroll'] as const
 
 const initial = (): AppState => ({
-  phase: 'loading', user: null, study: null, syncedAt: 0, toast: null, notice: null, selectedSubjectId: null, replays: 0, momentOpen: false, sessionMoment: null, visibleSince: 0, freshAt: 0,
+  phase: 'loading', user: null, study: null, syncedAt: 0, toast: null, notice: null, selectedSubjectId: null, replays: 0, momentOpen: false, sessionMoment: null, visibleSince: 0, freshAt: 0, apps: [],
 })
 
 let state: AppState = initial()
@@ -192,8 +194,9 @@ export async function boot(): Promise<void> {
   const run = ++bootRun
   outage = false
   try {
-    const { user } = await api<MeReply>('GET', '/me')
+    const { user, apps } = await api<MeReply>('GET', '/me')
     if (run !== bootRun) return
+    set({ apps: Array.isArray(apps) ? apps : [] })
     if (user.status === 'pending' || user.status === 'declined') {
       set({ phase: user.status, user, study: null, notice: null })
       return

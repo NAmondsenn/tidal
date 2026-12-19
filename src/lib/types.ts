@@ -163,8 +163,17 @@ export interface User {
 }
 
 /** GET /api/me (also what PATCH /api/me answers). Sign-in and sign-up answer { status, user }. */
+/** Another study app that signs in through Tidal, with its address, for the links in the header. */
+export interface AppLinkInfo {
+  id: 'notes' | 'flashcards' | 'blank'
+  name: string
+  url: string
+}
+
 export interface MeReply {
   user: User
+  /** The other study apps that have an address (missing from an older server). */
+  apps?: AppLinkInfo[]
 }
 
 /** The numbers on the public front page. `week.start` is the Monday as YYYY-MM-DD in the server's time zone. */

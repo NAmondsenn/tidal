@@ -1002,6 +1002,41 @@ button {
   color: inherit;
 }
 
+/* The brand, then the other study apps as small icons after a thin line. */
+.topbar-start {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.app-links {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-left: 14px;
+  border-left: 1px solid var(--nav-border);
+}
+
+.app-link {
+  display: block;
+  border-radius: 8px;
+  opacity: 0.85;
+  transition: opacity 0.15s, transform 0.15s;
+}
+
+.app-link:hover,
+.app-link:focus-visible {
+  opacity: 1;
+  transform: translateY(-1px);
+}
+
+.app-link img {
+  display: block;
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+}
+
 .topnav {
   display: flex;
   flex-wrap: wrap;

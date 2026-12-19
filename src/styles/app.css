@@ -30,17 +30,17 @@ button {
   font-family: inherit;
 }
 
-/* The app's width: 1180px. On a big screen the whole page is zoomed up to fill it (lib/pageZoom), which widens this too. */
+/* The app's width: 1180px. A big screen widens it (lib/pageZoom sets --page-max). */
 :root {
   --page-max: 1180px;
 }
 
 .topbar {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  /* The pages in the middle of the bar whatever is either side of them. */
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   gap: 16px;
   align-items: center;
-  justify-content: space-between;
   max-width: var(--page-max);
   margin: 0 auto;
   padding: 18px 32px;
@@ -63,6 +63,16 @@ button {
 .top-actions {
   display: flex;
   gap: 10px;
+  justify-self: end;
+}
+
+/* Too narrow for three parts in a row: they wrap, as before. */
+@media (max-width: 960px) {
+  .topbar {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+  }
 }
 
 /* ---------- Buttons ---------- */
@@ -1131,7 +1141,7 @@ button {
   display: flex;
   flex-direction: column;
   min-width: 220px;
-  max-width: calc((100vw - 32px) / var(--zoom, 1));
+  max-width: calc(100vw - 32px);
   padding: 6px;
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.3);
 }
@@ -1319,7 +1329,7 @@ body:has(.scrim) {
   flex-direction: column;
   width: 100%;
   max-width: 560px;
-  max-height: calc((100dvh - 32px) / var(--zoom, 1));
+  max-height: calc(100dvh - 32px);
   overflow: hidden;
 }
 
@@ -1458,16 +1468,17 @@ body:has(.scrim) {
   grid-column: span 2;
 }
 
+/* On a big screen the Summary's cards are zoomed up to fill it (lib/pageZoom); the rest of the page keeps its size. */
+.summary-grid:not(.stats-grid) {
+  zoom: var(--zoom, 1);
+}
+
 .summary-side {
   display: contents;
 }
 
 /* A wide screen (lib/pageZoom sets data-wide): four columns, with the exams and subjects stacked at the right, so the whole
    Summary fits on one screen. */
-:root[data-wide] {
-  --page-max: 1560px;
-}
-
 :root[data-wide] .summary-grid:not(.stats-grid) {
   grid-template-columns: repeat(4, minmax(0, 1fr));
 }
@@ -3394,7 +3405,7 @@ a.btn {
   flex-direction: column;
   width: 100%;
   max-width: 520px;
-  max-height: calc((100dvh - 32px) / var(--zoom, 1));
+  max-height: calc(100dvh - 32px);
   overflow: auto;
   background: var(--card);
   border: 1px solid var(--card-border);

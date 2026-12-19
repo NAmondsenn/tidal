@@ -5,6 +5,7 @@ const root = document.documentElement
 afterEach(() => {
   root.style.removeProperty('zoom')
   root.style.removeProperty('--zoom')
+  root.style.removeProperty('--page-max')
   root.removeAttribute('data-wide')
 })
 
@@ -31,13 +32,21 @@ test('never more than 1.6', () => {
   expect(pageLayout(3840, 2160).zoom).toBe(1.6)
 })
 
-test('applyPageZoom sets the zoom, --zoom and data-wide on the page, and clears them', () => {
+test('applyPageZoom widens the page and sets --zoom for the Summary, without zooming the whole page, and clears them', () => {
   applyPageZoom(2000, 1030)
-  expect(root.style.getPropertyValue('zoom')).toBe('1.19')
-  expect(root.style.getPropertyValue('--zoom')).toBe('1.19')
-  expect(root.hasAttribute('data-wide')).toBe(true)
-  applyPageZoom(1440, 800)
   expect(root.style.getPropertyValue('zoom')).toBe('')
+  expect(root.style.getPropertyValue('--zoom')).toBe('1.19')
+  expect(root.style.getPropertyValue('--page-max')).toBe('1856px')
+  expect(root.hasAttribute('data-wide')).toBe(true)
+  applyPageZoom(1600, 1400)
+  expect(root.style.getPropertyValue('--zoom')).toBe('1.06')
+  expect(root.style.getPropertyValue('--page-max')).toBe('1251px')
+  expect(root.hasAttribute('data-wide')).toBe(false)
+  applyPageZoom(1600, 900)
   expect(root.style.getPropertyValue('--zoom')).toBe('')
+  expect(root.style.getPropertyValue('--page-max')).toBe('1560px')
+  applyPageZoom(1440, 800)
+  expect(root.style.getPropertyValue('--zoom')).toBe('')
+  expect(root.style.getPropertyValue('--page-max')).toBe('')
   expect(root.hasAttribute('data-wide')).toBe(false)
 })

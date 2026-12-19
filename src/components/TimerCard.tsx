@@ -1,9 +1,10 @@
-import { useState, type CSSProperties } from 'react'
+import { useRef, useState, type CSSProperties } from 'react'
 import { APP_NAMES } from '../lib/connect'
 import { fmtClock } from '../lib/dates'
 import { timerCounts, timerCountsNow } from '../lib/journey'
 import { elapsedSecs, isFresh, selectSubject, timer as timerAction, useApp } from '../lib/store'
 import { Card } from './Card'
+import { useChipRow } from './useChipRow'
 import { usePhone } from './usePhone'
 
 /** Where a timer started elsewhere runs, as the note says it ("Studying · in Notes"). Tidal's own timer adds nothing. */
@@ -19,6 +20,9 @@ export function TimerCard({ now, onAddSession, island }: { now: number; onAddSes
   const { study, selectedSubjectId } = app
   const phone = usePhone()
   const [busy, setBusy] = useState(false)
+  // On a wide screen the chips are one row that scrolls sideways (app.css); this keeps the hidden ones in sight.
+  const chipsRef = useRef<HTMLDivElement>(null)
+  useChipRow(chipsRef, selectedSubjectId ?? null, study?.subjects.filter((s) => !s.deletedAt).length ?? 0)
   if (!study) return null
   const t = study.timer
   const kept = study.subjects.filter((s) => !s.deletedAt)
@@ -58,7 +62,7 @@ export function TimerCard({ now, onAddSession, island }: { now: number; onAddSes
         </button>
       )}
       {kept.length > 0 ? (
-        <div className="chips">
+        <div className="chips" ref={chipsRef}>
           {kept.map((s) => {
             const on = s.id === selectedSubjectId
             return (

@@ -1576,11 +1576,26 @@ body:has(.scrim) {
   grid-row: 5;
 }
 
+/* With more subjects than fit, the row scrolls sideways (the wheel moves it: useChipRow) with no scrollbar, so the card never
+   changes height, and an edge with chips hidden past it fades. */
 .summary-half > .timer-card .chips {
+  position: relative;
   flex-wrap: nowrap;
   justify-content: flex-start;
   overflow-x: auto;
-  scrollbar-width: thin;
+  scrollbar-width: none;
+}
+
+.summary-half > .timer-card .chips[data-more-right] {
+  mask-image: linear-gradient(to right, #000 calc(100% - 56px), transparent);
+}
+
+.summary-half > .timer-card .chips[data-more-left] {
+  mask-image: linear-gradient(to left, #000 calc(100% - 56px), transparent);
+}
+
+.summary-half > .timer-card .chips[data-more-left][data-more-right] {
+  mask-image: linear-gradient(to right, transparent, #000 56px, #000 calc(100% - 56px), transparent);
 }
 
 .summary-half > .timer-card .chip {

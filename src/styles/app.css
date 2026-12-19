@@ -30,21 +30,9 @@ button {
   font-family: inherit;
 }
 
-/* The app's width: 1180px, wider on big screens so the pages fill more of them. */
+/* The app's width: 1180px. On a big screen the whole page is zoomed up to fill it (lib/pageZoom), which widens this too. */
 :root {
   --page-max: 1180px;
-}
-
-@media (min-width: 1600px) {
-  :root {
-    --page-max: 1440px;
-  }
-}
-
-@media (min-width: 2200px) {
-  :root {
-    --page-max: 1640px;
-  }
 }
 
 .topbar {
@@ -1111,7 +1099,7 @@ button {
   display: flex;
   flex-direction: column;
   min-width: 220px;
-  max-width: calc(100vw - 32px);
+  max-width: calc((100vw - 32px) / var(--zoom, 1));
   padding: 6px;
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.3);
 }
@@ -1299,7 +1287,7 @@ body:has(.scrim) {
   flex-direction: column;
   width: 100%;
   max-width: 560px;
-  max-height: calc(100dvh - 32px);
+  max-height: calc((100dvh - 32px) / var(--zoom, 1));
   overflow: hidden;
 }
 
@@ -3344,7 +3332,7 @@ a.btn {
   flex-direction: column;
   width: 100%;
   max-width: 520px;
-  max-height: calc(100dvh - 32px);
+  max-height: calc((100dvh - 32px) / var(--zoom, 1));
   overflow: auto;
   background: var(--card);
   border: 1px solid var(--card-border);

@@ -421,6 +421,99 @@ function Account({ user }: { user: User }) {
   )
 }
 
+/**
+ * The account's Anthropic key. It is only ever sent to Tidal, which checks it with Anthropic before keeping it, and nothing
+ * of it is shown again: a saved key reads "Saved", with Replace and Remove.
+ */
+function AiSection({ user }: { user: User }) {
+  const id = useId()
+  const [replacing, setReplacing] = useState(false)
+  const [key, setKey] = useState('')
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const entering = !user.aiKey || replacing
+
+  const save = async (e: FormEvent) => {
+    e.preventDefault()
+    if (busy || key.trim() === '') return
+    setBusy(true)
+    try {
+      await api('PUT', '/me/ai-key', { key })
+      setUser({ ...user, aiKey: true })
+      setKey('')
+      setReplacing(false)
+      setError('')
+      showToast('Your AI key is saved.')
+    } catch (err) {
+      const message = refusalOf(err)
+      if (message !== null) setError(message)
+    }
+    setBusy(false)
+  }
+
+  const remove = async () => {
+    if (busy) return
+    setBusy(true)
+    try {
+      await api('DELETE', '/me/ai-key')
+      setUser({ ...user, aiKey: false })
+      setError('')
+      showToast('Your AI key is removed.')
+    } catch (err) {
+      const message = refusalOf(err)
+      if (message !== null) setError(message)
+    }
+    setBusy(false)
+  }
+
+  return (
+    <Section title="AI" foot="Used for Notes summaries and GetFlashed cards. Billed to your Anthropic account.">
+      {entering ? (
+        <form className="settings-form" onSubmit={save} noValidate>
+          <div className="field">
+            <label htmlFor={`${id}-key`}>Anthropic key</label>
+            <input
+              id={`${id}-key`}
+              type="password"
+              name="anthropic-api-key"
+              autoComplete="new-password"
+              autoCapitalize="none"
+              spellCheck={false}
+              placeholder="sk-ant-..."
+              value={key}
+              onChange={(e) => setKey(e.target.value)}
+            />
+          </div>
+          <div className="settings-actions">
+            <button type="submit" className="btn btn-secondary" disabled={busy || key.trim() === ''}>
+              Save
+            </button>
+            {replacing && (
+              <button type="button" className="btn btn-secondary" onClick={() => { setReplacing(false); setKey(''); setError('') }}>
+                Cancel
+              </button>
+            )}
+          </div>
+          <FormError message={error} />
+        </form>
+      ) : (
+        <>
+          <Row title="AI key" detail="Saved" />
+          <div className="settings-actions">
+            <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => { setError(''); setReplacing(true) }}>
+              Replace
+            </button>
+            <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => void remove()}>
+              Remove
+            </button>
+          </div>
+          <FormError message={error} />
+        </>
+      )}
+    </Section>
+  )
+}
+
 /* ---------- Data and deleting the account ---------- */
 
 function ClearSessionsSheet({ onClose }: { onClose: () => void }) {
@@ -631,6 +724,7 @@ function SettingsPage({ study, user }: { study: StudyState; user: User }) {
         </Section>
         <Subjects study={study} onOpen={(id) => setSheet({ kind: 'subject', id })} />
         <Account user={user} />
+        <AiSection user={user} />
         <Section title="Data" foot="Your subjects and settings are kept. Your island progress starts again.">
           <button type="button" className="danger-row" onClick={() => setSheet({ kind: 'clear' })}>
             Clear all session data

@@ -25,7 +25,7 @@ const idle: Timer = { active: false, paused: false, subjectId: null, startedAt: 
 const running: Timer = { active: true, paused: false, subjectId: 's1', startedAt: NOW, elapsedMs: 0, source: null, detail: null, idle: false, checkedMs: 0, checkEveryMs: 10_800_000 }
 const me: User = {
   id: 'u1', username: 'sam.k', displayName: 'Sam Kerr', email: null, role: 'user', status: 'approved',
-  createdAt: 0, approvedAt: 0, lastSeenAt: null, hasPassword: true, hasGoogle: false,
+  createdAt: 0, approvedAt: 0, lastSeenAt: null, hasPassword: true, hasGoogle: false, aiKey: false,
 }
 
 /** A journey at `progress` seconds, placed the page's way; the islands before it finished on days of their own. */

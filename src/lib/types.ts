@@ -158,6 +158,8 @@ export interface User {
   lastSeenAt: number | null
   hasPassword: boolean
   hasGoogle: boolean
+  /** Whether an AI key is saved that Tidal can use. */
+  aiKey: boolean
 }
 
 /** GET /api/me (also what PATCH /api/me answers). Sign-in and sign-up answer { status, user }. */
@@ -187,7 +189,7 @@ export interface PreviewReply {
   generatedAt: number
 }
 
-export type AdminAccount = User & { totalSecs: number; apps: ConnectAppId[] }
+export type AdminAccount = Omit<User, 'aiKey'> & { totalSecs: number; apps: ConnectAppId[] }
 
 /** GET /api/admin/accounts. */
 export interface AdminAccountsReply {

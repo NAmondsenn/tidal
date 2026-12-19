@@ -19,7 +19,10 @@
  * carries its own island journey too. Notes (notebooks) and GetFlashed (top-level decks) keep their own lists in step with
  * each account's subjects through /internal/reconcile; GetFlashed does the same for exams through /internal/exams/flashcards.
  * Blank keeps no lists to match: it reads each account's subjects and exams from /internal/study/blank, and adds a subject
- * by name through /internal/subjects/blank (the others then get it at their next reconcile). All three run the account's
+ * by name through /internal/subjects/blank (the others then get it at their next reconcile). Blank never calls the other apps:
+ * Tidal passes it the account's notes from Notes (/internal/notes/list and /internal/notes/item, each with the subject its notebook
+ * goes with) and sends its cards to the subject's deck in GetFlashed (/internal/cards), calling each app on this server with
+ * that app's own key (relay.mjs). Notes is given Blank's address in its timer, for "Test me on this". All three run the account's
  * timer through /internal/timer (Blank starts it on a subject by Tidal's own id). Notes, GetFlashed and Blank send people to
  * /connect to sign in here: a signed cookie holds the request while the person signs in, and approving it sends the browser
  * back to the app with a one-time code (connect.mjs).
@@ -61,10 +64,14 @@ import { dayKey } from './stats.mjs'
 import { examplePreview } from './example.mjs'
 import { islandTable } from './journey.mjs'
 import { createStore } from './store.mjs'
+import { saveAiKey, readAiKey, removeAiKey } from './ai-key.mjs'
+import { checkKey, askAnthropic } from './anthropic.mjs'
 import {
   emptyState, normaliseState, addSubject, updateSubject, deleteSubject, reconcile, reconcileExams, createExam, updateExam, deleteExam,
   addManualSession, updateSession, deleteSession, clearSessions, timerAction, noteActivity, canIdlePause, pauseIfIdle, appTimerState, appTimerAction, blankStudy, blankSubject, updateSettings, publicState,
+  noteSubjects, cardsForDeck,
 } from './study.mjs'
+import { callApp, badAnswer } from './relay.mjs'
 
 // The apps that sign in through Tidal and hold grants, in the order they are listed everywhere: config.mjs's list, so there is one.
 const APPS = Object.keys(APP_NAMES)
@@ -222,8 +229,12 @@ const usernameLockout = createLockout({ windowMs: 24 * HOUR, softLimit: 10, capM
 // However it fails (an unknown username, an account with no password, a wrong password or a declined account), a sign-in
 // answers no sooner than this after it came in, so how long it takes says nothing about which it was.
 const FAILED_SIGN_IN_MS = 500
+// Each check of a typed AI key is a call to Anthropic, so an account may make only so many an hour.
+const aiKeyCheckLimit = createRateLimit({ windowMs: HOUR, max: 10 })
 // Five sign-ups an hour from one address. Only the sign-ups that are made count.
 const signupLimit = createRateLimit({ windowMs: HOUR, max: 5 })
+// Sixty AI calls an hour for each account, the three apps together. Only calls that go on to Anthropic count.
+const aiCallLimit = createRateLimit({ windowMs: HOUR, max: 60 })
 const SIGN_UPS_CLOSED = 'Sign-ups are closed for now.'
 const signInCookie = (req, token) => setCookie(req, COOKIE, token, COOKIE_SECS)
 
@@ -270,7 +281,7 @@ async function signup(req, res) {
   // The admin's phone is told, but the reply doesn't wait for it. notifySignup never throws, and were it ever to, the catch
   // keeps that from ending the server.
   notifySignup(config, { displayName: user.displayName, username: user.username, method: 'password', from: connecting ? connecting.app.name : null }).catch(() => {})
-  send(res, 200, { status: user.status, user: findUser(db, user.id) }, { 'Set-Cookie': [signInCookie(req, token), ...connectCookieAfterSignIn(req, connecting, token, now)] })
+  send(res, 200, { status: user.status, user: withAiKey(findUser(db, user.id)) }, { 'Set-Cookie': [signInCookie(req, token), ...connectCookieAfterSignIn(req, connecting, token, now)] })
 }
 
 /**
@@ -311,7 +322,7 @@ async function login(req, res) {
   const signedInAt = Date.now()
   const token = startSession(db, user.id, signedInAt, 'password')
   const cookies = [signInCookie(req, token), ...connectCookieAfterSignIn(req, connectRequest(req, signedInAt), token, signedInAt)]
-  send(res, 200, { status: user.status, user: findUser(db, user.id) }, { 'Set-Cookie': cookies })
+  send(res, 200, { status: user.status, user: withAiKey(findUser(db, user.id)) }, { 'Set-Cookie': cookies })
 }
 
 /* ---------- Signing in with Google ---------- */
@@ -640,10 +651,12 @@ async function api(req, res, route) {
   if (!user) return send(res, 401, { error: 'Sign in first.' })
   // Sent with the replies the app polls for, so the cookie lasts as long as the session it stands for.
   const keepSignedIn = { 'Set-Cookie': signInCookie(req, token) }
-  if (route === '/me' && method === 'GET') return send(res, 200, { user }, keepSignedIn)
+  if (route === '/me' && method === 'GET') return send(res, 200, { user: withAiKey(user) }, keepSignedIn)
   // The person's own account: open to a waiting account as well as an approved one, as /me is, but each of these refuses a
   // declined one (refuseDeclined).
   if (route === '/me' && method === 'PATCH') return changeOwnAccount(req, res, token, user)
+  if (route === '/me/ai-key' && method === 'PUT') return saveOwnAiKey(req, res, user)
+  if (route === '/me/ai-key' && method === 'DELETE') return removeOwnAiKey(res, user)
   if (route === '/me' && method === 'DELETE') return deleteOwnAccount(req, res, token, user)
   if (route === '/me/google' && method === 'DELETE') return unlinkGoogle(req, res, token, user)
   if (route === '/connect/approve' && method === 'POST') return approveConnect(req, res, user)
@@ -764,6 +777,36 @@ async function proveCurrentPassword(req, user, hash, currentPassword) {
   }
 }
 
+/** The account as the page gets it: with whether it has an AI key that can be used (one that decrypts under this server's key). */
+function withAiKey(user) {
+  return { ...user, aiKey: config.dataKey ? readAiKey(db, config.dataKey, user.id) !== null : false }
+}
+
+/**
+ * Saves the account's own Anthropic key, once Anthropic has accepted it. The key is never sent back, logged or put in an error.
+ */
+async function saveOwnAiKey(req, res, user) {
+  refuseDeclined(user)
+  if (!config.dataKey) fail(503, "AI isn't set up on this server.")
+  const body = (await readJson(req, 10_000)) ?? {}
+  const key = typeof body.key === 'string' ? body.key.trim() : ''
+  if (!key.startsWith('sk-ant-')) fail(400, "That doesn't look like an Anthropic key (they start with sk-ant-).")
+  if (!aiKeyCheckLimit.take(user.id, Date.now())) fail(429, 'Too many tries. Try again later.')
+  const verdict = await checkKey(config.ai.apiUrl, key)
+  if (verdict === 'refused') fail(400, 'Anthropic refused that key.')
+  if (verdict !== 'ok') fail(502, "Couldn't reach Anthropic to check the key. Try again.")
+  saveAiKey(db, config.dataKey, user.id, key)
+  res.writeHead(204, { 'Cache-Control': 'no-store', ...SECURITY_HEADERS })
+  res.end()
+}
+
+function removeOwnAiKey(res, user) {
+  refuseDeclined(user)
+  removeAiKey(db, user.id)
+  res.writeHead(204, { 'Cache-Control': 'no-store', ...SECURITY_HEADERS })
+  res.end()
+}
+
 /**
  * Changes the signed-in account's display name, email address and/or password, whichever the body has. A new password needs
  * the current one (see proveCurrentPassword). An account with no password yet, which signs in with Google alone, has none to
@@ -812,7 +855,7 @@ async function changeOwnAccount(req, res, token, user) {
     }
   })
   forgive?.()
-  send(res, 200, { user: findUser(db, user.id) }, fresh ? { 'Set-Cookie': signInCookie(req, fresh) } : {})
+  send(res, 200, { user: withAiKey(findUser(db, user.id)) }, fresh ? { 'Set-Cookie': signInCookie(req, fresh) } : {})
 }
 
 /**
@@ -874,7 +917,7 @@ async function unlinkGoogle(req, res, token, user) {
     fresh = replaceToken(db, token)
   })
   forgive()
-  send(res, 200, { user: findUser(db, user.id) }, fresh ? { 'Set-Cookie': signInCookie(req, fresh) } : {})
+  send(res, 200, { user: withAiKey(findUser(db, user.id)) }, fresh ? { 'Set-Cookie': signInCookie(req, fresh) } : {})
 }
 
 /* ---------- The admin's API ---------- */
@@ -1057,6 +1100,8 @@ async function internal(req, res, route) {
   // The list of deleted accounts is for the apps' own tidying, so it needs a key and no grant.
   if (route === '/deleted-accounts' && req.method === 'GET') return send(res, 200, { accounts: deletedAccounts(db, Date.now()) })
 
+  if (route === '/ai' && req.method === 'POST') return aiCall(req, res, caller.app, grant)
+
   // The app a per-account route is for: the timer's is named in the request, the others belong to one app. It is checked before
   // the grant, so one app's key can never be used to look at another app's grants.
   let wanted, body
@@ -1074,6 +1119,10 @@ async function internal(req, res, route) {
     wanted = 'blank'
   } else if (route === '/subjects/blank' && req.method === 'POST') {
     wanted = 'blank'
+  } else if ((route === '/notes/list' || route === '/notes/item') && req.method === 'GET') {
+    wanted = 'blank'
+  } else if (route === '/cards' && req.method === 'POST') {
+    wanted = 'blank'
   } else {
     return send(res, 404, { error: 'Not found.' })
   }
@@ -1090,6 +1139,108 @@ async function internal(req, res, route) {
   if (!checked.user) return send(res, checked.status, checked.body)
   if (bodyError) throw bodyError
   return accountRoutes(req, res, route, checked.user.id, body, APPS)
+}
+
+const AI_BODY_LIMIT = 12_000_000
+const AI_MAX_IMAGES = 20
+const AI_PROVIDER_COPY = {
+  key: 'Anthropic refused your AI key. Check it in Tidal.',
+  busy: 'Anthropic is busy. Try again in a minute.',
+  other: "Anthropic didn't answer properly.",
+}
+
+// The request body as text, or null when it goes over the limit, in which case the 413 has been sent already: before anything is
+// read when Content-Length says so, otherwise as soon as the limit is passed.
+function readAiBody(req, res) {
+  const tooLarge = () => {
+    send(res, 413, { error: 'too_large' })
+    // Closing the connection with upload still coming would reset it and could lose the 413 (Connection: close does that too: Node
+    // destroys the socket once the answer is out), so the rest is read and thrown away, nothing kept, and the connection is
+    // destroyed only if that has not finished in 5 seconds.
+    const giveUp = setTimeout(() => req.destroy(), 5000)
+    giveUp.unref()
+    req.once('end', () => clearTimeout(giveUp))
+    req.once('close', () => clearTimeout(giveUp))
+    req.resume()
+    return null
+  }
+  if (Number(req.headers['content-length']) > AI_BODY_LIMIT) return Promise.resolve(tooLarge())
+  return new Promise((resolve, reject) => {
+    const chunks = []
+    let size = 0, over = false
+    req.on('data', (chunk) => {
+      if (over) return
+      size += chunk.length
+      if (size > AI_BODY_LIMIT) { over = true; chunks.length = 0; resolve(tooLarge()); return }
+      chunks.push(chunk)
+    })
+    req.on('end', () => { if (!over) resolve(Buffer.concat(chunks).toString('utf8')) })
+    req.on('error', (err) => { if (!over) reject(err) })
+  })
+}
+
+// What is wrong with an /internal/ai request, in a few plain words, or null when it is fine.
+function aiProblem(b) {
+  if (!b || typeof b !== 'object' || Array.isArray(b)) return 'Send a JSON object.'
+  if (b.tier !== 'fast' && b.tier !== 'strong') return 'tier must be fast or strong.'
+  if (!Number.isInteger(b.maxTokens) || b.maxTokens < 1 || b.maxTokens > 16000) return 'maxTokens must be a whole number from 1 to 16000.'
+  if (!Array.isArray(b.content) || b.content.length === 0) return 'content must be a list with something in it.'
+  let images = 0
+  for (const part of b.content) {
+    if (!part || typeof part !== 'object') return 'Each part of content must be an object.'
+    if (part.type === 'text') {
+      if (typeof part.text !== 'string' || !part.text) return 'A text part needs text.'
+    } else if (part.type === 'image') {
+      if (part.mediaType !== 'image/jpeg' && part.mediaType !== 'image/png') return 'An image must be image/jpeg or image/png.'
+      if (typeof part.data !== 'string' || !part.data) return 'An image needs its data.'
+      if (++images > AI_MAX_IMAGES) return `At most ${AI_MAX_IMAGES} images.`
+    } else {
+      return 'A part must be text or an image.'
+    }
+  }
+  return null
+}
+
+/**
+ * POST /internal/ai: an app asks Anthropic something for an account, with that account's own key, which never leaves here.
+ * Checked in this order: the app's key and the account's grant, whether AI is set up, the size of the body, the request itself,
+ * the account's key, then the hour's limit, so that only a call that goes to Anthropic is counted.
+ */
+async function aiCall(req, res, app, grant) {
+  const first = checkGrant(db, { app, grant, now: Date.now() })
+  if (!first.user) return send(res, first.status, first.body)
+  if (!config.dataKey) return send(res, 503, { error: 'not_set_up', message: "AI isn't set up on this server." })
+  const text = await readAiBody(req, res)
+  if (text === null) return
+  let body
+  try { body = JSON.parse(text || 'null') } catch { return send(res, 400, { error: 'bad_request', message: 'Send valid JSON.' }) }
+  const problem = aiProblem(body)
+  if (problem) return send(res, 400, { error: 'bad_request', message: problem })
+  // The account may have been declined or deleted while the body arrived, so the grant is checked again before anything is spent.
+  const checked = checkGrant(db, { app, grant, now: Date.now() })
+  if (!checked.user) return send(res, checked.status, checked.body)
+  const key = readAiKey(db, config.dataKey, checked.user.id)
+  if (!key) return send(res, 409, { error: 'no_key' })
+  if (!aiCallLimit.take(checked.user.id, Date.now())) return send(res, 429, { error: 'busy' })
+
+  const strong = body.tier === 'strong'
+  // If the app hangs up before the answer is sent, stop waiting on Anthropic too.
+  const hangup = new AbortController()
+  res.on('close', () => { if (!res.writableFinished) hangup.abort() })
+  const answer = await askAnthropic({
+    apiUrl: config.ai.apiUrl, key, model: strong ? config.ai.strongModel : config.ai.fastModel, strong,
+    maxTokens: body.maxTokens, content: body.content, timeoutMs: config.ai.timeoutMs, signal: hangup.signal,
+  })
+  if (answer.error === 'aborted') return   // nobody is left to answer
+  if (answer.ok) {
+    if (answer.stopReason === 'refusal') return send(res, 422, { error: 'refused' })
+    if (answer.stopReason === 'max_tokens') return send(res, 422, { error: 'too_long' })
+    return send(res, 200, { text: answer.text })
+  }
+  if (answer.error === 'timeout') return send(res, 504, { error: 'timeout' })
+  const s = answer.status
+  const message = s === 401 || s === 403 ? AI_PROVIDER_COPY.key : s === 429 || s === 529 ? AI_PROVIDER_COPY.busy : AI_PROVIDER_COPY.other
+  return send(res, 502, { error: 'provider', message })
 }
 
 /**
@@ -1138,6 +1289,32 @@ async function accountRoutes(req, res, route, userId, given, timerApps) {
     })
     return send(res, 200, { subject: { id: subject.id, name: subject.name, color: subject.color } })
   }
+  // Blank's notes from Notes and its cards for GetFlashed, which Tidal passes on (relay.mjs): only Blank's own key and grant get
+  // here, as for its read. The account is the grant's; nothing Blank sent but the note's id and the cards goes on to the app.
+  if (route === '/notes/list' && req.method === 'GET') {
+    const answer = await callApp(config, 'notes', { path: '/notes', account: userId })
+    if (!Array.isArray(answer?.notes)) badAnswer('notes')
+    // The links are read once the answer is in, so they are as they are now.
+    const subjectOf = noteSubjects(store.get(userId))
+    const notes = answer.notes.filter(isRecord).map((note) => ({ ...note, subjectId: subjectOf.get(note.notebookId) ?? null }))
+    return send(res, 200, { notes })
+  }
+  if (route === '/notes/item' && req.method === 'GET') {
+    const id = new URL(req.url, 'http://tidal').searchParams.get('id')
+    // The same rule for an id as Blank's, and never . or .., which would climb out of the note's place in Notes' path.
+    if (!id || !NOTE_ID.test(id) || id === '.' || id === '..') fail(400, 'Name a note.')
+    const answer = await callApp(config, 'notes', { path: `/notes/${encodeURIComponent(id)}`, account: userId })
+    if (!isRecord(answer?.note)) badAnswer('notes')
+    const subjectId = noteSubjects(store.get(userId)).get(answer.note.notebookId) ?? null
+    return send(res, 200, { note: { ...answer.note, subjectId } })
+  }
+  if (route === '/cards' && req.method === 'POST') {
+    // Checked, and the deck found, before GetFlashed is called: a subject with no deck is 409 no_deck and nothing is sent.
+    const { deckId, cards } = cardsForDeck(store.get(userId), given)
+    const answer = await callApp(config, 'flashcards', { method: 'POST', path: '/cards', account: userId, body: { deckId, cards } })
+    if (!Number.isInteger(answer?.added)) badAnswer('flashcards')
+    return send(res, 200, { added: answer.added })
+  }
   const match = route.match(/^\/reconcile\/(notes|flashcards)$/)
   if (match && req.method === 'POST') {
     const body = given ?? (await readJson(req, 2_000_000)) ?? {}
@@ -1157,6 +1334,9 @@ async function accountRoutes(req, res, route, userId, given, timerApps) {
   }
   send(res, 404, { error: 'Not found.' })
 }
+
+const NOTE_ID = /^[\w.:-]{1,200}$/
+const isRecord = (value) => value !== null && typeof value === 'object' && !Array.isArray(value)
 
 /* ---------- The app itself ---------- */
 

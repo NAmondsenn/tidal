@@ -44,7 +44,7 @@ const preview: Omit<Preview, 'journey'> = {
   weeksActive: 7,
 }
 const approvedUser: User = {
-  id: 'u1', username: 'nat', displayName: 'Nat', email: null, role: 'user', status: 'approved', createdAt: 0, approvedAt: null, lastSeenAt: null, hasPassword: true, hasGoogle: false,
+  id: 'u1', username: 'nat', displayName: 'Nat', email: null, role: 'user', status: 'approved', createdAt: 0, approvedAt: null, lastSeenAt: null, hasPassword: true, hasGoogle: false, aiKey: false,
 }
 
 /* ---------- Helpers ---------- */

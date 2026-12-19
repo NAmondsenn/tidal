@@ -49,7 +49,7 @@ const kept = (dir) => read(dir, (db) => ({
 
 test('takes a version-2 database back to version 1, dropping only the three new tables', async () => {
   t = await startServer()
-  assert.equal(version(t.dir), 2)
+  assert.equal(version(t.dir), 3)
   await t.halt()
   const run = await accountsDown(t.dir)
   assert.equal(run.code, 0, run.output)
@@ -78,7 +78,7 @@ test('keeps every account, sign-in, subject and exam made since the switch', asy
   assert.ok(admin.subjects.some((s) => s.name === 'Maths') && admin.exams.some((e) => e.name === 'Physics'))
 })
 
-test('the new Tidal starts again on the downgraded file, brings it back to version 2, and the old sign-ins still work', async () => {
+test('the new Tidal starts again on the downgraded file, brings it back to version 3, and the old sign-ins still work', async () => {
   t = await startServer()
   const sam = await t.approved('sam')
   await t.halt()
@@ -87,7 +87,7 @@ test('the new Tidal starts again on the downgraded file, brings it back to versi
   assert.equal(version(t.dir), 1)
 
   await t.restart()
-  assert.equal(version(t.dir), 2)
+  assert.equal(version(t.dir), 3)
   assert.equal((await t.api('GET', '/me')).status, 200)
   assert.equal((await t.apiAs(sam.cookie, 'GET', '/me')).status, 200)
 })
@@ -119,13 +119,13 @@ test('a newer database or a missing one is refused, and nothing is made or chang
   assert.ok(!fs.existsSync(path.join(dir, 'not-here')), 'a folder that was not there is not made')
 
   const db = new DatabaseSync(file)
-  db.exec('CREATE TABLE grants (x); PRAGMA user_version = 3')
+  db.exec('CREATE TABLE grants (x); PRAGMA user_version = 4')
   db.close()
   const hash = sha256(file)
   const newer = await accountsDown(dir)
   assert.equal(newer.code, 1, newer.output)
-  assert.match(newer.output, /version 3.*Nothing was changed\./)
-  assert.equal(version(dir), 3)
+  assert.match(newer.output, /version 4.*Nothing was changed\./)
+  assert.equal(version(dir), 4)
   assert.equal(sha256(file), hash)
   assert.deepEqual(fs.readdirSync(dir), ['tidal.db'])
 })

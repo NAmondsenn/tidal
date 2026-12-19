@@ -46,7 +46,7 @@ let me: User
 let refusals: Record<string, { status: number; error: string }>
 const fetchMock = vi.fn()
 const reply = (status: number, body: unknown) => ({ ok: status < 400, status, json: async () => body })
-const toUser = ({ totalSecs, apps, ...user }: AdminAccount): User => (void totalSecs, void apps, user)
+const toUser = ({ totalSecs, apps, ...user }: AdminAccount): User => (void totalSecs, void apps, { ...user, aiKey: false })
 fetchMock.mockImplementation(async (url: string, init: RequestInit = {}) => {
   const method = init.method ?? 'GET'
   const path = url.replace(/^\/api/, '')

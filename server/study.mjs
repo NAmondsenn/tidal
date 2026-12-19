@@ -729,9 +729,10 @@ function subjectForItem(s, app, itemId) {
 /**
  * The timer as another app sees it: Notes' and GetFlashed's subjects carry that app's own ids (notebook or deck). Blank has
  * none, so its subjects are only { id, name, color }, and it is told nothing of the others' links.
- * `publicUrl` and `flashcardsUrl` are the addresses of Tidal and of GetFlashed, empty when not set.
+ * `publicUrl` and `flashcardsUrl` are the addresses of Tidal and of GetFlashed, empty when not set; `apps` is config.apps, for
+ * Blank's address (Notes' blankUrl).
  */
-export function appTimerState(s, app, { publicUrl, flashcardsUrl }, now) {
+export function appTimerState(s, app, { publicUrl, flashcardsUrl, apps }, now) {
   const t = s.timer
   const hasItems = LINK_APPS.includes(app)
   const itemOf = (subjectId) => s.links[app]?.[subjectId] ?? null
@@ -763,6 +764,8 @@ export function appTimerState(s, app, { publicUrl, flashcardsUrl }, now) {
     sessions: s.sessions.slice(-40).map(({ originalDuration, countedMax, ...session }) => ({ ...session, ...named(session.subjectId) })),
     url: publicUrl || null,
     ...(app === 'notes' && { flashcardsUrl: flashcardsUrl || null }),
+    // Notes offers "Test me on this" only when Blank is set up here (its address and its key), so the field is there only then.
+    ...(app === 'notes' && apps?.blank?.url && apps.blank.key && { blankUrl: apps.blank.url }),
   }
 }
 
@@ -808,6 +811,55 @@ export function blankStudy(s) {
       id, kind, name, subjectId: liveSubject(s, subjectId)?.id ?? null, at, location, notes, durationMin,
     })),
   }
+}
+
+/* ---------- Blank's notes and cards, passed through Tidal ---------- */
+
+// Blank's own limits on a card and on how many it sends at once.
+const CARDS_AT_ONCE = 50
+const FRONT_MAX = 1000
+const BACK_MAX = 4000
+
+/**
+ * Which subject each Notes notebook goes with: links.notes the other way round, notebook id to subject id. A link to a subject
+ * that has been deleted is left out (until the next reconcile drops it), so its notebook is on no subject.
+ * @returns {Map<string, string>}
+ */
+export function noteSubjects(s) {
+  const subjectOf = new Map()
+  for (const [subjectId, notebookId] of Object.entries(s.links.notes ?? {})) {
+    if (typeof notebookId === 'string' && liveSubject(s, subjectId)) subjectOf.set(notebookId, subjectId)
+  }
+  return subjectOf
+}
+
+// A card's side: text, trimmed, not empty and not over `max` characters, as Blank checks it.
+function cardSide(value, max) {
+  if (typeof value !== 'string') fail(400, 'A card could not be read.')
+  const text = value.trim()
+  if (!text || text.length > max) fail(400, 'A card is empty or too long.')
+  return text
+}
+
+/**
+ * What Tidal sends GetFlashed for Blank's POST /internal/cards { subjectId, cards: [{ front, back }] }: the deck linked to the
+ * subject and the cards, each side trimmed. 1 to 50 cards, a front up to 1000 characters and a back up to 4000. The subject must
+ * be one of the account's that is not deleted; one with no deck yet is 409 no_deck. Nothing changes.
+ * @returns {{ deckId: string, cards: { front: string, back: string }[] }}
+ */
+export function cardsForDeck(s, body) {
+  const given = body?.cards
+  if (!Array.isArray(given) || !given.length) fail(400, 'There are no cards to send.')
+  if (given.length > CARDS_AT_ONCE) fail(400, `Up to ${CARDS_AT_ONCE} cards can be sent at once.`)
+  const cards = given.map((card) => {
+    if (!card || typeof card !== 'object' || Array.isArray(card)) fail(400, 'A card could not be read.')
+    return { front: cardSide(card.front, FRONT_MAX), back: cardSide(card.back, BACK_MAX) }
+  })
+  const subject = liveSubject(s, body.subjectId)
+  if (!subject) fail(404, 'Subject not found.')
+  const deckId = s.links.flashcards?.[subject.id]
+  if (typeof deckId !== 'string' || !deckId) fail(409, 'This subject has no GetFlashed deck yet.', { code: 'no_deck' })
+  return { deckId, cards }
 }
 
 /* ---------- Settings ---------- */

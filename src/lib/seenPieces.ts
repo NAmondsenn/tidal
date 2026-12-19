@@ -11,6 +11,8 @@ export interface SeenPieces {
   upgrades: number
   /** When (ms) it was written; missing in records from before it was kept. The session moment counts the sessions since. */
   at?: number
+  /** The journey's counted study (seconds) it showed, so the session moment can say how much of the time since counted. */
+  counted?: number
 }
 
 function readAll(): Record<string, unknown> {
@@ -26,13 +28,16 @@ function readAll(): Record<string, unknown> {
 export function readSeen(userId: string): SeenPieces | null {
   const seen = readAll()[userId] as Partial<SeenPieces> | undefined
   if (!seen || typeof seen !== 'object' || !Number.isInteger(seen.island) || !Number.isInteger(seen.upgrades)) return null
-  return typeof seen.at === 'number' ? { island: seen.island!, upgrades: seen.upgrades!, at: seen.at } : { island: seen.island!, upgrades: seen.upgrades! }
+  const kept: SeenPieces = { island: seen.island!, upgrades: seen.upgrades! }
+  if (typeof seen.at === 'number') kept.at = seen.at
+  if (typeof seen.counted === 'number' && Number.isFinite(seen.counted)) kept.counted = seen.counted
+  return kept
 }
 
 export function writeSeen(userId: string, seen: SeenPieces): void {
   try {
     const all = readAll()
-    all[userId] = { island: seen.island, upgrades: seen.upgrades, at: Date.now() }
+    all[userId] = { island: seen.island, upgrades: seen.upgrades, at: Date.now(), ...(seen.counted === undefined ? {} : { counted: seen.counted }) }
     localStorage.setItem(KEY, JSON.stringify(all))
   } catch {
     // Blocked or full: the next visit shows no drop-in.

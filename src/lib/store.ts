@@ -295,18 +295,24 @@ function momentFor(before: StudyState | null, reply: StudyState, user: User | nu
     const known = new Set(before.sessions.map((x) => x.id))
     const saved = reply.sessions.filter((x) => !known.has(x.id) && x.startTime !== quietStop)
     const gain = saved.length ? sessionGain(before.journey, reply.journey) : null
-    return gain ? momentOf(user.id, island, gain.from, upgrades, saved) : null
+    return gain ? momentOf(user.id, island, gain.from, upgrades, saved, reply.journey.countedSecs - before.journey.countedSecs) : null
   }
   const seen = readSeen(user.id)
   const gain = seen ? sessionGain(seen, reply.journey) : null
   if (!seen || !gain) return null
-  return momentOf(user.id, island, gain.from, upgrades, seen.at === undefined ? [] : reply.sessions.filter((x) => x.endTime > seen.at!))
+  const sessions = seen.at === undefined ? [] : reply.sessions.filter((x) => x.endTime > seen.at!)
+  return momentOf(user.id, island, gain.from, upgrades, sessions, seen.counted === undefined ? undefined : reply.journey.countedSecs - seen.counted)
 }
 
-/** A session moment over `sessions`: their time added up, and their subject when they share one. */
-function momentOf(userId: string, island: number, from: number, to: number, sessions: Session[]): SessionMoment {
+/**
+ * A session moment over `sessions`: their time added up, and their subject when they share one. `counted` is how much the
+ * journey's counted study grew meanwhile, when known: kept only when it is less than their time (never below nothing).
+ */
+function momentOf(userId: string, island: number, from: number, to: number, sessions: Session[], counted?: number): SessionMoment {
   const subjects = new Set(sessions.map((x) => x.subjectId))
-  return { userId, island, from, to, secs: sessions.reduce((sum, x) => sum + x.duration, 0), subjectId: subjects.size === 1 ? [...subjects][0] : null }
+  const secs = sessions.reduce((sum, x) => sum + x.duration, 0)
+  const moment: SessionMoment = { userId, island, from, to, secs, subjectId: subjects.size === 1 ? [...subjects][0] : null }
+  return counted !== undefined && counted < secs ? { ...moment, counted: Math.max(0, counted) } : moment
 }
 
 /** The session moment has played (or been closed): nothing waits any more. */

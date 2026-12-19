@@ -7,8 +7,8 @@ import { IslandPicture } from './IslandPicture'
 import { Moment } from './Moment'
 
 /** The gap between one piece's drop and the next (the stylesheet's .moment-session .piece-dN delays) and one drop's length. */
-const GAP_S = 0.35
-const DROP_S = 0.8
+export const GAP_S = 0.35
+export const DROP_S = 0.8
 
 /** When the last piece lands, in seconds: the latest delay class in the picture plus one drop. */
 export function landsBy(markup: string): number {
@@ -34,39 +34,47 @@ export function SessionMoment({ moment, journey, subjectName, still, onClose }: 
 }) {
   const markup = useMemo(() => islandCard(journey, journey.features, moment.from), []) // eslint-disable-line react-hooks/exhaustive-deps
   const lands = useMemo(() => landsBy(markup), [markup])
+  // Past the Grand Isle's fill the session draws nothing new: the count is then there at once, with nothing to keep step with.
+  const drops = useMemo(() => /piece-d\d+/.test(markup), [markup])
+  const counting = !still && drops
   const gained = moment.to - moment.from
-  const [shown, setShown] = useState(still ? gained : 0)
+  const [shown, setShown] = useState(counting ? 0 : gained)
   useEffect(() => {
-    if (still) return
+    if (!counting) return
     const step = (lands * 1000) / gained
     const ticks = Array.from({ length: gained }, (_, k) => setTimeout(() => setShown(k + 1), step * (k + 1)))
     return () => ticks.forEach(clearTimeout)
-  }, [still, lands, gained])
+  }, [counting, lands, gained])
 
   const island = ISLANDS[moment.island]
   const total = journey.upgradesTotal
   const count = (n: number) => `+${n} ${n === 1 ? 'upgrade' : 'upgrades'}`
   const next = journey.nextInSecs === null ? '' : `, next in ${fmtNextIn(journey.nextInSecs)}`
   const pct = (n: number) => (total ? Math.min(100, (n / total) * 100) : 0).toFixed(2)
+  const studied = subjectName === null ? `${fmtShort(moment.secs)} studied since you last looked` : `${fmtShort(moment.secs)} on ${subjectName}`
+  // The upgrades come from the time that counted: said too when that was less (a timer past its check, an edited session).
+  const counted = moment.counted ?? moment.secs
+  const part = fmtShort(counted) === fmtShort(moment.secs) ? '' : ` (${fmtShort(counted)} counted)`
   return (
     <Moment className="moment-session" still={still} onClose={onClose}>
       {(titleId) => (
         <>
-          <IslandPicture className="moment-picture" markup={markup} label={`${island.name}, with the pieces this session added`} />
+          <IslandPicture className="moment-picture" markup={markup} label={drops ? `${island.name}, with the pieces this session added` : island.name} />
           <div className="moment-text">
             <h2 id={titleId} aria-label={count(gained)}>
               {count(shown)}
             </h2>
             {moment.secs > 0 && (
               <p className="moment-line">
-                {subjectName === null ? `${fmtShort(moment.secs)} studied since you last looked` : `${fmtShort(moment.secs)} on ${subjectName}`}
+                {studied}
+                {part}
               </p>
             )}
             {total !== null && (
               <svg className="session-bar" viewBox="0 0 100 6" preserveAspectRatio="none" aria-hidden="true">
                 <rect className="session-bar-track" width="100" height="6" rx="3" />
                 <rect className="session-bar-fill" width={pct(moment.to)} height="6" rx="3">
-                  {!still && <animate attributeName="width" from={pct(moment.from)} to={pct(moment.to)} dur={`${lands}s`} fill="freeze" />}
+                  {counting && <animate attributeName="width" from={pct(moment.from)} to={pct(moment.to)} dur={`${lands}s`} fill="freeze" />}
                 </rect>
               </svg>
             )}

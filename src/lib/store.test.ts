@@ -651,8 +651,18 @@ describe('the session moment', () => {
   beforeEach(() => localStorage.clear())
   const at = (upgrades: number, island = NEW_JOURNEY.island) => ({ ...NEW_JOURNEY, island, upgrades })
   const START = NOON - 4_800_000
+  // The saved state, its journey's counted study grown by the sessions' time, as the server counts a timer that stayed in its check.
   const saved = (journey: StudyState['journey'], sessions: StudyState['sessions'] = [{ id: 's1', subjectId: 'maths', startTime: START, endTime: NOON, duration: 4800 }]) =>
-    ({ ...study(2), journey, sessions })
+    ({ ...study(2), journey: { ...journey, countedSecs: journey.countedSecs + sessions.reduce((t, x) => t + x.duration, 0) }, sessions })
+
+  test('End after a session of which only part counted: the moment keeps how much did', async () => {
+    const stop = await ready({ ...study(1, running({ startedAt: START })), journey: at(3) })
+    const reply = saved(at(5))
+    routes['POST /timer'] = ok({ ...reply, journey: { ...reply.journey, countedSecs: NEW_JOURNEY.countedSecs + 3000 } })
+    await act(async () => { await timer('stop') })
+    expect(view.app().sessionMoment).toEqual({ userId: 'u1', island: NEW_JOURNEY.island, from: 3, to: 5, secs: 4800, counted: 3000, subjectId: 'maths' })
+    stop()
+  })
 
   test('End after a session that earned pieces sets the moment: island, from, to, time and subject', async () => {
     const stop = await ready({ ...study(1, running({ startedAt: START })), journey: at(3) })
@@ -729,6 +739,16 @@ describe('the session moment', () => {
     ]
     const stop = await ready({ ...study(1), journey: at(5), sessions })
     expect(view.app().sessionMoment).toEqual({ userId: 'u1', island: NEW_JOURNEY.island, from: 2, to: 5, secs: 4800, subjectId: 'maths' })
+    stop()
+  })
+
+  test('opening the page with a record of the counted study shown: the moment keeps how much of the time since counted, when less', async () => {
+    writeSeen('u1', { island: NEW_JOURNEY.island, upgrades: 2, counted: 1000 })
+    const seenAt = Date.now()
+    vi.setSystemTime(NOON + 3 * 3_600_000)
+    const sessions = [{ id: 'n1', subjectId: 'maths', startTime: seenAt + 600_000, endTime: seenAt + 5_400_000, duration: 4800, source: 'notes' }]
+    const stop = await ready({ ...study(1), journey: { ...at(5), countedSecs: 1000 + 3000 }, sessions })
+    expect(view.app().sessionMoment).toEqual({ userId: 'u1', island: NEW_JOURNEY.island, from: 2, to: 5, secs: 4800, counted: 3000, subjectId: 'maths' })
     stop()
   })
 

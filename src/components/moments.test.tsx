@@ -8,6 +8,7 @@ import { resetStoreForTests } from '../lib/store'
 import type { Journey, StudyState, Timer, User } from '../lib/types'
 import * as scenes from '../islands/scenes'
 import appCss from '../styles/app.css?raw'
+import { DROP_S, GAP_S } from './SessionMoment'
 
 // The frame builders, wrapped so a test can count how often they draw.
 vi.mock('../islands/scenes', async (importOriginal) => {
@@ -583,6 +584,62 @@ test('after the session moment the island card does not drop the same pieces aga
   await settle()
   expect(cardPieces()).toBe(0)
   expect(q('.pieces-tag > span')).toBeNull()
+})
+
+test('a poll that moves the island while the session moment is up: the card then drops in only what the moment did not show', async () => {
+  // The card is behind the saved session (as above), and another app's session lands while the moment is up: one upgrade more.
+  await open(studying(FROST.countedSecs))
+  await run(4000)
+  onStop = (s) => ({
+    ...s, rev: s.rev + 1, timer: idle, journey: journeyAt(FROST.countedSecs + MINS_80 + 3600),
+    sessions: [{ id: 'x1', subjectId: 's1', startTime: NOW - MINS_80 * 1000, endTime: NOW, duration: MINS_80 + 3600 }],
+  })
+  await click(button('End')!)
+  await settle()
+  expect(sessionDialog()).not.toBeNull()
+  serverNow({ journey: journeyAt(FROST.countedSecs + MINS_80 + 3600 + 30 * 60) })
+  await run(6000)
+  await click(button('Continue')!)
+  await settle()
+  expect(q('.pieces-tag > span')?.textContent).toBe('+1 piece')
+})
+
+test('when not all of the session counted, the time line says how much did', async () => {
+  await open(studying(FROST.countedSecs))
+  await run(4000)
+  // The server counts 50 of its 80 minutes (the timer ran past its check).
+  onStop = (s) => ({
+    ...s, rev: s.rev + 1, timer: idle, journey: journeyAt(FROST.countedSecs + 50 * 60),
+    sessions: [{ id: 'x1', subjectId: 's1', startTime: NOW - MINS_80 * 1000, endTime: NOW, duration: MINS_80, countedMax: 50 * 60 }],
+  })
+  await click(button('End')!)
+  await settle()
+  expect(sessionDialog()!.textContent).toContain('1h 20m on CSC2031 (50m counted)')
+})
+
+test('on the Grand Isle past its fill nothing new is drawn: the count is there at once, over the island as it stands', async () => {
+  // 40 upgrades and ten minutes into the Grand Isle (unlocked at 19,800 minutes, an upgrade every 120), then four hours more.
+  const far = (19_800 + 40 * 120 + 10) * 60
+  const FOUR_H = 4 * 3600
+  await open({ journey: journeyAt(far), timer: { ...running, startedAt: NOW - FOUR_H * 1000, elapsedMs: FOUR_H * 1000 } })
+  await run(4000)
+  onStop = (s) => ({
+    ...s, rev: s.rev + 1, timer: idle, journey: journeyAt(far + FOUR_H),
+    sessions: [{ id: 'x1', subjectId: 's1', startTime: NOW - FOUR_H * 1000, endTime: NOW, duration: FOUR_H }],
+  })
+  await click(button('End')!)
+  await settle()
+  expect(sessionDialog()).not.toBeNull()
+  expect(q('.moment h2')?.textContent).toBe('+2 upgrades')
+  expect(q('.moment .piece-new')).toBeNull()
+  expect(q('.moment-picture')?.getAttribute('aria-label')).toBe('The Grand Isle')
+})
+
+test('the count keeps step with the drops: each .moment-session .piece-dN waits N gaps, and a drop lasts DROP_S', () => {
+  const delays = [...appCss.matchAll(/\.moment-session \.piece-d(\d+) \{\s*animation-delay: ([\d.]+)s;/g)]
+  expect(delays.length).toBeGreaterThan(5)
+  for (const [, n, secs] of delays) expect(Number(secs)).toBeCloseTo(Number(n) * GAP_S, 5)
+  expect(Number(/\.moment-session \.piece-new \{[^}]*animation-duration: ([\d.]+)s/.exec(appCss)?.[1])).toBe(DROP_S)
 })
 
 test('a session added by hand that earned pieces: the sheet closes and the session moment opens, with focus in it', async () => {

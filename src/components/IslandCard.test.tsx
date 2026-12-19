@@ -186,6 +186,12 @@ test('the Grand Isle past its 40 steps: nothing new to show, so no drop-in, the 
   expect(tag()).toBe('+2 pieces')
 })
 
+test('the card remembers the counted study it shows with the upgrades, for the session moment on the next opening', async () => {
+  const j = at((1800 + 366) * 60)
+  await show(j, 'u1')
+  expect(readSeen('u1')?.counted).toBe(j.countedSecs)
+})
+
 test('a journey moment on screen (the celebration of the island just finished): the drop-in waits until it closes, then plays', async () => {
   writeSeen('u1', { island: 2, upgrades: 40 })
   // The session finishes Pharaoh's Sands and adds five pieces to Frost Isle; the celebration opens just after the card shows it.

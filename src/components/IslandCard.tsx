@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { stepsTotal } from '../islands/build'
 import { DESIGNS } from '../islands/designs'
 import { cardKey, islandCard } from '../islands/scenes'
@@ -47,11 +47,16 @@ function workOut(userId: string, island: number, upgrades: number, before: Drop 
   return from < shown ? { ...plain, fresh: from, gained: shown - from } : plain
 }
 
-/** A drop-in whose pieces the browser already records as seen on this island (the session moment showed them): it does not play. */
-const shownElsewhere = (d: Drop) => {
-  if (d.fresh === undefined || !d.userId) return false
+/**
+ * A drop-in less the pieces the browser already records as seen on this island (the session moment showed them): it starts
+ * after them, and does not play at all when they were all of it. Unchanged when none of it was seen elsewhere.
+ */
+function lessSeen(d: Drop): Drop {
+  if (d.fresh === undefined || !d.userId) return d
   const seen = readSeen(d.userId)
-  return !!seen && seen.island === d.island && seen.upgrades >= d.upgrades
+  if (!seen || seen.island !== d.island || seen.upgrades <= d.fresh) return d
+  const shown = d.fresh + d.gained
+  return seen.upgrades >= shown ? { ...d, fresh: undefined, gained: 0 } : { ...d, fresh: seen.upgrades, gained: shown - seen.upgrades }
 }
 
 const sameDrop = (d: Drop, userId: string, island: number, upgrades: number) =>
@@ -99,6 +104,9 @@ export function IslandCard({ journey, figures, onMap, onReplay, preview = false,
   const waiting = momentOpen || !visible
   // Worked out once per change of account, island or upgrades (in the render, so the first picture of a change already drops in).
   const [drop, setDrop] = useState<Drop>(() => workOut(userId, journey.island, journey.upgrades, null))
+  // The counted study the card shows, remembered with its upgrades (the session moment on opening says how much of the time since counted).
+  const counted = useRef(journey.countedSecs)
+  counted.current = journey.countedSecs
   let now = drop
   if (!sameDrop(drop, userId, journey.island, journey.upgrades)) {
     // A drop-in still waiting has not been seen: what was shown before it is where the next one starts from.
@@ -109,14 +117,15 @@ export function IslandCard({ journey, figures, onMap, onReplay, preview = false,
   // While it waits there is no timer, so it is not remembered; one stopped part way by a moment or hiding starts again.
   useEffect(() => {
     if (!now.userId) return
-    const seen = { island: now.island, upgrades: now.upgrades }
+    const seen = { island: now.island, upgrades: now.upgrades, counted: counted.current }
     if (now.fresh === undefined) {
       writeSeen(now.userId, seen)
       return
     }
     if (waiting) return
-    if (shownElsewhere(now)) {
-      setDrop((d) => (d === now ? { ...d, fresh: undefined, gained: 0 } : d))
+    const left = lessSeen(now)
+    if (left !== now) {
+      setDrop((d) => (d === now ? left : d))
       return
     }
     const played = setTimeout(() => setDrop((d) => (d === now ? { ...d, fresh: undefined, gained: 0 } : d)), DROP_MS)
@@ -124,8 +133,9 @@ export function IslandCard({ journey, figures, onMap, onReplay, preview = false,
   }, [now, waiting])
   // What the picture and the tag show: the drop-in only while someone can see it, and not again for pieces another overlay has
   // already shown (the session moment after End marks them seen as it closes).
-  const fresh = waiting || shownElsewhere(now) ? undefined : now.fresh
-  const gained = fresh === undefined ? 0 : now.gained
+  const showing = waiting ? null : lessSeen(now)
+  const fresh = showing?.fresh
+  const gained = fresh === undefined ? 0 : (showing?.gained ?? 0)
   // The tag's pill comes one tick after the card mounts, so the live region is already on the page when it appears and a
   // screen reader says it (one opened with its words already in it is not read out).
   const [mounted, setMounted] = useState(false)

@@ -214,6 +214,8 @@ export interface SessionMoment {
   to: number
   /** Seconds studied in the sessions it covers; 0 when they are not known (then no time line). */
   secs: number
+  /** Seconds of it that counted towards the islands (the journey's counted study grew by this); missing when all of it did. */
+  counted?: number
   /** Their subject, or null when they were on more than one. */
   subjectId: string | null
 }

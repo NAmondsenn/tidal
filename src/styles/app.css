@@ -1458,6 +1458,36 @@ body:has(.scrim) {
   grid-column: span 2;
 }
 
+.summary-side {
+  display: contents;
+}
+
+/* A wide screen (lib/pageZoom sets data-wide): four columns, with the exams and subjects stacked at the right, so the whole
+   Summary fits on one screen. */
+:root[data-wide] {
+  --page-max: 1560px;
+}
+
+:root[data-wide] .summary-grid:not(.stats-grid) {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+:root[data-wide] .summary-side {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  grid-column: 4;
+  grid-row: 2 / span 2;
+}
+
+:root[data-wide] .summary-side > .card {
+  grid-column: auto;
+}
+
+:root[data-wide] .summary-side > .subjects-card {
+  flex: 1;
+}
+
 .card-title-row {
   display: flex;
   justify-content: space-between;

@@ -53,8 +53,11 @@ export function Summary() {
         />
         <WeekStrip days={thisWeek.days} goalSecs={goal} todayIndex={(new Date(now).getDay() + 6) % 7} onReview={() => setSheet('week')} />
         <TotalsCard totalSecs={totalSecs(study, now)} streakDays={streak(study, now)} islandsFinished={journey.island} weeksActive={weeksActive(study, now)} />
-        <ExamsCard exams={study.exams} subjects={study.subjects} onOpen={(e) => setSheet({ exam: e.id })} />
-        <SubjectsCard study={study} now={now} />
+        {/* One column at the right on a wide screen (lib/pageZoom); otherwise its cards sit in the grid as if it were not there. */}
+        <div className="summary-side">
+          <ExamsCard exams={study.exams} subjects={study.subjects} onOpen={(e) => setSheet({ exam: e.id })} />
+          <SubjectsCard study={study} now={now} />
+        </div>
       </div>
       {sheet === 'week' && <WeekSheet weekStart={monday} onClose={close} />}
       {sheet === 'session' && <SessionSheet onClose={close} />}

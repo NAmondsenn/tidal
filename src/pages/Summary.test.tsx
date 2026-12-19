@@ -147,11 +147,13 @@ test('the Summary is the date and title, then the island, timer, today, this wee
   await open()
   const grid = q('.summary-grid')!
   expect(grid).not.toBeNull()
-  const order = [...grid.children].map((c) =>
+  // The exams and subjects sit in .summary-side, which is no box of its own (display: contents) unless the screen is wide.
+  const order = qa('.summary-grid > :not(.summary-side), .summary-side > *').map((c) =>
     ['page-head', 'island-card', 'timer-card', 'today-card', 'week-card', 'totals-card', 'exams-card', 'subjects-card'].find((name) => c.classList.contains(name)))
   expect(order).toEqual(['page-head', 'island-card', 'timer-card', 'today-card', 'week-card', 'totals-card', 'exams-card', 'subjects-card'])
+  expect(qa('.summary-side > *').map((c) => c.className.split(' ')[1])).toEqual(['exams-card', 'subjects-card'])
   // Two columns wide: the island and the exams; the rest one each.
-  expect(qa('.summary-grid > .span-2').map((c) => c.classList.contains('island-card') || c.classList.contains('exams-card'))).toEqual([true, true])
+  expect(qa('.span-2').map((c) => c.classList.contains('island-card') || c.classList.contains('exams-card'))).toEqual([true, true])
   expect(q('.page-head .eyebrow')?.textContent).toBe('Wednesday 9 December')
   expect(q('.page-head h1')?.textContent).toBe('Summary')
 })

@@ -25,6 +25,7 @@ Tidal is a self-hosted study tracker that runs in any browser. It times study by
 - [API overview](#api-overview)
 - [Security and privacy](#security-and-privacy)
 - [Versioning](#versioning)
+- [Licence](#licence)
 
 ## Features
 
@@ -727,3 +728,7 @@ For Notes, GetFlashed and Blank, with the app's key and, unless noted, a grant.
 ## Versioning
 
 Tidal follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html). The current version is **1.0.0**, as `package.json` says. Every release is recorded in [CHANGELOG.md](CHANGELOG.md), and each release's notes are in [`docs/release-notes/`](docs/release-notes/).
+
+## Licence
+
+Tidal is released under the [MIT Licence](LICENSE): use it, change it and share it, as long as the copyright notice stays with it. The packages it is built with keep their own licences.

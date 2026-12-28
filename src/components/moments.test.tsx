@@ -9,11 +9,12 @@ import type { Journey, StudyState, Timer, User } from '../lib/types'
 import * as scenes from '../islands/scenes'
 import appCss from '../styles/app.css?raw'
 import { DROP_S, GAP_S } from './SessionMoment'
+import { HOLD_MS, SHAKE_MS } from './Finale'
 
 // The frame builders, wrapped so a test can count how often they draw.
 vi.mock('../islands/scenes', async (importOriginal) => {
   const real = await importOriginal<typeof import('../islands/scenes')>()
-  return { ...real, islandFrame: vi.fn(real.islandFrame), celebrationScene: vi.fn(real.celebrationScene) }
+  return { ...real, islandFrame: vi.fn(real.islandFrame) }
 });
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
@@ -112,7 +113,6 @@ beforeEach(() => {
   onStop = null
   who = me
   vi.mocked(scenes.islandFrame).mockClear()
-  vi.mocked(scenes.celebrationScene).mockClear()
   vi.stubGlobal('fetch', fetchMock)
   window.scrollTo = vi.fn() as unknown as typeof window.scrollTo
   setReducedMotion(false)
@@ -133,33 +133,112 @@ afterEach(async () => {
 
 /* ---------- Finishing an island ---------- */
 
-test('a timer that crosses the last upgrade celebrates at that moment: the line, the picture, skippable, gone by itself in about three seconds', async () => {
+const finale = () => q('.moment-finale')
+const heading = () => q('.moment h2')?.textContent
+/** The pieces have landed, the island has shaken and burst: the new one is showing. */
+/** Straight past the finale: Skip to the new island, then Continue. */
+const passFinale = async () => { await click(button('Skip')!); await click(button('Continue')!) }
+const burst = async () => { await run(12 * GAP_S * 1000 + DROP_S * 1000 + HOLD_MS + SHAKE_MS) }
+let tab: DocumentVisibilityState = 'visible'
+const setTab = (next: DocumentVisibilityState) => act(async () => { tab = next; document.dispatchEvent(new Event('visibilitychange')) })
+const seenBy = (island: number, upgrades: number) =>
+  localStorage.setItem('tidal_seen_pieces', JSON.stringify({ u1: { island, upgrades, at: NOW - 6 * 3_600_000 } }))
+
+test('a timer that crosses the last upgrade: the last piece drops in, the island shakes, then the new island is there until Continue', async () => {
   await open({ journey: journeyAt(SANDBAR_END - 30), timer: running })
   expect(dialog()).toBeNull()
   await advance(20_000)
   expect(dialog()).toBeNull()
   await advance(12_000)
-  expect(dialog()).not.toBeNull()
-  expect(dialog()!.getAttribute('aria-modal')).toBe('true')
-  expect(q('.moment h2')?.textContent).toBe('Sandbar finished. Next: Jungle Falls.')
+  expect(finale()!.getAttribute('aria-modal')).toBe('true')
+  expect(q('.moment h2')?.getAttribute('aria-label')).toBe('+1 upgrade')
+  expect(q('.moment-picture')?.getAttribute('aria-label')).toBe('Sandbar, finished')
+  expect(q('.moment .piece-new, .moment .piece-grown')).not.toBeNull()
+  // The next island is the surprise: nothing in the dialog names it yet.
+  expect(finale()!.textContent).not.toContain('Jungle Falls')
   expect(dialog()!.contains(document.activeElement)).toBe(true)
-  expect(q('.moment [role="img"] svg')).not.toBeNull()
   expect(q('.moment [style]')).toBeNull()
-  expect(button('Continue')).toBeDefined()
   expect(celebrated()).toEqual([0])
-  expect(scenes.celebrationScene).toHaveBeenCalledTimes(1)
-  await advance(3200)
+  await advance(DROP_S * 1000 + HOLD_MS + 50)
+  expect(q('.finale-shake')).not.toBeNull()
+  expect(heading()).toBe('Sandbar finished')
+  expect(finale()!.textContent).not.toContain('Jungle Falls')
+  await advance(SHAKE_MS + 50)
+  expect(q('.finale-new')).not.toBeNull()
+  expect(heading()).toBe('Jungle Falls')
+  expect(q('.moment-picture')?.getAttribute('aria-label')).toBe('Jungle Falls')
+  expect(q('.moment [style]')).toBeNull()
+  await run(20_000)
+  expect(finale()).not.toBeNull()
+  await click(button('Continue')!)
   expect(dialog()).toBeNull()
-  // The picture was built once, however long it was up.
-  expect(scenes.celebrationScene).toHaveBeenCalledTimes(1)
 })
 
-test('Continue and Escape skip the celebration, and focus goes back to where it was', async () => {
+test('Tidal opened after an island was finished elsewhere: its pieces since the last look, the burst, then the new island', async () => {
+  seenBy(3, 56)
+  const session = { id: 'n1', subjectId: 's1', startTime: NOW - 4 * 3_600_000, endTime: NOW, duration: 3 * 3600, source: 'notes' as const }
+  await open({ journey: journeyAt((3600 + 66) * 60), sessions: [session] })
+  expect(finale()).not.toBeNull()
+  expect(q('.moment h2')?.getAttribute('aria-label')).toBe('+4 upgrades')
+  expect(finale()!.textContent).toContain('3h on CSC1101')
+  expect(finale()!.textContent).not.toContain('Candy Isle')
+  await burst()
+  expect(heading()).toBe('Candy Isle')
+  expect(finale()!.textContent).toContain('1 of 40 upgrades')
+  await click(button('Continue')!)
+  await settle()
+  // The finale showed all of it: no second pop-up, and the card does not drop the same piece in again.
+  expect(dialog()).toBeNull()
+  expect(q('.island-card .piece-new')).toBeNull()
+  await closePage()
+  await open({ journey: journeyAt((3600 + 66) * 60), sessions: [session] })
+  expect(dialog()).toBeNull()
+})
+
+test('Tidal opened while the session that finished the island still runs, with nothing on the new island yet', async () => {
+  seenBy(3, 56)
+  await open({ journey: journeyAt((3600 - 30) * 60), timer: { ...running, source: 'notes', startedAt: NOW - 3_600_000, elapsedMs: 3_600_000 } })
+  expect(finale()).not.toBeNull()
+  await click(button('Skip')!)
+  expect(heading()).toBe('Candy Isle')
+  expect(finale()!.textContent).toContain('0 of 40 upgrades')
+})
+
+test('an island finished in a hidden tab waits until the page is looked at, a reload in between included', async () => {
+  vi.spyOn(document, 'visibilityState', 'get').mockImplementation(() => tab)
+  await open({ journey: journeyAt(SANDBAR_END - 20), timer: running })
+  await run(5000)
+  await setTab('hidden')
+  await run(60_000)
+  expect(dialog()).toBeNull()
+  await closePage()
+  await open({ journey: JUNGLE })
+  await run(2000)
+  expect(dialog()).toBeNull()
+  await setTab('visible')
+  expect(finale()).not.toBeNull()
+  expect(q('.moment-picture')?.getAttribute('aria-label')).toBe('Sandbar, finished')
+})
+
+test('several islands finished since the last look: one finale, for the last of them, and none owed after it', async () => {
+  seenBy(0, 40)
+  await open({ journey: FROST })
+  expect(q('.moment-picture')?.getAttribute('aria-label')).toBe("Pharaoh's Sands, finished")
+  await click(button('Skip')!)
+  expect(heading()).toBe('Frost Isle')
+  await click(button('Continue')!)
+  await settle()
+  expect(dialog()).toBeNull()
+  expect(celebrated()).toEqual([0, 1, 2])
+})
+
+test('Skip goes to the new island, Continue closes it, and focus goes back to where it was', async () => {
   await open({ journey: journeyAt(SANDBAR_END - 3), timer: running })
   const start = button('Open the map')!
   start.focus()
   await advance(5000)
   expect(dialog()).not.toBeNull()
+  await click(button('Skip')!)
   await click(button('Continue')!)
   expect(dialog()).toBeNull()
   expect(document.activeElement).toBe(start)
@@ -177,7 +256,7 @@ test('the reply that saves the finished session lands on the same island: no sec
   await open({ journey: journeyAt(SANDBAR_END - 3), timer: running })
   await advance(5000)
   expect(q('.moment h2')).not.toBeNull()
-  await click(button('Continue')!)
+  await passFinale()
   serverNow({ journey: journeyAt(SANDBAR_END + 40), timer: idle })
   await advance(5000)
   await advance(5000)
@@ -190,13 +269,13 @@ test('nothing is celebrated for the first journey the page sees, nor for the one
   expect(dialog()).toBeNull()
   await run(10_000)
   expect(dialog()).toBeNull()
-  expect(scenes.celebrationScene).not.toHaveBeenCalled()
+  expect(finale()).toBeNull()
 })
 
 test('a crossing is celebrated once across a reload: not when the page opens past it, not when it is crossed again', async () => {
   await open({ journey: journeyAt(SANDBAR_END - 3), timer: running })
   await advance(5000)
-  expect(q('.moment h2')?.textContent).toBe('Sandbar finished. Next: Jungle Falls.')
+  expect(q('.moment-picture')?.getAttribute('aria-label')).toBe('Sandbar, finished')
   expect(celebrated()).toEqual([0])
   await closePage()
   await open({ journey: JUNGLE })
@@ -227,7 +306,7 @@ test('a crossing that came by an edit upwards while the page was open celebrates
   await open({ journey: JUNGLE })
   serverNow({ journey: journeyAt((20 * 60 + 60) * 60) }) // forward to Pharaoh's Sands: Jungle Falls finished
   await advance(5000)
-  expect(q('.moment h2')?.textContent).toBe("Jungle Falls finished. Next: Pharaoh's Sands.")
+  expect(q('.moment-picture')?.getAttribute('aria-label')).toBe('Jungle Falls, finished')
 })
 
 test('with storage blocked the page still celebrates an island once', async () => {
@@ -235,8 +314,8 @@ test('with storage blocked the page still celebrates an island once', async () =
   vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('blocked') })
   await open({ journey: journeyAt(SANDBAR_END - 3), timer: running })
   await advance(5000)
-  expect(q('.moment h2')?.textContent).toBe('Sandbar finished. Next: Jungle Falls.')
-  await click(button('Continue')!)
+  expect(q('.moment-picture')?.getAttribute('aria-label')).toBe('Sandbar, finished')
+  await passFinale()
   serverNow({ journey: journeyAt(SANDBAR_END - 3), timer: { ...running, startedAt: Date.now() } }) // back down, then up again
   await advance(5000)
   await advance(5000)
@@ -246,9 +325,9 @@ test('with storage blocked the page still celebrates an island once', async () =
 test('Clear all session data forgets what was celebrated: finishing the islands afresh celebrates again', async () => {
   await open({ journey: journeyAt(SANDBAR_END - 3), timer: running })
   await advance(5000)
-  expect(q('.moment h2')?.textContent).toBe('Sandbar finished. Next: Jungle Falls.')
+  expect(q('.moment-picture')?.getAttribute('aria-label')).toBe('Sandbar, finished')
   expect(celebrated()).toEqual([0])
-  await click(button('Continue')!)
+  await passFinale()
   // The data is cleared: the server's next reply has an empty journey and no timer.
   serverNow({ journey: NEW_JOURNEY, timer: idle, sessions: [] })
   await advance(5000)
@@ -258,7 +337,7 @@ test('Clear all session data forgets what was celebrated: finishing the islands 
   serverNow({ journey: journeyAt(SANDBAR_END - 3), timer: { ...running, startedAt: Date.now() } })
   await advance(5000)
   await advance(5000)
-  expect(q('.moment h2')?.textContent).toBe('Sandbar finished. Next: Jungle Falls.')
+  expect(q('.moment-picture')?.getAttribute('aria-label')).toBe('Sandbar, finished')
   expect(celebrated()).toEqual([0])
 })
 
@@ -269,14 +348,18 @@ test('Clear all session data leaves another account\'s celebrated list alone', a
   expect(storedFor('u2')).toEqual([0])
 })
 
-test('reduced motion: the celebration is still, with the same words, and waits for Continue', async () => {
+test('reduced motion: the finale is still, the finished island and then the new one, each waiting for Continue', async () => {
   setReducedMotion(true)
   await open({ journey: journeyAt(SANDBAR_END - 3), timer: running })
   await advance(5000)
-  expect(q('.moment h2')?.textContent).toBe('Sandbar finished. Next: Jungle Falls.')
+  expect(q('.moment-picture')?.getAttribute('aria-label')).toBe('Sandbar, finished')
   expect(q('.moment')!.classList.contains('is-still')).toBe(true)
   await run(20_000)
   expect(dialog()).not.toBeNull()
+  expect(heading()).toBe('Sandbar finished')
+  await click(button('Continue')!)
+  expect(heading()).toBe('Jungle Falls')
+  expect(q('.finale-flash, .finale-ring, .finale-glow')).toBeNull()
   await click(button('Continue')!)
   expect(dialog()).toBeNull()
 })
@@ -291,7 +374,7 @@ test('what is celebrated is kept for each account: a second account in the same 
   who = { ...me, id: 'u2', username: 'ali.b' }
   await open({ journey: journeyAt(SANDBAR_END - 3), timer: { ...running, startedAt: Date.now() } })
   await advance(5000)
-  expect(q('.moment h2')?.textContent).toBe('Sandbar finished. Next: Jungle Falls.')
+  expect(q('.moment-picture')?.getAttribute('aria-label')).toBe('Sandbar, finished')
   expect(storedFor('u2')).toEqual([0])
   expect(storedFor('u1')).toEqual([0])
   // The first account's own record is unchanged by the second, and an old list-shaped value counts as nothing.
@@ -300,7 +383,7 @@ test('what is celebrated is kept for each account: a second account in the same 
   who = me
   await open({ journey: journeyAt(SANDBAR_END - 3), timer: { ...running, startedAt: Date.now() } })
   await advance(5000)
-  expect(q('.moment h2')?.textContent).toBe('Sandbar finished. Next: Jungle Falls.')
+  expect(q('.moment-picture')?.getAttribute('aria-label')).toBe('Sandbar, finished')
 })
 
 /* ---------- The walkthrough ---------- */
@@ -440,10 +523,10 @@ test('an island finished while the walkthrough is playing is not celebrated', as
   await open({ journey: journeyAt(SANDBAR_END - 3, { seenAt: null }), timer: running })
   await advance(5000)
   expect(q('.moment-line')).not.toBeNull() // still the intro
-  expect(scenes.celebrationScene).not.toHaveBeenCalled()
+  expect(finale()).toBeNull()
   await run(10_000)
   expect(dialog()).toBeNull()
-  expect(scenes.celebrationScene).not.toHaveBeenCalled()
+  expect(finale()).toBeNull()
 })
 
 test('the overlays sit above sheets, the tab bar and the page, and nothing in them is drawn with a style attribute', async () => {
@@ -470,7 +553,7 @@ const endSaves = (progress: number) => {
     sessions: [{ id: 'x1', subjectId: 's1', startTime: NOW - MINS_80 * 1000, endTime: NOW, duration: MINS_80 }],
   })
 }
-const sessionDialog = () => q('.moment-session')
+const sessionDialog = () => q('.moment-session:not(.moment-finale)')
 const cardPieces = () => host.querySelectorAll('.island-card .piece-new').length
 
 test('End after a session that earned pieces opens the session moment, which stays until Continue', async () => {
@@ -531,9 +614,9 @@ test('a session that crossed an island: the celebration first, then the moment o
   // 30 minutes in, three seconds short of finishing the Sandbar: it is crossed while the page is open.
   await open({ journey: journeyAt(SANDBAR_END - 30 * 60 - 3), timer: { ...running, startedAt: NOW - 30 * 60_000, elapsedMs: 30 * 60_000 } })
   await advance(5000)
-  expect(q('.moment-celebration')).not.toBeNull()
+  expect(q('.moment-finale')).not.toBeNull()
   onStop = (s) => ({ ...s, rev: s.rev + 1, timer: idle, journey: journeyAt(SANDBAR_END + 25 * 60), sessions: [{ id: 'x1', subjectId: 's1', startTime: NOW - 30 * 60_000, endTime: NOW, duration: 55 * 60 }] })
-  await click(button('Continue')!)
+  await passFinale()
   await click(button('End')!)
   await settle()
   expect(sessionDialog()).not.toBeNull()
@@ -543,14 +626,14 @@ test('a session that crossed an island: the celebration first, then the moment o
 test('the session moment waits for a celebration that is showing', async () => {
   await open({ journey: journeyAt(SANDBAR_END - 30 * 60 - 3), timer: { ...running, startedAt: NOW - 30 * 60_000, elapsedMs: 30 * 60_000 } })
   await advance(5000)
-  expect(q('.moment-celebration')).not.toBeNull()
+  expect(q('.moment-finale')).not.toBeNull()
   onStop = (s) => ({ ...s, rev: s.rev + 1, timer: idle, journey: journeyAt(SANDBAR_END + 25 * 60), sessions: [{ id: 'x1', subjectId: 's1', startTime: NOW - 30 * 60_000, endTime: NOW, duration: 55 * 60 }] })
   const { timer } = await import('../lib/store')
   await act(async () => { await timer('stop') })
   await settle()
-  expect(q('.moment-celebration')).not.toBeNull()
+  expect(q('.moment-finale')).not.toBeNull()
   expect(sessionDialog()).toBeNull()
-  await click(button('Continue')!)
+  await passFinale()
   await settle()
   expect(sessionDialog()).not.toBeNull()
 })

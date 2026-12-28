@@ -547,7 +547,9 @@ test('the question waits for a celebration that starts with it, and opens as tha
   await advance(6000)
   expect(dialog()?.classList.contains('moment')).toBe(true)
   expect(host.textContent).not.toContain('Still studying?')
-  await advance(5000)
+  await act(async () => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })) })
+  // The key press counts as activity, and this pretend server answers it with the timer as it was at the start: five seconds again.
+  for (let i = 0; i < 7; i++) await advance(1000)
   expect(dialogTitle()).toBe('Still studying?')
   expect(host.querySelector('.moment')).toBeNull()
   expect(dialog()!.contains(document.activeElement)).toBe(true)

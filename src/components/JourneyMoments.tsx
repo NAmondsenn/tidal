@@ -1,25 +1,35 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { clearCelebrated, readCelebrated, writeCelebrated } from '../lib/celebrated'
 import { justFinished, liveJourney } from '../lib/journey'
 import { reducedMotion } from '../lib/motion'
-import { writeSeen } from '../lib/seenPieces'
+import { readSeen, writeSeen } from '../lib/seenPieces'
 import { clearSessionMoment, markJourneySeen, setMomentOpen, useApp, useNow } from '../lib/store'
 import type { FeatureFigures, Journey, SessionMoment as Earned } from '../lib/types'
-import { Celebration } from './Celebration'
-import { SessionMoment } from './SessionMoment'
+import { usePageVisible } from '../lib/visible'
+import { Finale } from './Finale'
+import { SessionMoment, studiedText } from './SessionMoment'
 import { Walkthrough } from './Walkthrough'
 
 type Playing =
-  | { kind: 'celebrate'; island: number; figures: FeatureFigures; still: boolean }
+  | { kind: 'celebrate'; island: number; from: number; journey: Journey; figures: FeatureFigures; studied: Earned | null; still: boolean }
   | { kind: 'walk'; journey: Journey; still: boolean; replay: boolean }
   | { kind: 'session'; moment: Earned; still: boolean }
 
+/** An island finished and not celebrated yet: the upgrades it was last shown with, and every island passed on the way. */
+interface Crossed {
+  island: number
+  from: number
+  passed: number[]
+}
+
 /**
- * The journey's two story overlays, mounted once for every signed-in page.
+ * The journey's story overlays, mounted once for every signed-in page.
  *
- * The celebration: it follows the live journey (the running timer added) from one render to the next, so an island finished by the
- * timer is celebrated at the moment it is crossed, and the server's reply that saves the session, landing on the same island, is
- * not a new crossing. The first journey the page sees, a drop (an edit lowered the progress) and a rise that only comes back to an
+ * The celebration (Finale): it follows the live journey (the running timer added) from one render to the next, so an island
+ * finished by the timer is celebrated at the moment it is crossed, and the server's reply that saves the session, landing on the
+ * same island, is not a new crossing. An island finished while Tidal was closed (studying in Notes, say) is celebrated on opening,
+ * from the island this browser last showed; one finished in a hidden tab waits until the page is looked at. The first journey a
+ * browser with no such record sees, a drop (an edit lowered the progress) and a rise that only comes back to an
  * island already celebrated never celebrate; the islands celebrated are remembered in localStorage (and, if that is blocked, for
  * this visit) so each is celebrated once across reloads and polls; a reply with an empty journey (Clear all session data) forgets them. Nothing here uses `finished[].at`, which can move.
  *
@@ -45,6 +55,10 @@ export function JourneyMoments() {
   const latest = useRef({ live, figures: study?.journey.features ?? null, playing })
   latest.current = { live, figures: study?.journey.features ?? null, playing }
 
+  // What this browser last showed, read in the render an island arrives in, before the island card records the new one.
+  const lastShown = useMemo(() => readSeen(userId), [userId, island]) // eslint-disable-line react-hooks/exhaustive-deps
+  const visible = usePageVisible()
+
   // The islands celebrated on this visit, as well as in storage.
   const visit = useRef(new Set<number>())
   const remember = (islands: number[]) => {
@@ -62,29 +76,34 @@ export function JourneyMoments() {
     clearCelebrated(userId)
   }, [emptied]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  // The celebration.
+  // The first walkthrough is still to come: it tells the whole journey, so nothing is celebrated before it.
+  const unseen = !!study && study.journey.seenAt === null
+
+  // An island finished: kept until it can be shown (below).
+  const crossed = useRef<Crossed | null>(null)
   const before = useRef<Journey | null>(null)
   useEffect(() => {
     const { live: now, figures, playing: showing } = latest.current
     if (!now || !figures) return
     const prev = before.current
     before.current = now
-    if (!prev) {
-      // The page's first journey: the islands before it are behind it, not new.
-      remember(Array.from({ length: now.island }, (_, k) => k))
+    // The page's first journey is measured against what this browser last showed; with no record, the islands before it are behind it.
+    const start = prev ?? (unseen ? null : lastShown)
+    if (!prev) remember(Array.from({ length: Math.min(now.island, start?.island ?? now.island) }, (_, k) => k))
+    const finished = justFinished(start, now)
+    if (!start || finished === null) return
+    const known = new Set([...readCelebrated(userId), ...visit.current])
+    const passed = Array.from({ length: finished - start.island + 1 }, (_, k) => start.island + k).filter((k) => !known.has(k))
+    if (known.has(finished) || showing?.kind === 'walk') {
+      remember(passed)
       return
     }
-    const finished = justFinished(prev, now)
-    if (finished === null) return
-    const known = new Set([...readCelebrated(userId), ...visit.current])
-    const fresh = Array.from({ length: finished - prev.island + 1 }, (_, k) => prev.island + k).filter((k) => !known.has(k))
-    remember(fresh)
-    if (known.has(finished) || showing?.kind === 'walk') return
-    setPlaying({ kind: 'celebrate', island: finished, figures, still: reducedMotion() })
+    // From the fewest upgrades it was last at: the pieces that landed unseen (another app, a hidden tab) drop in too.
+    const at = [prev, lastShown].filter((x) => x?.island === finished).map((x) => x!.upgrades)
+    crossed.current = { island: finished, from: at.length ? Math.min(...at) : 0, passed: [...(crossed.current?.passed ?? []), ...passed] }
   }, [island]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // The first walkthrough.
-  const unseen = !!study && study.journey.seenAt === null
   const walked = useRef(false)
   useEffect(() => {
     const { live: now } = latest.current
@@ -103,16 +122,27 @@ export function JourneyMoments() {
     setPlaying({ kind: 'walk', journey: now, still: reducedMotion(), replay: true })
   }, [replays])
 
-  // The session moment: what End just earned, once nothing else is showing (it waits for a celebration or the walkthrough).
-  // One for another account, or for an island the saved journey is no longer on, is dropped.
+  // What is waiting, once nothing else is showing and someone can see the page: an island finished first, then the session moment
+  // (what End just earned). A finished island the journey has since gone back from is dropped, as is a session moment for another
+  // account or for an island the saved journey is no longer on.
   useEffect(() => {
-    if (!sessionMoment || playing) return
+    if (playing || !visible) return
+    const done = crossed.current
+    crossed.current = null
+    const { live: now, figures } = latest.current
+    if (done && now && figures && now.island === done.island + 1) {
+      remember(done.passed)
+      const studied = sessionMoment?.userId === userId && sessionMoment.island === now.island && sessionMoment.secs > 0 ? sessionMoment : null
+      setPlaying({ kind: 'celebrate', island: done.island, from: done.from, journey: now, figures, studied, still: reducedMotion() })
+      return
+    }
+    if (!sessionMoment) return
     if (sessionMoment.userId !== userId || study?.journey.island !== sessionMoment.island) {
       clearSessionMoment()
       return
     }
     setPlaying({ kind: 'session', moment: sessionMoment, still: reducedMotion() })
-  }, [sessionMoment, playing]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [island, sessionMoment, playing, visible]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Closing it: the island card is told the pieces have been seen first, so it does not drop them in again behind it.
   const shownMoment = playing?.kind === 'session' ? playing.moment : null
@@ -127,17 +157,36 @@ export function JourneyMoments() {
     setPlaying(null)
     if (!replay) void markJourneySeen()
   }, [replay, setPlaying])
-  const endCelebration = useCallback(() => setPlaying(null), [setPlaying])
+  // Closing the celebration: the pieces it showed on the new island are seen, so neither the card nor a session moment repeats them.
+  const celebrated = playing?.kind === 'celebrate' ? playing.journey : null
+  const endCelebration = useCallback(() => {
+    if (celebrated) {
+      const { island, upgrades, countedSecs } = celebrated
+      writeSeen(userId, { island, upgrades, counted: countedSecs })
+      if (sessionMoment && sessionMoment.island === island && sessionMoment.to <= upgrades) clearSessionMoment()
+    }
+    setPlaying(null)
+  }, [celebrated, sessionMoment, userId, setPlaying])
+  const subjectOf = ({ subjectId }: Earned) => (subjectId === null ? null : (study?.subjects.find((x) => x.id === subjectId)?.name ?? 'a deleted subject'))
 
   if (!playing) return null
   if (playing.kind === 'celebrate') {
-    return <Celebration key={`celebrate-${playing.island}`} finished={playing.island} figures={playing.figures} still={playing.still} onClose={endCelebration} />
+    return (
+      <Finale
+        key={`celebrate-${playing.island}`}
+        finished={playing.island}
+        from={playing.from}
+        figures={playing.figures}
+        journey={playing.journey}
+        studied={playing.studied && studiedText(playing.studied, subjectOf(playing.studied))}
+        still={playing.still}
+        onClose={endCelebration}
+      />
+    )
   }
   if (playing.kind === 'session') {
     if (!study) return null
-    const { subjectId } = playing.moment
-    const subject = subjectId === null ? null : (study.subjects.find((x) => x.id === subjectId)?.name ?? 'a deleted subject')
-    return <SessionMoment key={`session-${playing.moment.island}-${playing.moment.to}`} moment={playing.moment} journey={study.journey} subjectName={subject} still={playing.still} onClose={endSession} />
+    return <SessionMoment key={`session-${playing.moment.island}-${playing.moment.to}`} moment={playing.moment} journey={study.journey} subjectName={subjectOf(playing.moment)} still={playing.still} onClose={endSession} />
   }
   return <Walkthrough journey={playing.journey} still={playing.still} onDone={endWalk} />
 }

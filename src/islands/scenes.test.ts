@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { placeAt } from '../lib/journey'
 import { NEW_JOURNEY } from '../lib/journeyFixture'
 import type { FeatureFigures, Journey } from '../lib/types'
-import { cardKey, celebrationScene, islandCard, islandFrame, journeyStrip, mapKey, mapScene, stripKey } from './scenes'
+import { cardKey, islandCard, islandFrame, journeyStrip, mapKey, mapScene, stripKey } from './scenes'
 import { sameIds } from './testUtils'
 import { stagesAt } from './build'
 import { DESIGNS } from './designs'
@@ -135,6 +135,12 @@ describe('the map scene', () => {
     expect(scene.markup).not.toMatch(/<svg[^>]* width=/)
   })
 
+  it('each spot reaches as far left of the middle as right, the current island too (its progress bar is only on the right)', () => {
+    for (const s of scene.spots) expect(s.x + s.w / 2).toBeCloseTo(200, 5)
+    // The bar and its label end 164 to the right of the middle: still inside the spot.
+    expect(scene.spots[3].x + scene.spots[3].w).toBeGreaterThan(364)
+  })
+
   it('climbs: one spot per island, the Sandbar at the bottom and the Grand Isle at the top, none overlapping and all inside the picture', () => {
     expect(scene.spots.map((s) => s.island)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9])
     for (let k = 1; k < 10; k++) {
@@ -205,7 +211,7 @@ describe('the map scene', () => {
   })
 })
 
-describe('the walkthrough and celebration scenes', () => {
+describe('the walkthrough and finale frames', () => {
   it('islandFrame draws one island on the sea, built to the fraction, the same size as the card', () => {
     const half = islandFrame(3, 0.5, figures())
     const whole = islandFrame(3, 1, figures())
@@ -219,28 +225,5 @@ describe('the walkthrough and celebration scenes', () => {
   it('the card scene is the frame of the current island at its fraction', () => {
     const frame = islandFrame(3, placeAt(FROST.countedSecs).fraction, figures(), FROST.countedSecs)
     expect(sameIds(islandCard(FROST, figures())) === sameIds(frame)).toBe(true)
-  })
-
-  it('the celebration has the finished island, the bridge and the next island as a floe, in groups the page can animate', () => {
-    const m = celebrationScene(2, figures())
-    expect(m.startsWith('<svg')).toBe(true)
-    expect(islandsIn(m)).toBe(2)
-    expect(lockedIn(m)).toBe(0)
-    expect(count(m, 'class="moment-finished"')).toBe(1)
-    expect(count(m, 'class="moment-bridge"')).toBe(1)
-    expect(count(m, 'class="moment-next"')).toBe(1)
-    expect(m).not.toMatch(/style[=>]/)
-    expect(m).not.toMatch(/<svg[^>]* width=/)
-    // No element names an attribute twice (the markup must parse as XML).
-    for (const tag of m.match(/<[a-z][^>]*>/g) ?? []) {
-      const names = [...tag.matchAll(/\s([a-z-]+)="/g)].map((a) => a[1])
-      expect(new Set(names).size, tag.slice(0, 80)).toBe(names.length)
-    }
-    // The next island is only a floe: far less drawn than a finished one.
-    expect(celebrationScene(2, figures()).length).toBeLessThan(islandFrame(2, 1, figures()).length * 2)
-  })
-
-  it('draws a celebration for every island that can finish', () => {
-    for (let k = 0; k < 9; k++) expect(islandsIn(celebrationScene(k, figures()))).toBe(2)
   })
 })

@@ -87,43 +87,6 @@ export function islandCard(journey: Journey, figures: FeatureFigures, fresh?: nu
   return islandFrame(journey.island, fractionOf(journey), figures, progressOf(journey), fresh)
 }
 
-// The celebration: the finished island on the left, whole; the bridge; the next island on the right as a floe, a little higher.
-const CELE_W = 440
-const CELE_H = 300
-const CELE_SCALE = 0.8
-const CELE_FROM = { x: 142, y: 200 }
-const CELE_TO = { x: 346, y: 128 }
-
-/**
- * The celebration's picture: island `finished` in full, the bridge to the next and the next island as a small floe. Three groups
- * (moment-finished, moment-bridge, moment-next) so the page's stylesheet can bring them in one after the other; the markup itself
- * stands still and complete (reduced motion shows it as it is).
- */
-export function celebrationScene(finished: number, figures: FeatureFigures): string {
-  const c = new Canvas()
-  open(c, CELE_W, CELE_H, ' preserveAspectRatio="xMidYMid slice"')
-  sea(c, CELE_W, CELE_H, 40, 6)
-  c.emit('<g class="moment-finished">')
-  drawIsland(c, DESIGNS[finished], CELE_FROM.x, CELE_FROM.y, { scale: CELE_SCALE, extras: [featureLayerFor(finished, figures)] })
-  c.emit('</g>')
-  // From the finished island's front right corner to the floe's front left one: a deck with its two rails.
-  const reach = (DESIGNS[finished].kinds.length * S * CELE_SCALE) / 2
-  const x1 = CELE_FROM.x + reach * 0.92
-  const y1 = CELE_FROM.y + 12
-  const x2 = CELE_TO.x - 38
-  const y2 = CELE_TO.y + 20
-  c.emit('<g class="moment-bridge">')
-  c.line(x1, y1, x2, y2, '#8a6236', 9, ' pathLength="1"')
-  c.line(x1, y1, x2, y2, '#e8d3a8', 6, ' pathLength="1"')
-  c.line(x1, y1 - 1.5, x2, y2 - 1.5, '#fff6e0', 1.2, ' opacity="0.8" pathLength="1"')
-  c.emit('</g>')
-  c.emit('<g class="moment-next">')
-  drawIsland(c, DESIGNS[finished + 1], CELE_TO.x, CELE_TO.y, { scale: CELE_SCALE, progress: 0.02 })
-  c.emit('</g>')
-  c.emit('</svg>')
-  return c.markup()
-}
-
 /** What the strip draws, as a key: the island, its upgrades and the feature layers of the islands drawn in colour. */
 export function stripKey(journey: Journey): string {
   const layers = ISLANDS.slice(0, journey.island + 1).map((_, k) => featureLayerFor(k, journey.features, progressOf(journey)))
@@ -318,10 +281,11 @@ export function mapScene(journey: Journey, figures: FeatureFigures): MapScene {
     const n = sizeOf(k)
     const half = (n * S) / 2
     const l = label(c, k, current, cys[k], journey)
-    const x0 = Math.max(0, Math.min(MAP_MID - half, l.x0))
-    const x1 = Math.min(MAP_W, Math.max(MAP_MID + half, l.x1))
+    // The same reach either side of the middle (the current island's label goes further right than left), so the highlight sits
+    // evenly round the island.
+    const reach = Math.min(MAP_MID, Math.max(half, MAP_MID - l.x0, l.x1 - MAP_MID) + 10)
     const top = Math.max(0, cys[k] - (n * DP) / 2 - topHeight(k) * D)
-    spots.push({ island: k, x: x0, y: top, w: x1 - x0, h: Math.min(height, l.y1 + 4) - top })
+    spots.push({ island: k, x: MAP_MID - reach, y: top, w: 2 * reach, h: Math.min(height, l.y1 + 4) - top })
   }
   c.emit('</svg>')
   return { markup: c.markup(), height, spots }

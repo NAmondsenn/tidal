@@ -17,6 +17,28 @@ export function landsBy(markup: string): number {
   return last * GAP_S + DROP_S
 }
 
+/** "+4 upgrades". */
+export const countText = (n: number) => `+${n} ${n === 1 ? 'upgrade' : 'upgrades'}`
+
+/** A count going up to `gained`, one at a time, over the `lands` seconds the pieces take to land; all of it at once when not `counting`. */
+export function useCountUp(counting: boolean, gained: number, lands: number): number {
+  const [shown, setShown] = useState(counting ? 0 : gained)
+  useEffect(() => {
+    if (!counting) return
+    const step = (lands * 1000) / gained
+    const ticks = Array.from({ length: gained }, (_, k) => setTimeout(() => setShown(k + 1), step * (k + 1)))
+    return () => ticks.forEach(clearTimeout)
+  }, [counting, lands, gained])
+  return shown
+}
+
+/** The time a session moment covers and its subject, and how much of it counted when that was less (a timer past its check, an edited session). */
+export function studiedText(moment: Earned, subjectName: string | null): string {
+  const studied = subjectName === null ? `${fmtShort(moment.secs)} studied since you last looked` : `${fmtShort(moment.secs)} on ${subjectName}`
+  const counted = moment.counted ?? moment.secs
+  return fmtShort(counted) === fmtShort(moment.secs) ? studied : `${studied} (${fmtShort(counted)} counted)`
+}
+
 /**
  * The pop-up after End, when the session earned pieces: the island big, drawn as it stood when the session started, with every
  * piece the session added dropping in one after another; the count going up to "+N upgrades" as they land and the bar filling
@@ -38,38 +60,22 @@ export function SessionMoment({ moment, journey, subjectName, still, onClose }: 
   const drops = useMemo(() => /piece-d\d+/.test(markup), [markup])
   const counting = !still && drops
   const gained = moment.to - moment.from
-  const [shown, setShown] = useState(counting ? 0 : gained)
-  useEffect(() => {
-    if (!counting) return
-    const step = (lands * 1000) / gained
-    const ticks = Array.from({ length: gained }, (_, k) => setTimeout(() => setShown(k + 1), step * (k + 1)))
-    return () => ticks.forEach(clearTimeout)
-  }, [counting, lands, gained])
+  const shown = useCountUp(counting, gained, lands)
 
   const island = ISLANDS[moment.island]
   const total = journey.upgradesTotal
-  const count = (n: number) => `+${n} ${n === 1 ? 'upgrade' : 'upgrades'}`
   const next = journey.nextInSecs === null ? '' : `, next in ${fmtNextIn(journey.nextInSecs)}`
   const pct = (n: number) => (total ? Math.min(100, (n / total) * 100) : 0).toFixed(2)
-  const studied = subjectName === null ? `${fmtShort(moment.secs)} studied since you last looked` : `${fmtShort(moment.secs)} on ${subjectName}`
-  // The upgrades come from the time that counted: said too when that was less (a timer past its check, an edited session).
-  const counted = moment.counted ?? moment.secs
-  const part = fmtShort(counted) === fmtShort(moment.secs) ? '' : ` (${fmtShort(counted)} counted)`
   return (
     <Moment className="moment-session" still={still} onClose={onClose}>
       {(titleId) => (
         <>
           <IslandPicture className="moment-picture" markup={markup} label={drops ? `${island.name}, with the pieces this session added` : island.name} />
           <div className="moment-text">
-            <h2 id={titleId} aria-label={count(gained)}>
-              {count(shown)}
+            <h2 id={titleId} aria-label={countText(gained)}>
+              {countText(shown)}
             </h2>
-            {moment.secs > 0 && (
-              <p className="moment-line">
-                {studied}
-                {part}
-              </p>
-            )}
+            {moment.secs > 0 && <p className="moment-line">{studiedText(moment, subjectName)}</p>}
             {total !== null && (
               <svg className="session-bar" viewBox="0 0 100 6" preserveAspectRatio="none" aria-hidden="true">
                 <rect className="session-bar-track" width="100" height="6" rx="3" />

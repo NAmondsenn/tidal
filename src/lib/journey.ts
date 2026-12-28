@@ -99,7 +99,7 @@ export function liveJourney(journey: Journey, study: StudyState, now: number): J
  * island. A first journey (nothing before it), a drop (a session edited or deleted lowers progress) or no change give null.
  * Live journeys count too: the server's reply that saves the timer's session lands on the island the live one already reached.
  */
-export function justFinished(prev: Journey | null, next: Journey): number | null {
+export function justFinished(prev: Pick<Journey, 'island'> | null, next: Pick<Journey, 'island'>): number | null {
   if (!prev || next.island <= prev.island) return null
   return next.island - 1
 }

@@ -77,9 +77,9 @@ The hours are journey progress: counted study plus boosts.
 - *Island card* (Summary): the current island and its upgrades, how much study adds the next piece, and its living feature. Pieces added since the card last showed the island drop in one after another, with a "+N pieces" tag; a running timer adds them live as it reaches each upgrade. *Open the map* and *Replay journey* sit beneath it.
 - *Map*: the whole archipelago, from the Sandbar at the bottom to the Grand Isle at the top. Each island opens a sheet with its living feature and where it stands: finished (with the date and the hours studied while it was built), current (its upgrades), or locked (the hours at which it unlocks).
 - *Session moment*: after End, when the session earned pieces, the island is shown large as it stood when the session started, and each new piece drops in while the count rises to "+N upgrades". Beneath it are the time and subject, with how much counted when not all of it did. It stays until Continue or Escape.
-- *Celebration*: "<Island> finished. Next: <next island>.", once for each island finished. It closes after about three seconds, or on Continue or Escape.
+- *Celebration*: when an island is finished, its last pieces drop in, it shakes and bursts, and the next island appears in its place. It plays once for each island, on opening Tidal if the island was finished while it was closed or in a hidden tab, and stays until Continue.
 - *Walkthrough*: plays when an account has not yet seen its journey, and again on *Replay journey*. It shows each island so far in turn, ending on the current one; on the Sandbar it is a short intro instead ("Every bit of timed study adds a piece to your island." and "Finish it to build a bridge to the next one."). It ends by itself, or on Skip or Escape, and the server records that the account has seen it (`POST /api/journey/seen`).
-- With the system's reduced-motion setting, the session moment, the celebration and the walkthrough show their final frame at once and wait to be closed.
+- With the system's reduced-motion setting, the session moment, the celebration (the finished island, then the new one) and the walkthrough are shown still and wait to be closed.
 
 ### Exams and coursework
 

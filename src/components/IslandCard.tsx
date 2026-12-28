@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { stepsTotal } from '../islands/build'
 import { DESIGNS } from '../islands/designs'
 import { cardKey, islandCard } from '../islands/scenes'
 import { ISLANDS, fmtNextIn, upgradesText } from '../lib/journey'
 import { readSeen, writeSeen } from '../lib/seenPieces'
 import { useApp } from '../lib/store'
+import { usePageVisible } from '../lib/visible'
 import type { FeatureFigures, Journey } from '../lib/types'
 import { IslandPicture } from './IslandPicture'
 
@@ -62,13 +63,6 @@ function lessSeen(d: Drop): Drop {
 const sameDrop = (d: Drop, userId: string, island: number, upgrades: number) =>
   d.userId === userId && d.island === island && d.upgrades === upgrades
 
-const onVisibility = (changed: () => void) => {
-  document.addEventListener('visibilitychange', changed)
-  return () => document.removeEventListener('visibilitychange', changed)
-}
-/** Whether the page is on screen (not a hidden tab or a locked phone), so the card redraws as soon as it comes back. */
-const usePageVisible = () => useSyncExternalStore(onVisibility, () => document.visibilityState === 'visible')
-
 interface Props {
   journey: Journey
   figures: FeatureFigures
@@ -113,10 +107,11 @@ export function IslandCard({ journey, figures, onMap, onReplay, preview = false,
     now = workOut(userId, journey.island, journey.upgrades, waiting && drop.fresh !== undefined ? { ...drop, upgrades: drop.fresh } : drop)
     setDrop(now)
   }
-  // With nothing dropping in, the count is remembered at once; while it plays, once it has played (which draws it plainly).
+  // With nothing dropping in, the count is remembered at once (but not while nobody can see it: a new island reached in a hidden
+  // tab is still news to the next visit); while it plays, once it has played (which draws it plainly).
   // While it waits there is no timer, so it is not remembered; one stopped part way by a moment or hiding starts again.
   useEffect(() => {
-    if (!now.userId) return
+    if (!now.userId || (waiting && now.fresh === undefined)) return
     const seen = { island: now.island, upgrades: now.upgrades, counted: counted.current }
     if (now.fresh === undefined) {
       writeSeen(now.userId, seen)
